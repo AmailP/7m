@@ -157,6 +157,8 @@ pub enum HudEvent {
     Penalty(Penalty),
     /// The yard's run finished: its card.
     Finish(Vec<CardLine>),
+    /// A try of a race being made finished: its card, in the readout's place until the driver acts.
+    Try(Vec<CardLine>),
     /// A lap of the loop finished: its card.
     Lap(Vec<CardLine>),
     /// A visit to the loop, summed up.
@@ -314,7 +316,12 @@ pub struct Runs {
     /// Where the car went in the run of a race being made (`race_draft::ID`), a point each few metres; and
     /// that of one finished, with the race's version, for the editor.
     trace: Vec<[f64; 2]>,
-    pub tried: Option<(String, Vec<[f64; 2]>)>,
+    pub tried: Option<Tried>,
+    /// The car stands still.
+    pub stands: bool,
+    /// The course map's key, and whether a gamepad is there (`note_keys`).
+    pub map_key: Option<String>,
+    pub pad: bool,
     /// Where the car is along the course of the race in hand [m from the start] (None off it).
     pub(crate) along: Option<f64>,
     /// The best of the race in hand of the car as it is now, and its record.
@@ -414,6 +421,9 @@ impl Runs {
             live: None,
             trace: Vec::new(),
             tried: None,
+            stands: false,
+            map_key: keys.first(crate::controls::Function::CourseMap),
+            pad: false,
             along: None,
             race_best: None,
             race_record: None,
@@ -800,7 +810,7 @@ pub enum Held {
 /// Whether the player's scene changes are held, and why (`input::choose_scene` asks, for
 /// the next-scene key, the touch menu's scene rows and Go to another scene): from the
 /// start pressed in the box (`Run::arming`) through armed and under way, and while the
-/// result shows: a finish card or a lap card, or in a race, which has no card, the
+/// result shows: a finish card (a try's stays as long as the car stands) or a lap card, or in a race the
 /// finish's line on the readout (`FINISH_NOTE_S`). A visit's summary holds nothing: it
 /// also comes after the run was left.
 pub fn scene_held(runs: &Runs) -> Option<Held> {
@@ -817,7 +827,7 @@ pub fn scene_held(runs: &Runs) -> Option<Held> {
         && runs.note.as_ref().is_some_and(|n| n.1 >= runs.now);
     // (With the cards queued and not yet taken by the run HUD.)
     let card = runs.hud.iter().fold(runs.card_up, |up, e| match e {
-        HudEvent::Finish(_) | HudEvent::Lap(_) => true,
+        HudEvent::Finish(_) | HudEvent::Try(_) | HudEvent::Lap(_) => true,
         HudEvent::Clear => false,
         HudEvent::Penalty(_) | HudEvent::Summary(_) => up,
     });
@@ -1400,6 +1410,7 @@ fn step_runs(runs: &mut Runs, sim: &mut crate::sim::Sim, restart: bool, frame: F
     let moved = prev.is_some_and(|l| l.1 != key.1 || l.2 != key.2 || l.3 != key.3)
         || landing.is_some_and(|p| (o.pos[0] - p[0]).hypot(o.pos[1] - p[1]) > LANDED);
     runs.now = o.t;
+    runs.stands = o.speed < courses::STOPPED;
     if runs.note.as_ref().is_some_and(|n| o.t > n.1) {
         runs.note = None;
     }
@@ -1496,8 +1507,9 @@ fn advance(
     // (A race under way goes on wherever it is driven; one armed, or finished with its time still
     // on the readout, is not taken for another whose start box it passes.)
     let here = here_of(runs, o.pos).map(|k| (k, k < runs.races.len()));
+    let result = scene_held(runs) == Some(Held::Result);
     let kept = runs.run.as_ref().is_some_and(|(_, r)| {
-        r.arming.is_some() || r.phase == Phase::Armed || r.phase == Phase::Done && runs.note.is_some()
+        r.arming.is_some() || r.phase == Phase::Armed || r.phase == Phase::Done && (runs.note.is_some() || result)
     });
     let here = match here {
         _ if coast && busy && !jumped => now,
@@ -1629,12 +1641,66 @@ fn advance(
 /// The points of a try's trace are this far apart [m] (a choice: some on every street of a block).
 const TRACE_STEP: f64 = 4.0;
 /// Why the finished run of a race being made is no record.
-const A_TRY: &str = "A TRY OF A RACE BEING MADE";
+const A_TRY: &str = "A TRY";
+
+/// A finished try of the race being made.
+#[derive(Clone, Debug)]
+pub struct Tried {
+    /// The version of the race it was, and where the car went.
+    pub version: String,
+    pub trace: Vec<[f64; 2]>,
+    /// The splits it missed, and its time [s], the resets' penalties in it.
+    pub missed: u32,
+    pub time: f64,
+}
+
+/// The try's card goes, and the line of its finish with it: the player went on.
+pub fn end_card(runs: &mut Runs) {
+    runs.hud.push(HudEvent::Clear);
+    runs.note = None;
+}
+
+/// Whether the car stands past the finish of a try: there a gamepad opens the course map too.
+pub fn try_is_over(runs: &Runs) -> bool {
+    runs.stands && try_in_hand(runs)
+}
+
+/// Whether the run in hand is a finished try.
+pub fn try_in_hand(runs: &Runs) -> bool {
+    runs.run.as_ref().is_some_and(|r| r.1.phase == Phase::Done) && runs.race().is_some_and(|c| is_made(c))
+}
 
 /// Whether this is the race being made (`race_draft`).
 fn is_made(r: &Resolved) -> bool {
     r.place.key() == crate::race_draft::ID
 }
+
+/// For pictures (`M7_COURSE_MAP_THEN`): the race being made finished as by a drive along its line, `missed`
+/// splits not crossed, the car standing a little past its finish. False until the car is there.
+pub fn finish_made(runs: &mut Runs, sim: &mut crate::sim::Sim, missed: u32) -> bool {
+    let Some(c) = runs.race().filter(|c| is_made(c)).cloned() else { return false };
+    let Some((p, d)) = c.point_at(c.length() + 8.0) else { return false };
+    let o = observe(sim);
+    if (o.pos[0] - p[0]).hypot(o.pos[1] - p[1]) > 4.0 {
+        if let Err(e) = sim.put_in_box(0, p, (-d[1]).atan2(d[0])) {
+            warn!("{e}");
+        }
+        return false;
+    }
+    let Some(k) = runs.races.iter().position(|r| std::sync::Arc::ptr_eq(r, &c)) else { return false };
+    let mut run = Run::armed(&runs.courses[k], Entrant::default());
+    (run.phase, run.t0, run.now, run.result) = (Phase::Done, o.t - PICTURE_S, o.t, Some((PICTURE_S, 0.0)));
+    runs.run = Some((k, run));
+    race_events(runs, sim, &[Event::Started], o, Frame::default());
+    let n = (c.length() / TRACE_STEP) as usize;
+    runs.trace = (0..=n).filter_map(|i| Some(c.point_at(i as f64 * TRACE_STEP)?.0)).collect();
+    let done = Event::Finished { time: PICTURE_S, penalties: 0.0, skipped: missed, counts: courses::Counts::default() };
+    race_events(runs, sim, &[done], o, Frame::default());
+    true
+}
+
+/// The time on `finish_made`'s clock [s] (invented).
+const PICTURE_S: f64 = 218.4;
 
 /// A race's events of one step: its start (the route hints out, what the run
 /// starts with noted), its splits (the readout's note and the gap to the reference run)
@@ -1735,9 +1801,10 @@ fn race_events(
                 let trial = runs.trial.then(|| results::ON_TRIAL.to_string());
                 let why = race_verdict(*skipped, live.autodrive, same, driving, live.wall);
                 let made = is_made(&c);
-                if made && *skipped == 0 {
+                if made {
                     runs.trace.push(o.pos);
-                    runs.tried = Some((c.version.clone(), std::mem::take(&mut runs.trace)));
+                    let trace = std::mem::take(&mut runs.trace);
+                    runs.tried = Some(Tried { version: c.version.clone(), trace, missed: *skipped, time });
                 }
                 let text = match why.or(trial).or(made.then(|| A_TRY.to_string())) {
                     Some(why) => {
@@ -2122,6 +2189,7 @@ fn note_keys(
     mut runs: ResMut<Runs>,
     wheel: Option<Res<crate::wheel::WheelState>>,
     touch: Option<Res<crate::touch_view::TouchMode>>,
+    pads: Query<Entity, With<Gamepad>>,
 ) {
     let Some(w) = wheel else {
         return;
@@ -2129,6 +2197,14 @@ fn note_keys(
     let k = w.keys.first(crate::controls::Function::RestartRun);
     if runs.restart_key != k {
         runs.restart_key = k;
+    }
+    let k = w.keys.first(crate::controls::Function::CourseMap);
+    if runs.map_key != k {
+        runs.map_key = k;
+    }
+    let pad = w.pick_pad(pads.iter()).is_some();
+    if runs.pad != pad {
+        runs.pad = pad;
     }
     let k = w.keys.first(crate::controls::Function::Reset);
     if runs.reset_key != k {

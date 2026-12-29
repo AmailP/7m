@@ -112,7 +112,7 @@ Packages:
     a tolerance, or one of them nothing, and pass: `the_self_test_prints_the_saved_lines`,
     `the_cypress_is_drawn_as_before`, `what_each_car_draws`, `todays_shaping_is_reproduced`,
     `one_cars_marks_are_the_same_to_the_bit`, `the_lot_is_the_lot_of_today_to_the_bit`,
-    `the_files_are_the_export` and `the_shaping_is_calibrated_on_this_cars_full_lock`; and
+    `the_files_are_the_export` and `the_controls_are_calibrated_on_la_scheggias_lock`; and
     `old_jobs_are_forgotten`, which needs a Mac's graphics unit and is not compiled there. A new
     test of this kind is added here and to the list of `AGENTS.md`, "Running and checking", step 5;
   - la Scheggia's regression trace, skipped by name in the workflow. Any system can run it
@@ -335,6 +335,10 @@ map" says what a player sees.
   a start, the splits and a finish at those points, as clicks do, and a row of cones for each four numbers; a
   `--screenshot` waits for the race's way. It takes the place of the draft kept in that home folder: use a scratch
   `M7_HOME`. A value of another form stops 7m, exit status 2.
+- `M7_COURSE_MAP_THEN="STEP,..."` with it does what comes after, one step every 90 frames: `name:WORDS`, `try` and `save` (the
+  keys T and Cmd-S), `finish` or `finish:MISSED` (the try finished as by a drive along the race's line, with an invented time
+  and that many splits missed; the car stands past the finish), `map` (the map's key), `open:ID` (a click in the list of races). The steps go the way a player's keys do, so a picture shows each state of the
+  path: `name:GIRO,try,finish` with `--frames 700` the card at the finish. `save` writes into that home folder.
 - The map is the first holder of the view place (`view_place::ViewPlace`,
   `docs/architecture.md`): the ground, the picture and the render origin follow its
   camera, and the car's ground is kept for leaving. The cones of the ground read stand round
@@ -537,7 +541,7 @@ macOS may add when Finder opens the app, is ignored.
 | `--ffb-test [--invert]` | pull the wheel left, then right (1 s each at 20 %; a free rim turns some 40 degrees each way), print every report and whether it was written, and exit |
 | `--ffb-record FILE` | while driving, write the force feedback's input per frame to a torque trace, overwriting the file if it exists (works without a wheel and with `--no-ffb`; see [Force-feedback traces](#force-feedback-traces)) |
 | `--ffb-trace FILE [--ffb-strength X] [--ffb-real]` | replay a torque trace through the force-feedback path into a fake G29 and exit; with `--ffb-real` into the wheel, a 2 ms sleep a step |
-| `--pad-debug` | log controller connections, raw axis changes and buttons |
+| `--pad-debug` | log controller connections, what each device is bound to, raw axis changes and buttons |
 | `--demo-wheel` | add a simulated bound wheel (layout checks without hardware) |
 | `--telemetry`, `--telemetry-window 10\|30\|60` | open the telemetry panel, set its span |
 | `--size WxH` | window size (default 1600x900); a window, also where full screen was the last choice |
@@ -1024,7 +1028,9 @@ and the triggers' path, on the controller's figures (its handbrake with no pedal
 keyboard's rates). The files are read through
 `controls/device_file.rs` (their common header, a number by its place) over
 `data_file.rs`, so a mistake is named with the file, the line and the field. The response
-curves are the player's saved settings in `controls.json` and stay in `curve.rs`. Left in
+curves are the player's saved settings in `controls.json` and stay in `curve.rs`; what a wheel the
+game knows starts on (the G29: rotation, brake gamma, curves, force) is `wheel::defaults_of`, by USB id,
+and what it is bound to `wheel::default_profile`. Left in
 code are guards and shapes: the least speeds and lock that keep a division sound, gravity,
 the powers of the flick's fades and of the keys' rates.
 
@@ -2169,7 +2175,8 @@ are there and which a hand turned, kept in `race-draft-<region>.json` in the dat
 thread beside the game at each change (`race_draft::lay`: the streets named stay while they lead from line to line, else the
 shortest way over all of them). A try takes it in under the id `draft`, which no file may have; the run notes where the car went
 (`course_run::Runs::tried`), and `race_draft::driven` finds the streets of that. A street's number is the whole street's: a way
-round between two crossings with the same street needs a split on it, and the editor says so. Saving (`races::save`) writes
+round between two crossings with the same street needs a split on it, and the try's card says so. How a try ended is
+`results::TryEnd`, and its card `results::try_card`: `Editor::next` says the next step on the map, the card at the finish. Saving (`races::save`) writes
 `challenges/<id>.json`, the id made from the name; it refuses the ids of the game's races, and keeps a file that is not
 the one the draft was opened from or saved as beside it, `<id>.old`. The race `draft` goes when the map is next closed
 without a try, or another race is gone to. A saved race has the points put down, the numbers of its streets and the player's words alone
@@ -2270,7 +2277,7 @@ trace gives the same forces, bit for bit, on every system.
 
 ```sh
 7m --ffb-record lap.csv                 # drive; one row per frame (any controller); overwrites lap.csv
-7m --ffb-trace lap.csv                  # replay into the fake G29, default settings
+7m --ffb-trace lap.csv                  # replay into the fake wheel, general default settings
 7m --ffb-trace lap.csv --ffb-strength 0.2
 7m --ffb-trace lap.csv --ffb-real       # into the wheel (see below)
 ```
@@ -2292,7 +2299,7 @@ it: the replay takes its settings from the command line or the saved file.
 
 The replay runs each row through the feel stage, then the writer's step at 2 ms
 (as many steps as fit the row's time, the remainder carried to the next row), with the
-direction confirmed and force feedback on, the ramp included, and the G29's peak torque
+force feedback on, the ramp included, and the G29's peak torque
 of 2.3 Nm. It prints a line per row (time, torque, demand before the soft limit, target,
 the last force sent) and a summary: rows, duration, the largest force, the share of time
 in clipping, and `commands N hash XXXXXXXXXXXXXXXX`, the FNV-1a 64-bit hash of every
@@ -2305,9 +2312,9 @@ over the same drive, that the default settings give the force the earlier defaul
 settings gave.
 
 `--ffb-real` sends the replay to the first wheel of the family found, with that wheel's
-saved settings and its steering binding's invert from `controls.json`. It sleeps 2 ms a
+saved settings (its defaults if none are saved) and its steering binding's invert from `controls.json`. It sleeps 2 ms a
 step, so it runs at about the drive's own pace, slower where the system's sleep is
-coarser. It refuses unless the wheel's force feedback is confirmed and on in the game, and
+coarser. It refuses if the wheel's force feedback is switched off in the game, and
 must not be run while the game has the wheel. At the end, on Ctrl-C, on an error and
 after a panic it sends the stop and turns the wheel's own centring back on. Ended or
 held any other way (`kill`, closing the terminal, Ctrl-\, Ctrl-Z, a crash of the

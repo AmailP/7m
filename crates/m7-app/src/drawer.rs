@@ -1819,7 +1819,7 @@ fn controller_tab(
         let state = if !d.connected {
             " (disconnected)"
         } else if guessed {
-            " [built-in guess]"
+            " [built-in bindings]"
         } else if bound {
             " [bound]"
         } else {
@@ -2046,6 +2046,11 @@ fn controller_tab(
             });
         }
     }
+    let d_pad = !cfg!(target_arch = "wasm32");
+    if rows && d_pad && name.as_ref().is_some_and(|n| w.profile(n).is_some()) {
+        let text = "d-pad, where it is not bound: as a gamepad's (start run, restart run, car's own control, minimap)";
+        ui.label(small(text.into()).color(DIM));
+    }
 
     // Wheel settings.
     ui.add_space(6.0);
@@ -2066,7 +2071,7 @@ fn controller_tab(
         .changed();
     changed |= ui
         .add(egui::Slider::new(&mut s.lock_deg, 180.0..=1080.0).step_by(2.0).suffix(" deg").text(small("rotation for full lock".into())))
-        .on_hover_text("Wheel rotation, lock to lock, that gives the car's full lock. The car's quick rack is about 1.7 turns (612 deg).")
+        .on_hover_text("Wheel rotation, lock to lock, that gives the car's full lock. A quick rack is about 1.7 turns (612 deg); a G29 starts at 900, all of its travel.")
         .changed();
     changed |= ui
         .add(
@@ -2074,10 +2079,10 @@ fn controller_tab(
                 .step_by(0.05)
                 .text(small("brake gamma".into())),
         )
-        .on_hover_text("Brake pedal curve: 1 linear, above 1 finer control at light pressure.")
+        .on_hover_text("Brake pedal curve: 1 linear, above 1 finer control at light pressure, below 1 more brake at light pressure. The response curve below comes after it.")
         .changed();
     if changed {
-        w.settings = s;
+        w.set_own_settings(s);
         w.mark_dirty(now);
     }
     ui.label(
@@ -2343,7 +2348,7 @@ fn key_slot(ui: &mut egui::Ui, key: Option<keymap::Bind>, armed: bool) -> egui::
 /// Response curves of the device in use (plain gamepad or bound wheel / pedals): `max` and
 /// `curve` per control, a curve plot with the live input, and the half / three-quarter values.
 fn response_section(ui: &mut egui::Ui, w: &mut WheelState, now: f64) {
-    use crate::controls::shaping::curve::{Control, ResponseSet, Target};
+    use crate::controls::shaping::curve::{Control, Response, Target};
     let small = |t: String| egui::RichText::new(t).size(12.0);
     ui.add_space(6.0);
     ui.label(egui::RichText::new("Response").color(DIM));
@@ -2377,7 +2382,7 @@ fn response_section(ui: &mut egui::Ui, w: &mut WheelState, now: f64) {
     let target = w.response_target();
     let what = match &target {
         Target::Gamepad => "stick (steering), RT (throttle), LT (brake)".to_string(),
-        Target::Device(n) => format!("bound device \"{n}\" (linear unless changed)"),
+        Target::Device(n) => format!("bound device \"{n}\""),
     };
     ui.label(
         small(format!(
@@ -2420,7 +2425,8 @@ fn response_section(ui: &mut egui::Ui, w: &mut WheelState, now: f64) {
         });
     }
     ui.horizontal(|ui| {
-        let at_default = resp == ResponseSet::default_for(&target);
+        let default = w.response.default_for(&target);
+        let at_default = resp == default;
         if ui
             .add_enabled(
                 !at_default,
@@ -2433,10 +2439,15 @@ fn response_section(ui: &mut egui::Ui, w: &mut WheelState, now: f64) {
             changed = false;
         }
         let d = match target {
-            Target::Gamepad => "default: curve 0.50, max 1.00",
-            Target::Device(_) => "default: linear, max 1.00",
+            Target::Gamepad => "default: curve 0.50, max 1.00".into(),
+            Target::Device(_) if default == Response::LINEAR => "default: linear, max 1.00".into(),
+            // (Each has the whole output: steering, throttle, brake.)
+            Target::Device(_) => {
+                let [s, t, b] = default.curves.map(|c| c.curve);
+                format!("default: curves {s:.2}, {t:.2}, {b:.2}")
+            }
         };
-        ui.label(small(d.into()).color(DIM));
+        ui.label(small(d).color(DIM));
     });
     if changed {
         w.response.set(&target, resp);
@@ -2533,9 +2544,20 @@ fn ffb_section(ui: &mut egui::Ui, w: &mut WheelState, ffb: &mut crate::ffb::FfbR
         "{desc}  |  writes {}  errors {}",
         ffb.status.writes, ffb.status.write_errors
     )));
-    let mut s = *w.ffb.entry(key.clone()).or_default();
+    let mut s = *w.force_of(&key);
     let before = s;
+    let mut on = s.enabled;
+    if ui
+        .checkbox(&mut on, egui::RichText::new("force feedback on").size(14.0))
+        .changed()
+    {
+        s.switch(on);
+    }
+    if let Some(why) = w.no_force_because(&key).filter(|_| s.enabled && !ffb.demo) {
+        ui.label(small(why).color(YELLOW));
+    }
     ui.horizontal(|ui| {
+        ui.label(small("pulls the wrong way?").color(DIM));
         if ui
             .add(egui::Button::new(small("Test direction")).fill(WIDGET))
             .on_hover_text(format!(
@@ -2546,12 +2568,12 @@ fn ffb_section(ui: &mut egui::Ui, w: &mut WheelState, ffb: &mut crate::ffb::FfbR
         {
             ffb.play_test();
         }
-        ui.add_enabled(
-            s.confirmed,
-            egui::Checkbox::new(&mut s.enabled, small("enabled")),
-        )
-        .on_disabled_hover_text("Run the direction test and confirm it first");
-        ui.checkbox(&mut s.invert, small("invert"));
+        let mut invert = s.invert;
+        if ui.checkbox(&mut invert, small("invert")).changed() {
+            s.reverse();
+            // (The question was about the direction before.)
+            ffb.awaiting_confirm = false;
+        }
     });
     if ffb.awaiting_confirm && ffb.test_running() {
         ui.label(small("Testing: a pull LEFT, then a pull RIGHT ...").color(YELLOW));
@@ -2564,20 +2586,17 @@ fn ffb_section(ui: &mut egui::Ui, w: &mut WheelState, ffb: &mut crate::ffb::FfbR
                 .clicked()
             {
                 s.confirmed = true;
-                s.enabled = true;
                 ffb.awaiting_confirm = false;
-                w.message = Some(("force feedback on (direction confirmed)".into(), false));
+                w.message = Some(("the direction is right".into(), false));
             }
             if ui
                 .add(egui::Button::new(small("reversed")).fill(WIDGET))
                 .clicked()
             {
-                s.invert = !s.invert;
-                s.confirmed = false;
-                s.enabled = false;
+                s.reverse();
                 ffb.awaiting_confirm = false;
                 w.message = Some((
-                    "direction flipped: press Test direction again to check".into(),
+                    "direction turned round and saved: Test direction again to check".into(),
                     false,
                 ));
             }
@@ -2589,8 +2608,6 @@ fn ffb_section(ui: &mut egui::Ui, w: &mut WheelState, ffb: &mut crate::ffb::FfbR
                 ));
             }
         });
-    } else if !s.confirmed {
-        ui.label(small("Off until the direction test is confirmed.").color(DIM));
     }
     ui.spacing_mut().slider_width = 150.0;
     let peak = ffb.status.peak_nm;
@@ -2763,13 +2780,6 @@ fn ffb_section(ui: &mut egui::Ui, w: &mut WheelState, ffb: &mut crate::ffb::FfbR
         ui.label(small(&format!("{:+.2}", ffb.status.force)).monospace());
     });
     if s != before {
-        if s.invert != before.invert {
-            // A new direction must be confirmed again.
-            s.confirmed = s.confirmed && before.invert == s.invert;
-        }
-        if !s.confirmed {
-            s.enabled = false;
-        }
         w.ffb.insert(key, s);
         w.mark_dirty(now);
     }

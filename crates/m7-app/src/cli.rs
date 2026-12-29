@@ -828,7 +828,7 @@ pub static OPTIONS: &[Opt] = &[
         short: None,
         takes: Takes::Nothing,
         group: Group::Controls,
-        about: "Log controller connections, raw axis changes and buttons.",
+        about: "Log controller connections, what each device is bound to, raw axis changes and buttons.",
         values: none,
         default: "",
         needs: None,
@@ -1471,8 +1471,8 @@ pub static OPTIONS: &[Opt] = &[
         short: None,
         takes: Takes::Value("FILE"),
         group: Group::Tools,
-        about: "Replay a torque trace through the force-feedback path into a fake G29 (default\n\
-                settings), print the force per frame, a summary and a hash of the forces, exit.",
+        about: "Replay a torque trace through the force-feedback path into a fake wheel on the\n\
+                general default settings, print the force per frame, a summary and a hash of the forces, exit.",
         values: none,
         default: "",
         needs: None,
@@ -1499,8 +1499,9 @@ pub static OPTIONS: &[Opt] = &[
         short: None,
         takes: Takes::Nothing,
         group: Group::Tools,
-        about: "The trace replay goes to the wheel, a 2 ms sleep a step, with its saved settings\n\
-                (force feedback confirmed and on in the game; not while the game has the wheel).\n\
+        about: "The trace replay goes to the wheel, a 2 ms sleep a step, with its saved settings,\n\
+                or its defaults (not if you switched its force feedback off; not while the game\n\
+                has the wheel).\n\
                 Stop it with Ctrl-C, which stops the force; ended any other way the wheel\n\
                 may keep its last force.",
         values: none,

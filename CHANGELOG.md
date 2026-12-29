@@ -11,7 +11,7 @@
   the lever in the axles then fought each other.
 - Make a race of your own on the roads: on the course map (Cmd-F, or Ctrl-F on Windows and Linux) press N, click the start, the
   splits, the finish and the cones, and the game finds the way between them. T puts you in its start box to try it, Cmd-S saves it
-  among your races. The game's own races open as copies. Races from one place to another only: laps are not there yet.
+  among your races. The list and a card at the finish of the try say the next step each time. The list has the region's races, yours to be opened, the game's as copies. Races from one place to another only: laps are not there yet.
 - A car is a folder the game reads at its start, `cars/<key>/`: `car.ron`, what it is and how it drives, with what every
   figure is based on beside it, and its model. A folder in your own folder of cars is one more car to choose; one
   with a game car's name is driven instead of the game's. A car with a mistake in its file is left out and the others
@@ -29,6 +29,19 @@
   and the game's program does not start without its `cars` folder.
 - A short race, TUSA - MILIANNI: 6.7 km of the SS113, from the bridge before Castel di Tusa through the village to the
   houses of Milianni, with two splits. It has its own start box and its own best times.
+- A wheel's d-pad does what a gamepad's does: down starts a timed run, up restarts it, left is the car's own control, right the
+  minimap, and it works the globe, the course map and "Who's driving?". What you have bound stays. Not in the browser. On the Mac the game
+  did not read the d-pad of a wheel with many buttons, a G29's too: that is corrected. Buttons 16 to 19
+  have names of their own there now: if you had bound one, the d-pad does what it did until you bind it again.
+- A G29 starts on settings of its own, those it was raced with: its whole travel for the car's full lock, a stronger
+  force with a higher limit, curves for the throttle and the brake. What you have saved stays as it is: if you have used a G29 with an earlier
+  version, the manual has the settings to set by hand. Other wheels and gamepads start as before.
+- A G29 plugged into a Mac steers, brakes and shifts at once: its rim, pedals and paddles are bound from the start, and the
+  handbrake (square), the camera (triangle) and reset (share). What you have
+  bound yourself stays. While it is plugged in it drives, not the gamepad; unplug it, or unbind its steering and pedals, to use the gamepad.
+- Force feedback is on as soon as the wheel steers, with nothing to answer first, on every wheel the game speaks to, and comes in
+  over a second. If you had switched it off, it stays off; the switch is the first line under "Force feedback" in the Controller tab. If your
+  wheel pulls the wrong way, "Test direction" there turns it round.
 - A race on the real roads is one file: put one into the `challenges` folder and it is in the records, on the globe and on the
   road, with its start, gates, splits, cones, best times and course map. The file names the streets, and the game finds the
   way along them. Where races share a road, the start box you stop in decides which one you drive. Best times on the

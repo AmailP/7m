@@ -26,7 +26,7 @@ pub struct OutputStage {
 }
 
 impl OutputStage {
-    /// `active`: enabled, confirmed, focused, not paused / resetting, frames fresh.
+    /// `active`: enabled, the wheel steers, focused, not paused / resetting, frames fresh.
     pub fn step(&mut self, dt: f32, target: f32, active: bool) -> f32 {
         if !active {
             // Safety first: no fade, straight to zero; ramp in again afterwards.
@@ -184,6 +184,8 @@ pub struct WriterCore {
     rumble: Rumble,
     sent_range: Option<u16>,
     spring_off: Option<bool>,
+    /// The direction last sent with.
+    invert: Option<bool>,
     /// The device's capabilities, read at the first step (not every 2 ms).
     caps: Option<CoreCaps>,
 }
@@ -220,14 +222,20 @@ impl WriterCore {
             self.sent_range = Some(cmd.range_deg);
             wrote |= dev.set_range(cmd.range_deg)?;
         }
-        // Spring off while our FFB is on (or a test was played), firmware spring otherwise.
-        let want_off = cmd.enabled || cmd.test.is_some();
+        let test = test_t.and_then(test_pulse);
+        // Spring off while our FFB is on or a test plays, firmware spring otherwise.
+        let want_off = cmd.enabled || test.is_some();
         if caps.autocentre && self.spring_off != Some(want_off) {
             self.spring_off = Some(want_off);
             wrote |= dev.set_autocentre(!want_off)?;
         }
+        // Turned round while the force is on: from nothing again, not at once as far the other way.
+        let was = self.invert.replace(cmd.invert);
+        if was.is_some_and(|was| was != cmd.invert) {
+            self.out = OutputStage::default();
+            self.rumble = Rumble::default();
+        }
         let fresh = age_s < WATCHDOG_S;
-        let test = test_t.and_then(test_pulse);
         let force = match test {
             Some(f) => {
                 self.out = OutputStage::default();
@@ -467,6 +475,59 @@ mod tests {
             o.step(dt, 5.0, true);
         }
         assert_eq!(o.force, HARD_CAP);
+    }
+
+    /// The first force after the game starts or the wheel is plugged in, and the first after the
+    /// direction is turned round, comes in over `RAMP_S`.
+    #[test]
+    fn the_force_comes_in_gradually() {
+        use crate::ffb::fake::Fake;
+        let mut cmd = Command {
+            target: 0.8,
+            active: true,
+            enabled: true,
+            ..Command::idle()
+        };
+        let mut core = WriterCore::default();
+        let mut dev = Fake::new(2.3);
+        let mut sent = |core: &mut WriterCore, cmd: &Command, s: f32| {
+            (0..(s / 0.002) as usize).for_each(|_| {
+                core.step(0.002, cmd, 0.0, None, &mut dev).unwrap();
+            });
+            *dev.log.lock().unwrap().forces().last().unwrap()
+        };
+        let gently = |f: f32, way: f32| f * way > 0.0 && f * way <= 0.8 * 0.11;
+        assert!(gently(sent(&mut core, &cmd, 0.1), 1.0));
+        assert!((sent(&mut core, &cmd, 1.5) - 0.8).abs() < 1e-3);
+        cmd.invert = true;
+        assert!(gently(sent(&mut core, &cmd, 0.1), -1.0), "turned round");
+        assert!((sent(&mut core, &cmd, 1.5) + 0.8).abs() < 1e-3);
+        // Unplugged and in again: the writer starts afresh (`writer`).
+        assert!(gently(sent(&mut WriterCore::default(), &cmd, 0.1), -1.0));
+        cmd.active = false;
+        assert_eq!(sent(&mut core, &cmd, 0.002), 0.0, "held off: at once");
+    }
+
+    /// The wheel's own spring lets go for the direction test and comes back after it, if the
+    /// force is off.
+    #[test]
+    fn the_spring_comes_back_after_the_test() {
+        use crate::ffb::fake::{Call, Fake};
+        let cmd = Command {
+            test: Some(Instant::now()),
+            ..Command::idle()
+        };
+        let mut core = WriterCore::default();
+        let mut dev = Fake::new(2.3);
+        for t in [0.0, 1.0, TEST_TOTAL_S + 0.1] {
+            core.step(0.002, &cmd, 0.0, Some(t), &mut dev).unwrap();
+        }
+        let log = dev.log.lock().unwrap();
+        let springs = log.calls.iter().filter_map(|c| match c {
+            Call::Autocentre(on) => Some(*on),
+            _ => None,
+        });
+        assert_eq!(springs.collect::<Vec<_>>(), [false, true]);
     }
 
     #[test]

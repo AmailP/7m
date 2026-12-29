@@ -248,6 +248,20 @@ fn left_of_corner(
     ])
 }
 
+/// Whether a thing whose top is at `top` (world) passes under the body where the wheel corner `piece`
+/// is: the corner alone meets it, and nothing behind it takes over when it is used up.
+fn under_the_body(kin: &CarKin, piece: usize, top: f64) -> bool {
+    if structure(piece) == 0 {
+        return false;
+    }
+    let ((x0, x1, z0, z1, _), (y0, y1)) = (kin.shape.pieces[piece], kin.shape.piece_y[0]);
+    let at = |y: f64| Point3::new(0.5 * (x0 + x1), y, 0.5 * (z0 + z1));
+    // (On her roof the body's top is the lower one.)
+    [y0, y1]
+        .iter()
+        .all(|&y| kin.pose.transform_point(&at(y)).y > top)
+}
+
 /// How much of its plateau a wheel corner still has with that much `left` of it
 /// (`left_of_corner`): all, until the last `soft`, over which it goes evenly to nothing, so that
 /// it is not let go all at once (at speed a tick takes more of it). `soft` is how far the car's tyre gives before the rim bears
@@ -298,6 +312,10 @@ struct Stick {
     top: bool,
     /// Post or end contact: the direction the obstacle pushes the car, chassis frame.
     dir: [f64; 3],
+    /// A wheel corner's on a thing that nothing behind it holds: too low for the body
+    /// (`under_the_body`), or the body lies on it. Once so, it stays so while they touch: she dips
+    /// and leans on it as the corner is crushed.
+    low: bool,
 }
 
 /// Largest permanent deflection of any guard rail [m].
@@ -490,6 +508,8 @@ struct Hit {
     rail: Option<(u32, usize)>,
     /// How much of the box's height meets it [m] (`body_share`).
     tall: f64,
+    /// A wheel corner's that nothing behind it takes over from (`Stick::low`).
+    low: bool,
 }
 
 /// Face of a car piece loaded by a push in the local direction (dx, dz): front / rear
@@ -870,6 +890,7 @@ fn capsule_hit(
             end,
             top: false,
             dir: [b.x, b.y, b.z],
+            low: false,
         };
         Some((r - dist, n, at3(q), tc, st))
     };
@@ -901,6 +922,7 @@ fn capsule_hit(
             end: 0,
             top: false,
             dir: [0.0; 3],
+            low: false,
         };
         return Some((dp, n, p, t, st));
     }
@@ -1213,8 +1235,14 @@ fn obstacle_hits(
     let mut hull = Vec::with_capacity(16);
     let centre = [geo.centre.x, geo.centre.z];
     for (pi, bx) in geo.boxes[..geo.count].iter().enumerate() {
-        // (A wheel corner that is crushed away: what stands behind it meets the line.)
-        if left_of_corner(kin, memory.0, pi).is_some_and(|l| l.contains(&0.0)) {
+        // (A wheel corner that is crushed away: what stands behind it meets the line. Under the
+        // body nothing does, nor where the body lies on the line: there the corner goes on.)
+        let low = structure(pi) != 0
+            && (under_the_body(kin, pi, y[1])
+                || (old.iter().chain(sticks.iter())).any(|&((p, o, _), st)| {
+                    o == oi && (p as usize == pi && st.low || p == 0 && st.top)
+                }));
+        if !low && left_of_corner(kin, memory.0, pi).is_some_and(|l| l.contains(&0.0)) {
             continue;
         }
         // The part of the piece within the obstacle's height range (none: it passes over
@@ -1368,6 +1396,7 @@ fn obstacle_hits(
                         end: 0,
                         top: true,
                         dir: [0.0, 1.0, 0.0],
+                        low,
                     },
                 ));
                 out.push(Hit {
@@ -1379,6 +1408,7 @@ fn obstacle_hits(
                     kind: ob.kind,
                     rail: None,
                     tall: (bx[2] - bx[0]).norm(),
+                    low,
                 });
                 continue;
             }
@@ -1401,6 +1431,7 @@ fn obstacle_hits(
             {
                 continue;
             }
+            st.low = low;
             sticks.push((key, st));
             let rail = match (ob.kind, ob.shape) {
                 (ObstacleKind::Rail, Shape::Segment { a, b, .. }) => {
@@ -1418,6 +1449,7 @@ fn obstacle_hits(
                 kind: ob.kind,
                 rail,
                 tall,
+                low,
             });
         }
     }
@@ -1657,8 +1689,10 @@ pub fn resolve(
                 .fold(0.0, f64::max);
             let face = groups[g].1;
             let plateau = car_plateau(groups[g].0, face);
+            // (On a low thing a corner keeps its strength: nothing else holds that.)
+            let low = mine.iter().any(|&i| hits[i].low);
             let strength = |x: f64| {
-                left[g].map_or(1.0, |mut l| {
+                left[g].filter(|_| !low).map_or(1.0, |mut l| {
                     let axis = [0, 2, 1][face / 2];
                     l[axis] = (l[axis] - (x - c0[g])).max(0.0);
                     corner_strength(l, kin.soft)
@@ -3106,6 +3140,7 @@ mod tests {
             end: 0,
             top: false,
             dir: [0.0; 3],
+            low: false,
         };
         for seeded in [false, true] {
             let mut st = ContactState::default();

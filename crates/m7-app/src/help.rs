@@ -207,6 +207,7 @@ pub const CAR: Section = Section {
         row(&[Act(Function::NextScene)], "next place"),
         // (The map's own keys are in its bottom line, `course_map::keys_line`. In a browser the drawer opens it.)
         desktop(&[Act(Function::CourseMap)], "course map: open / close"),
+        desktop(&[Act(Function::CourseMap), Word("then"), OneFixed(Function::MapRace)], "make a race of your own"),
     ],
 };
 
@@ -378,7 +379,10 @@ pub const WHEEL: Section = Section {
             &[Fixed(Function::ControllerTab)],
             "bind them; 1:1 steering, no aids",
         ),
-        row(&[Word("globe")], "paddles zoom; bind the rest"),
+        desktop(&[Word("d-pad")], "as a controller's"),
+        desktop(&[Word("globe")], "d-pad turns it, paddles zoom"),
+        // (No D-pad of a wheel in a browser: `WheelState::read_dpad`.)
+        web(&[Word("globe")], "paddles zoom; bind the rest"),
     ],
 };
 
