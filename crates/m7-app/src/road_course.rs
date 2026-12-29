@@ -764,6 +764,7 @@ pub fn for_world(w: &World) -> Vec<Arc<Resolved>> {
         return f.runs.clone();
     }
     let before = found_before(w, &races);
+    #[cfg(not(target_arch = "wasm32"))]
     let known: Vec<Arc<Resolved>> = before.iter().filter_map(|b| b.1.clone()).collect();
     let (root, areas, area) = (w.root.clone(), w.areas.to_vec(), w.area.clone());
     // (bricks on this machine that cannot be read are not read again at every frame: a race that needs them is not there)
