@@ -1151,7 +1151,7 @@ a tolerance written beside them with its basis:
 |---|---|---|
 | `m7-physics`, `regression` (la Scheggia's trace) | her state after each second of 13 drives, `tests/data/scheggia-values.txt` | by quantity: place 6e-11 m, wheel speed 3.5e-11 rad/s |
 | `effects::`, `one_cars_marks_are_the_same_to_the_bit` | averages, in the test | 3e-12 |
-| `controls_parity` | averages, `controls_values.txt` | 1e-14 |
+| `controls_parity` | averages, `controls_values.txt` | 1e-14, of a lock up to 4 last digits away (`LOCK_DIGITS`) |
 | `lot_guard_tests`, `lot_brick` | averages, `NEAR` | 1e-12 |
 | `what_each_car_draws` | sums of averages, `car_view/drawn_values.txt` | 1e-5 |
 | `what_each_car_draws`, the body's triangles | sums of cosines, `car_view/drawn_triangles.txt` | 0.01 (`TRIANGLES_NEAR`) |
@@ -1171,7 +1171,9 @@ makes of scripted keys, stick, touch, wheel and pedals: per car and case, a hash
 tick's `Controls` (their bits), with a few values beside it to read when one differs. It has
 no physics in it, so it changes only with the shaping. The record,
 `controls_parity.json`, is compared on a macOS build on Apple silicon, where it was made; every
-system compares the averages in `controls_values.txt`, written with it.
+system compares the averages in `controls_values.txt`, written with it. A car's full lock comes
+from the system's own sines, so averages that differ are compared again with the lock moved by up
+to 4 of its last digits, and hold if one of these gives them (`LOCK_DIGITS`).
 
 ```sh
 cargo test --release -p m7-app -- controls_parity                                  # compare
