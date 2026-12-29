@@ -12,6 +12,26 @@
             tyre: (0.55, 0.135),
             front_overhang: 0.66,
             ground_clearance: 0.14,
+            // What it is as a body when it is hit, with nobody aboard.
+            standing: (
+                // Kerb mass of the one-litre version: 720 kg in a car encyclopaedia and a reference work; another edition of
+                // that work has 780, a magazine's table 750.
+                mass: 720.0,
+                front: 0.62, // estimate: engine and gearbox across the front axle, driving it; no axle load found
+                cg_height: 0.50, // estimate: il Camoscio's, a car of its size
+                yaw_inertia: 870.0, // estimate: 1.1 x mass x (axle to mass centre, front) x (rear), 720 x 0.82 x 1.34 (see la Lepre)
+                handbrake: (0.0, 700.0), // estimate: il Camoscio's 707 Nm, drums of the same kind
+                // Estimates, all: a period radial of its size. What it holds when it slides is la Piera's, another narrow
+                // radial; the patch's length and the stiffnesses lie between hers and il Camoscio's.
+                tyre: (
+                    radius: 0.275, // half the diameter above
+                    patch: (0.17, 0.105),
+                    slide: (0.82, 0.78),
+                    stiffness: (200000.0, 50000.0),
+                    relaxation: 0.45,
+                    rolling: 0.015,
+                ),
+            ),
             roadside: (share: 0.16, instead: ["piera"]),
         ),
     ),

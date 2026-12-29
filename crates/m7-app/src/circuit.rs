@@ -1222,7 +1222,7 @@ pub fn place_ground(c: &Circuit) -> crate::courses::PlaceGround {
             .filter_map(|sh| match *sh {
                 crate::layout::Shape::Circle { c, r } => Some((c, r)),
                 crate::layout::Shape::Aabb { c, half } => Some((c, half[0].hypot(half[1]))),
-                crate::layout::Shape::Segment { .. } => None,
+                crate::layout::Shape::Turned { .. } | crate::layout::Shape::Segment { .. } => None,
             })
             .collect(),
         posts: Some(c.posts),

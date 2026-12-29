@@ -4,7 +4,7 @@
   cone: hit after 2.2 s, knocked 17.8 m (CoM now 0.12 m up)
   pole: impact 18.2 m/s (66 km/h), peak contact 189.5 kN, max depth 0.019 m, crush 0.747 m, max speed after 17.31 m/s, speed at separation 2.34 m/s, final 0.00 m/s, 1.21 m from target
   wall: impact 21.2 m/s (76 km/h), peak contact 322.8 kN, max depth 0.017 m, crush 0.666 m, max speed after 20.23 m/s, speed at separation 2.53 m/s, final 0.00 m/s, 2.05 m from target
-  parked car: impact 11.9 m/s (43 km/h), peak contact 207.2 kN, max depth 0.012 m, crush 0.323 m, max speed after 11.05 m/s, speed at separation 1.63 m/s, final 0.00 m/s, 3.38 m from target
+  parked car: impact 12.0 m/s (43 km/h), peak contact 95.7 kN, max depth 0.018 m, crush 0.136 m, max speed after 11.22 m/s, speed at separation 3.36 m/s, final 0.00 m/s, 2.62 m from target
   speed bump 30 km/h: 6.1 s, max 28.9 km/h, wheel ground max [0.060 0.060 0.060 0.060] m, peak Fz [4619 4802 5953 6350] N, underbody 0 N, end (0.2, 48.2) up 1.000, origin 0.000 m above ground
   kerb strip 15 km/h: 3.8 s, max 15.8 km/h, wheel ground max [0.045 0.045 0.045 0.045] m, peak Fz [3908 4022 4459 4685] N, underbody 0 N, end (21.0, 16.5) up 1.000, origin 0.000 m above ground
   dropped kerb up, square side down: 10.1 s, max 11.3 km/h, wheel ground max [0.100 0.100 0.100 0.100] m, peak Fz [3023 3209 3716 3955] N, underbody 0 N, end (60.9, 39.8) up 1.000, origin 0.000 m above ground
@@ -12,7 +12,7 @@
   terrain cases: 41.7 s simulated
   reset: back at (-80.00, -0.00), speed 0.000 m/s, gear 1
   cones: 23 total, 1 knocked, 0 lying down, 0 still moving
-  totals: 80.4 s simulated, max speed 77 km/h, max lat 2.31 g, lowest frame node 0.005 m, max tube strain 4.2e-4, NaN resets 0, physics faults 0
+  totals: 80.4 s simulated, max speed 77 km/h, max lat 3.04 g, lowest frame node 0.005 m, max tube strain 4.2e-4, NaN resets 0, physics faults 0
   il Camoscio launch: 3 s full throttle -> 27.6 km/h in gear 2 (front drive), 31.6 km/h in gear 2 (4x4 in), at x = -68.8 / -66.6 m
   il Camoscio slalom: 7 cones 10 m apart at 22 km/h in 24.1 s, peak lateral 0.62 g, off the line by up to 0.24 m, 0.01 m off the centre line after the last cone, cones touched 0
   il Camoscio brake: 0-60 km/h in 7.5 s, stop in 19.1 m (2.2 s), heading at rest -1.0 deg (straight ahead: 0)

@@ -139,6 +139,11 @@ pub fn placed_obstacle(at: Placement, o: &Obstacle) -> Obstacle {
             c: at.to_frame(c),
             half,
         },
+        Shape::Turned { c, half, turn } => Shape::Turned {
+            c: at.to_frame(c),
+            half,
+            turn,
+        },
         Shape::Segment { a, b, r, y } => Shape::Segment {
             a: at.to_frame(a),
             b: at.to_frame(b),

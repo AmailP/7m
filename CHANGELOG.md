@@ -73,6 +73,11 @@
   the graphics unit than the days (how much is not measured). On `high` the moon's shadows are drawn to 140 m, the
   sun's to 650 m. From dusk the lines at the top of the screen (car, tyres, frame rate) are light on a soft dark
   ground, so they can be read.
+- A parked car moves when you hit it: it slides and turns on its tyres with its handbrake on, by its own weight, is stopped by walls,
+  rails and other parked cars, and stays where it stops until a timed run starts or you go back to the start. A replay shows it as it was.
+  Along the roads it is met as the box it is, not with round ends: its corners are square, close to where you see them. A light
+  graze of one stops la Scheggia where she used to slide past: overlapping the parked van by 5 cm at 10 m/s she went on at 7.8 m/s, and
+  stands still now. A light car, as la Piera is, is pushed along, and she keeps 4.5 m/s.
 - More cars are parked along the streets of the towns: ordinary two-way streets, 5 m wide, have them too where the
   pavement leaves room. A rounding error had kept them empty.
 - The coast run is a new course: out of Castel di Tusa by Via Stazione, not over Via Turrisi, 24.5 km in all, and cones

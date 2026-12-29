@@ -6726,11 +6726,12 @@ mod tests {
     fn collider_covers_the_footprint() {
         for kind in VehicleKind::ALL {
             let d = kind.dims();
-            let Shape::Segment { a, b, r, .. } = obstacle(kind, [10.0, -5.0], 0.0).shape else {
+            let Shape::Turned { c, half, turn } = obstacle(kind, [10.0, -5.0], 0.3).shape else {
                 panic!()
             };
-            assert!(((b[0] - a[0]) + 2.0 * r - d.x as f64).abs() < 1e-6);
-            assert!((2.0 * r - d.z as f64).abs() < 1e-6);
+            assert!((2.0 * half[0] - d.x as f64).abs() < 1e-6);
+            assert!((2.0 * half[1] - d.z as f64).abs() < 1e-6);
+            assert_eq!((c, turn), ([10.0, -5.0], 0.3));
         }
     }
 }

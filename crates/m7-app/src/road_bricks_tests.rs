@@ -1191,7 +1191,7 @@ fn a_script_drives_the_whole_run_and_touches_no_cone() {
             let gone = |q: [f64; 2]| (q[0] - p[0]).hypot(q[1] - p[1]);
             let near = |o: &&crate::layout::Obstacle| match o.shape {
                 crate::layout::Shape::Circle { c, r } => gone(c) < r + 6.0,
-                crate::layout::Shape::Aabb { c, half } => gone(c) < half[0].hypot(half[1]) + 6.0,
+                crate::layout::Shape::Aabb { c, half } | crate::layout::Shape::Turned { c, half, .. } => gone(c) < half[0].hypot(half[1]) + 6.0,
                 crate::layout::Shape::Segment { a, b, .. } => gone(a) + gone(b) < (a[0] - b[0]).hypot(a[1] - b[1]) + 6.0,
             };
             let solid: Vec<_> = g.sim.layout.obstacles.iter().filter(near).collect();

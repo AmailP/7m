@@ -1258,7 +1258,7 @@ fn windrow_straight() -> Straight {
                                         || (q[1] - o[1]).abs() > half[1] + 2.5
                                 }
                                 // (None on the loop.)
-                                crate::layout::Shape::Segment { .. } => false,
+                                crate::layout::Shape::Turned { .. } | crate::layout::Shape::Segment { .. } => false,
                             })
                     })
                 });

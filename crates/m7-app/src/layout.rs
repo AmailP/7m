@@ -22,6 +22,9 @@ pub enum Shape {
     Circle { c: [f64; 2], r: f64 },
     /// Axis-aligned box on the ground.
     Aabb { c: [f64; 2], half: [f64; 2] },
+    /// Box on the ground, turned: `half` along its own two axes, the first at `turn` (radians about Y,
+    /// 0 = +X). A parked car's (`vehicles::obstacle`, `Layout::moved`).
+    Turned { c: [f64; 2], half: [f64; 2], turn: f64 },
     /// Thick line (guard rail, barrier, wall, building side): points within `r` of the
     /// segment a-b, between the world heights `y[0]` and `y[1]` (a car piece outside that
     /// range passes over or under it; `UNBOUNDED` for any height).
@@ -43,6 +46,22 @@ pub const RAIL_BEAM: [f64; 2] = [0.45, 0.80];
 /// Height range of a concrete end barrier above its base [m] (some slack below the base
 /// for a base height a little off the car's ground).
 pub const BARRIER_Y: [f64; 2] = [-0.5, 1.3];
+
+/// The corners (x, z) of a turned box, in the order of an axis-aligned one's at `turn` 0: (-, -), (+, -),
+/// (+, +), (-, +).
+pub fn turned_corners(c: [f64; 2], half: [f64; 2], turn: f64) -> [[f64; 2]; 4] {
+    let (s, k) = turn.sin_cos();
+    [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].map(|(a, b)| {
+        let d = [a * half[0], b * half[1]];
+        [c[0] + (d[0] * k + d[1] * s), c[1] + (d[1] * k - d[0] * s)]
+    })
+}
+
+/// A point (x, z) from the middle of a turned box, along its own axes.
+pub fn turned_own(c: [f64; 2], turn: f64, p: [f64; 2]) -> [f64; 2] {
+    let ((s, k), d) = (turn.sin_cos(), [p[0] - c[0], p[1] - c[1]]);
+    [d[0] * k - d[1] * s, d[0] * s + d[1] * k]
+}
 
 /// Broad phase for many obstacles: cells of `CELL` m listing every obstacle whose bounds,
 /// grown by `MARGIN`, overlap the cell (in obstacle order). Every obstacle the narrow phase
@@ -76,6 +95,12 @@ impl ObstacleGrid {
                 c[1] - half[1] - m,
                 c[1] + half[1] + m,
             ],
+            Shape::Turned { c, half, turn } => {
+                let q = turned_corners(c, half, turn);
+                let of = |k: usize| (q.iter().map(|p| p[k])).fold((f64::MAX, f64::MIN), |(l, h), v| (l.min(v), h.max(v)));
+                let ((x0, x1), (z0, z1)) = (of(0), of(1));
+                [x0 - m, x1 + m, z0 - m, z1 + m]
+            }
             Shape::Segment { a, b, r, .. } => [
                 a[0].min(b[0]) - r - m,
                 a[0].max(b[0]) + r + m,
@@ -117,6 +142,30 @@ impl ObstacleGrid {
             }
         }
         self.n = obstacles.len();
+    }
+
+    /// Obstacle `i`, which was `from`, is `to` now.
+    fn moved(&mut self, i: u32, from: &Obstacle, to: &Obstacle) {
+        let over = |g: &Self, ob| {
+            let b = Self::bounds(ob);
+            (g.cell(b[0], b[2]), g.cell(b[1], b[3]))
+        };
+        let (old, new) = (over(self, from), over(self, to));
+        if old == new {
+            return;
+        }
+        let cells = |([i0, k0], [i1, k1]): ([i32; 2], [i32; 2])| (k0..=k1).flat_map(move |k| (i0..=i1).map(move |ix| [ix, k]));
+        for c in cells(old) {
+            if let Some(v) = self.cells.get_mut(&c) {
+                v.retain(|&o| o != i);
+            }
+        }
+        for c in cells(new) {
+            let v = self.cells.entry(c).or_default();
+            if let Err(at) = v.binary_search(&i) {
+                v.insert(at, i);
+            }
+        }
     }
 
     fn cell(&self, x: f64, z: f64) -> [i32; 2] {
@@ -306,7 +355,24 @@ pub fn bay_rows() -> Vec<(f64, f64, f64, f64)> {
     rows
 }
 
+/// The lot's parked cars, in its own metres.
+pub fn lot_cars() -> &'static [ParkedCar] {
+    static CARS: std::sync::OnceLock<Vec<ParkedCar>> = std::sync::OnceLock::new();
+    CARS.get_or_init(|| Layout::parking_lot().parked)
+}
+
 impl Layout {
+    /// Obstacle `o` (a parked car that was pushed) stands as `shape` now.
+    pub fn moved(&mut self, o: u32, shape: Shape) {
+        let ob = &mut self.obstacles[o as usize];
+        let from = *ob;
+        ob.shape = shape;
+        let to = *ob;
+        if let Some(g) = &mut self.grid {
+            g.moved(o, &from, &to);
+        }
+    }
+
     /// Cone `i` of `cones` standing on its spot, on `terrain`'s ground, kept in its box: a
     /// placed one's (`placed_cones`), else its spot's place (`Cone::on_spot`).
     pub fn cone_on_spot(&self, i: usize, terrain: &dyn m7_physics::Terrain) -> crate::cones::Cone {

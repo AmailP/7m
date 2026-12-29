@@ -748,6 +748,7 @@ fn handle_inner(ctx: &mut Ctx, req: &Value) -> Result<Value, String> {
         "reset_to_start" => {
             ctx.sim.reset_to_start(0);
             ctx.sim.reset_cones();
+            ctx.sim.reset_parked();
             ctx.toasts.push("car back to start".into());
             Ok(json!({}))
         }

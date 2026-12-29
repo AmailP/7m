@@ -938,6 +938,7 @@ pub(crate) mod tests {
                                 let t = ((ab[0] * ap[0] + ab[1] * ap[1]) / (ab[0] * ab[0] + ab[1] * ab[1]).max(1e-12)).clamp(0.0, 1.0);
                                 ((ap[0] - t * ab[0]).hypot(ap[1] - t * ab[1]) - r, y)
                             }
+                            Shape::Turned { c, half, turn } => ({ let d = crate::layout::turned_own(c, turn, q); (d[0].abs() - half[0]).max(0.0).hypot((d[1].abs() - half[1]).max(0.0)) }, [f64::MIN, f64::MAX]),
                             Shape::Circle { c, r } => ((q[0] - c[0]).hypot(q[1] - c[1]) - r, [f64::MIN, f64::MAX]),
                             Shape::Aabb { c, half } => (((q[0] - c[0]).abs() - half[0]).max(0.0).hypot(((q[1] - c[1]).abs() - half[1]).max(0.0)), [f64::MIN, f64::MAX]),
                         };

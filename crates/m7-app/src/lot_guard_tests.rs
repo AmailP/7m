@@ -146,6 +146,7 @@ pub(crate) fn obstacles(l: &Layout) -> Hash {
                 h.p(c);
                 h.p(half);
             }
+            Shape::Turned { .. } => unreachable!("nothing of the lot is"),
             Shape::Segment { a, b, r, y } => {
                 h.word(2);
                 h.p(a);

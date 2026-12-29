@@ -14,6 +14,25 @@
             tyre: (0.67, 0.15),
             front_overhang: 1.00,
             ground_clearance: 0.24,
+            // What it is as a body when it is hit, with nobody aboard. It is the bus's shell and running gear, so these are
+            // the bus's own (`cars/bus/car.ron`, by `m7_physics::standing`), whose published mass of 1150 kg holds a driver
+            // of 75 kg: the mass is that less the driver, and less 2 kg that its physics comes out under it. A bare van without the bus's benches is lighter by an amount not
+            // found; the rest are the bus's estimates.
+            standing: (
+                mass: 1073.0,
+                front: 0.42,
+                cg_height: 0.70,
+                yaw_inertia: 2390.0,
+                handbrake: (0.0, 955.0),
+                tyre: (
+                    radius: 0.335, // half the diameter above
+                    patch: (0.19, 0.14),
+                    slide: (0.78, 0.73),
+                    stiffness: (124000.0, 28000.0),
+                    relaxation: 0.70,
+                    rolling: 0.015,
+                ),
+            ),
             roadside: (share: 0.24, instead: ["piera"]),
             lot: 0.33,
             // (The palette's first six are the 1950s and 60s pastels: the colour below its white upper half.)

@@ -136,6 +136,7 @@ fn clearance(layout: &Layout, p: [f64; 2], y: [f64; 2]) -> f64 {
                 );
                 dx.hypot(dz)
             }
+            Shape::Turned { c, half, turn } => { let d = crate::layout::turned_own(c, turn, p); (d[0].abs() - half[0]).max(0.0).hypot((d[1].abs() - half[1]).max(0.0)) },
             Shape::Segment { a, b, r, y: oy } => {
                 if oy[1] < y[0] || oy[0] > y[1] {
                     continue;

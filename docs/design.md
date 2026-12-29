@@ -1736,8 +1736,8 @@ Tuning to meet a test changes physical parameters, never adds fudge factors.
 - Parking lot ≈ 200 × 120 m: painted bays and arrows, raised islands with square kerbs
   (dropped kerb at one end of the long ones), low kerb strips, speed bumps, a loading
   platform with a ramp, light poles, shrubs, parked cars, a cone slalom and a cone
-  circle. Cones are knockable app-side rigid bodies; poles, shrubs and parked cars push
-  back through penalty contact.
+  circle. Cones are knockable app-side rigid bodies; poles and shrubs push back through penalty
+  contact, and so do parked cars, which are pushed by it ("A parked car that is hit" below).
 - **A cone against the car** (`cones`): the cone is a 0.50 m cone on a 0.17 m rim, so its
   flank leans back 18.8 degrees from the vertical. Each piece of the car's outline is a box
   from its lower edge (`CarShape::piece_y`: the body's sills or floor, the tyres from the
@@ -5674,8 +5674,8 @@ does in the bakes for scene pack 6, which a test counts.)
   (`parking::append_low`), drawn to that group's range: no draw call of its own, about
   1 400 triangles a car (the lot's 56: 78 363, an average over its kinds) (two boxes, 24 triangles, until 2026-12-19; flat lighting on `low`
   makes the paint's and the glass's own materials add nothing there).
-- *Contact.* `Layout::road_scene` adds a `vehicles::obstacle` per vehicle (a capsule along
-  its length, `ObstacleKind::ParkedCar`) to the scene's static obstacle set, which like the
+- *Contact.* `Layout::road_scene` adds a `vehicles::obstacle` per vehicle (the box of its
+  footprint at its heading, `Shape::Turned`, `ObstacleKind::ParkedCar`) to the scene's obstacle set, which like the
   walls and rails covers the whole scene (the obstacle grid makes that cheap); the game,
   the village drives and the tour use it, so a test drive that touched a parked vehicle
   fails.
@@ -5685,6 +5685,75 @@ does in the bakes for scene pack 6, which a test counts.)
   last bit (`join/laid.rs`, `smooth_widths`), or `CLEAR_TWOWAY` would turn those streets down.
   `parked_vehicles_clear_of_lanes_walls_and_each_other` checks the whole scene against the
   roads, the layout's walls and buildings and each other, and the count.
+
+### A parked car that is hit (`m7_physics::standing`, `pushed.rs`, `pushed_view.rs`)
+
+A parked vehicle is an obstacle until a car touches it, then a body that the contact pushes.
+
+- *The body* (`Slider`). It slides and turns on the ground: two places and a heading. Its height and its
+  tilt are those of the ground under its four wheels. It has no springs and does not roll or
+  pitch by itself, so it never tips over (a choice: at the heights a car hits, a parked car slides
+  before it lifts a wheel; a hit high on a van is where this is least true).
+- *Its figures.* La Piera, la Paciosa, il Camoscio and la Peperina: mass, middle of mass, yaw inertia,
+  handbrake and tyres of their own `physics`, without the driver. La Berta, la Lepre and la Codamozza
+  have none and say theirs in `standing` in their `car.ron`: the kerb mass is published, how it
+  lies on the axles, the yaw inertia, the handbrake's torque and the tyre are estimates, each with its basis
+  beside it.
+
+  | Vehicle | Mass [kg] | On the front axle | Yaw inertia [kg m²] | of m·a·b |
+  | --- | --- | --- | --- | --- |
+  | la Piera | 520 | 0.38 | 534 | 1.29 |
+  | la Codamozza | 720 | 0.62 | 870 | 1.10 |
+  | il Camoscio | 741 | 0.58 | 938 | 1.10 |
+  | la Lepre | 820 | 0.62 | 1275 | 1.10 |
+  | la Peperina | 931 | 0.62 | 1334 | 1.02 |
+  | la Berta | 1073 | 0.42 | 2390 | 1.59 |
+  | la Paciosa | 1130 | 0.56 | 1935 | 1.04 |
+
+- *The tyres.* Each wheel's force comes from its own load (with the shift under the body's
+  acceleration), the car's tyre and the ground's friction. The handbrake holds the wheels of its axle up to its
+  torque, the others roll along the car and grip across it; no gear is engaged (a choice).
+  At a standstill the tyres hold like springs, so it stays on a slope: on 10 degrees it settles
+  under 2 mm as it is set down and moves less than 0.1 mm in the next 20 s
+  (`tests/standing.rs`). Pushed along at 5 m/s it slides or rolls 3.0-4.1 m, pushed sideways 1.5-1.75 m, both
+  measured within 1 % of the hand calculation (held to 8 % along, 12 % sideways).
+- *A kerb* costs a wheel the work of lifting its load: with the handbrake off la Piera's front wheels need 0.94 m/s by hand for
+  one of 12 cm; she stops before it at 0.9 times that speed and mounts it at 1.25 times.
+- *The contact* is the one of the driven car ("Force law" above), with the parked car's face
+  in series: its crush and the driven car's are solved together, as a rail's deflection is, and the speed
+  between the two bodies counts. The parked car has the plateaus of la Scheggia's
+  body, the only ones there are (`contact::K_CAR`, `car_plateau`; an estimate for a steel shell). What pushes one car pushes the
+  other, at the same point. Against walls, rails and other parked cars it runs the same code with
+  its own crush and its own energy account; two parked cars that touch are one contact, not two.
+  A street's parked car is met as the box of its length and width, turned to its heading, as the lot's are. Until now it had
+  round ends of half its width, so a corner stands out 0.27 m (la Piera) to 0.36 m (la Berta) further, nearer the drawn
+  body: 5 cm in from the side that ends up to 0.20 m short of the box, and the round end was 0.41 to 0.57 m short.
+  A graze costs more for it. Worked out with la Scheggia coasting past at 10 m/s, the parked car parallel to her, on
+  flat ground, both shapes with today's contact: overlapping la Berta's side by 5 cm she went on at 7.8 m/s, and is
+  stopped now; la Piera's, 7.6 and now 4.5 m/s. Overlapping by 30 cm the round end stopped her too; now la Piera is pushed
+  along and she keeps 5.1 m/s. Not driven on a real street.
+  What stops her is the front of her wheel corner: a face pushes back with its whole strength however little of its width
+  is met, so the end of a fixed box takes the same 5,150 N s from her at 5 cm as at 15 cm, and the corner lets go only when
+  its 0.6 m along the car are used up (see *Limits*).
+  Held by the tests of `pushed.rs`: on ice the momentum of the two
+  is kept (measured within 0.5 %, held to 3 %) and their energy only falls, at 2, 8 and 20 m/s into the side,
+  the tail and a corner; between a car and a wall nothing is gained; a row of three passes the push on.
+- *Its place in the layout.* The obstacle keeps its number and its shape moves with it
+  (`Layout::moved`), so whoever asks what stands where finds it. It sleeps after 0.4 s slower than
+  0.02 m/s, together with the parked cars it leans on, and costs nothing asleep. Where the ground in memory ends, it stops.
+- *Its cost* (an M-series Mac with nothing else running, on a flat plane: a street's ground takes longer to look up, not
+  measured). A tick of 1 ms takes 20.3 us with none sliding, 20.6 with one, 22.0 with five apart and 35.4 with
+  five pushed bumper to bumper, the last 0.25 ms more in a frame at 60 a second (`what_sliding_cars_cost`).
+- *Limits.* A graze is as hard as a full hit on the same face: the push does not go by the width that is met. One that
+  did would soften a light graze, on walls and rails too, for every car.
+  Soft ground holds a parked car by its friction alone: it does not sink in or plough. Cones do not feel one that slides. The crush does not show on either car.
+  The vehicle of `--show-vehicle` stands fixed. Off a vertical drop with no wall at its edge a car does not
+  fall: the drop is a steep slope to it, whose height becomes speed along the ground.
+- *Drawn.* A parked car is merged into its place's mesh. The first time it moves it gets a drawing of its own (two
+  draw calls), and its triangles are blanked where they lie on the graphics card: their corners all become one
+  point. No place's mesh is built or uploaded again. While none has moved
+  nothing is drawn or loaded differently, but for the search of each mesh for its cars as a chunk is read
+  (`pushed_view::holds`, on the reading thread).
 
 ### Long routes, panorama, streaming
 

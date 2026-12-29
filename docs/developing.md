@@ -475,6 +475,7 @@ know is a fault.
 | `engine_labels` | its engines' names for the player, by the engine's `id` |
 | `camera`, `speedometer`, `voice` | where the cameras sit, the dial's top and step, the engine's sound |
 | `parked` | its parked self, if it is parked: size, wheels, how often at the roadside and in the lot, in which colours, which stands there instead where it does not fit, its triangles |
+| `standing` | only for a vehicle that is only parked: its mass, how much of it lies on the front axle, the height of its middle of mass, its yaw inertia, its handbrake and its tyre, for when it is hit. A car with `physics` has them there and is refused with this block |
 | `model` | the nodes its model must have |
 | `setups` | its built-in setups: the file name in `setups/` and what each is for (`--help` and the tuning server say it) |
 | `rows`, `hidden_rows`, `ranges` | drawer rows it adds (each names a law: `TyrePressure`, `CoilRate`, `TorsionRate`, `BeamBar`), common ones it lacks, other ranges |

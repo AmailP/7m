@@ -423,20 +423,14 @@ fn spawn_mesh(
 }
 
 /// The collider of a vehicle parked at world `c` = [x, z] with its nose at `yaw` (radians
-/// about Y, 0 = +X), in the layout's terms: a parked-car obstacle shaped as a capsule
-/// along the length (round ends of the vehicle's half width), right for any heading
-/// (`Shape::Aabb` only fits a heading along an axis).
+/// about Y, 0 = +X), in the layout's terms: a parked-car obstacle, the box of its footprint.
 pub fn obstacle(kind: VehicleKind, c: [f64; 2], yaw: f64) -> Obstacle {
     let d = kind.dims();
-    let r = 0.5 * d.z as f64;
-    let half = (0.5 * d.x as f64 - r).max(0.0);
-    let (fx, fz) = (yaw.cos(), -yaw.sin());
     Obstacle {
-        shape: Shape::Segment {
-            a: [c[0] - fx * half, c[1] - fz * half],
-            b: [c[0] + fx * half, c[1] + fz * half],
-            r,
-            y: crate::layout::UNBOUNDED,
+        shape: Shape::Turned {
+            c,
+            half: [0.5 * d.x as f64, 0.5 * d.z as f64],
+            turn: yaw,
         },
         kind: ObstacleKind::ParkedCar,
     }

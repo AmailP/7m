@@ -1430,6 +1430,23 @@ a second hit in the same place pushes it further. Rails stay bent for the whole 
 through R, a reset, another car and the start of a run; they are straight again when you
 change scene. A replay shows them as they were at its moment: straight before the hit.
 
+## Parked cars
+
+A parked car moves when you hit it, as a car of its weight with the handbrake on does: the braked
+wheels slide, the others roll, and it turns if you catch it off its middle. It is heavier than
+it looks from the driver's seat, from the 520 kg of la Piera to the 1130 of la Paciosa, so your own car
+is slowed and dented as well. Pushed against a wall, a rail or another parked car it pushes back,
+and a row of them passes the push on. Its corners are square: leave it room as you pass, for
+catching a corner by a hand's width costs much of your speed, and a heavy car's stops you. It
+mounts a kerb only when it is pushed hard, and it stands where it stops, on a slope too. It keeps
+its shape (your own does as well), and it never tips over.
+
+A car you have moved stays there for the drive, solid where it stands now, through R and another
+car. It is back where it was parked when a timed run or a lap starts, when you go back to the
+start (Cmd-R, Ctrl-R) or change scene, and when your car is put down in the place it was pushed to.
+One whose own place is taken, by your car or by another one you moved, waits where it is.
+A replay shows it as it was at its moment. The cones pass through a parked car as it slides.
+
 ## Stone streets
 
 The old streets of Castel di Tusa and Cefalù, and some of their squares, are paved in

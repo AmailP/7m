@@ -9,6 +9,7 @@ use crate::tuning::{Group, Tunable};
 use crate::vehicles::{VehicleSpec, PALETTE};
 use m7_physics::car_file::CarFile;
 use m7_physics::params::Suspension;
+use m7_physics::standing::{Standing, StandingTyre};
 use m7_physics::CarParams;
 use serde::de::{Deserialize, Deserializer, Error};
 use std::collections::BTreeMap;
@@ -123,6 +124,28 @@ pub struct Parked {
     /// Its mirrors, in the body of its model, are above this height: they are no part of its width.
     #[serde(default)]
     pub mirrors_from: Option<f64>,
+    /// Of a folder without `physics`: what it weighs and how it holds the ground when it is hit (a car's
+    /// own physics says it otherwise).
+    #[serde(default)]
+    pub standing: Option<Weight>,
+}
+
+/// What a vehicle without `physics` is as a body (`m7_physics::standing`), with nobody aboard.
+#[derive(Clone, Copy, Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Weight {
+    /// [kg]
+    pub mass: f64,
+    /// The front wheels' share of it.
+    pub front: f64,
+    /// Height of its mass centre [m].
+    pub cg_height: f64,
+    /// Inertia in yaw about it [kg m²].
+    pub yaw_inertia: f64,
+    /// What the handbrake holds at each front and each rear wheel [Nm].
+    pub handbrake: (f64, f64),
+    /// All four alike.
+    pub tyre: StandingTyre,
 }
 
 /// How a kind is parked at the roadside.
@@ -162,10 +185,39 @@ impl Parked {
         }
     }
 
+    /// It as a body, by its own `standing`.
+    pub fn body(&self) -> Option<Standing> {
+        let w = self.standing?;
+        let half = 0.5 * self.wheelbase;
+        let (f, r) = (0.5 * self.track.0, 0.5 * self.track.1);
+        Some(Standing {
+            mass: w.mass,
+            cg: [w.front * self.wheelbase - half, w.cg_height, 0.0],
+            yaw_inertia: w.yaw_inertia,
+            wheels: [[half, -f], [half, f], [-half, -r], [-half, r]],
+            tyres: [w.tyre; 2],
+            handbrake: [w.handbrake.0, w.handbrake.1],
+        })
+    }
+
     /// What is wrong, each with a word of the file by which its line is found.
     fn faults(&self) -> Vec<(String, String)> {
         let mut bad: Vec<(String, String)> = Vec::new();
         let mut say = |word: &str, what: &str| bad.push((word.into(), format!("parked: {what}")));
+        if let Some(w) = &self.standing {
+            let t = &w.tyre;
+            let above = [w.mass, w.cg_height, w.yaw_inertia, t.radius, t.patch.0, t.patch.1, t.slide.0, t.slide.1];
+            let above = above.iter().chain([&t.stiffness.0, &t.stiffness.1, &t.relaxation, &t.rolling]);
+            if !above.into_iter().all(|v| v.is_finite() && *v > 0.0) {
+                say("standing", "standing: its figures are above 0");
+            }
+            if !(w.front > 0.0 && w.front < 1.0) {
+                say("standing", "standing: front is a share of the mass, between 0 and 1");
+            }
+            if ![w.handbrake.0, w.handbrake.1].iter().all(|v| v.is_finite() && *v >= 0.0) {
+                say("standing", "standing: a handbrake's torque is 0 or more");
+            }
+        }
         let (l, w, h) = self.size;
         let all = [l, w, h, self.wheelbase, self.track.0, self.track.1, self.tyre.0, self.tyre.1, self.front_overhang, self.ground_clearance];
         if !all.iter().all(|v| v.is_finite() && *v > 0.0) {
@@ -229,6 +281,9 @@ impl OnlyParked {
             return Err(format!("{file}: format {}, and this build reads format {}", whole.format, m7_physics::car_file::FORMAT));
         }
         let mut faults = whole.game.parked.faults();
+        if whole.game.parked.standing.is_none() {
+            faults.push(("parked".into(), "parked: a vehicle without physics says in `standing` what it weighs".into()));
+        }
         if whole.game.label.trim().is_empty() {
             faults.push(("label".into(), "label: a vehicle needs a name".into()));
         }
@@ -685,6 +740,9 @@ impl Game {
         }
         if self.parked.as_ref().is_some_and(|p| p.car.is_some()) {
             say("parked", "parked: car is of a folder without physics; this one is that car itself".into());
+        }
+        if self.parked.as_ref().is_some_and(|p| p.standing.is_some()) {
+            say("standing", "parked: standing is of a folder without physics; this one's physics says what it weighs".into());
         }
         for (word, what) in self.parked.iter().flat_map(Parked::faults) {
             say(&word, what);

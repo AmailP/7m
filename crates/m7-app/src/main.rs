@@ -175,6 +175,8 @@ mod overrides_watch;
 mod parking;
 mod paths;
 mod placed;
+mod pushed;
+mod pushed_view;
 mod qr;
 mod quality;
 mod results;
@@ -932,6 +934,7 @@ fn run(args: Vec<String>) {
     .add_plugins(choice::ChoicePlugin)
     .add_plugins(world_view::WorldViewPlugin)
     .add_plugins(landmarks_view::LandmarksPlugin)
+    .add_plugins(pushed_view::PushedViewPlugin)
     .add_systems(
         Update,
         // (After the replay: the origin is kept near the car it shows, or the held place.)
