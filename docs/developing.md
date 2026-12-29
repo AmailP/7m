@@ -1024,7 +1024,8 @@ and the triggers' path, on the controller's figures (its handbrake with no pedal
 keyboard's rates). The files are read through
 `controls/device_file.rs` (their common header, a number by its place) over
 `data_file.rs`, so a mistake is named with the file, the line and the field. The response
-curves are the player's saved settings in `controls.json` and stay in `curve.rs`. Left in
+curves are the player's saved settings in `controls.json` and stay in `curve.rs`; what a wheel the
+game knows starts on (the G29: rotation, brake gamma, curves, force) is `wheel::defaults_of`, by USB id. Left in
 code are guards and shapes: the least speeds and lock that keep a division sound, gravity,
 the powers of the flick's fades and of the keys' rates.
 
@@ -2227,7 +2228,7 @@ trace gives the same forces, bit for bit, on every system.
 
 ```sh
 7m --ffb-record lap.csv                 # drive; one row per frame (any controller); overwrites lap.csv
-7m --ffb-trace lap.csv                  # replay into the fake G29, default settings
+7m --ffb-trace lap.csv                  # replay into the fake wheel, general default settings
 7m --ffb-trace lap.csv --ffb-strength 0.2
 7m --ffb-trace lap.csv --ffb-real       # into the wheel (see below)
 ```

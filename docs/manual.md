@@ -1941,12 +1941,43 @@ Each binding has an invert toggle and a deadzone. On Linux, a device whose name 
 
 A wheel has no input shaping and no aids: the wheel angle maps 1:1 to the car's steering
 ("wheel range" 900 deg and "rotation for full lock" 612 deg by default, about 1.7 turns
-lock to lock), the pedals are linear (optional brake gamma), and the clutch pedal drives
+lock to lock), the pedals are linear (optional brake gamma; a G29 has [its own defaults](#what-a-g29-starts-on)), and the clutch pedal drives
 the clutch directly (the automatic clutch still works with the pedal up). The
 **Response** section (see [Gamepad](#gamepad)) edits the bound wheel and pedals while they are
 connected (it says which device it edits, and the gamepad stays selectable); for them it
-starts linear with max 1.00, and stays so unless you change it. The curve applies to the
+starts linear with max 1.00, and stays so unless you change it (a G29 starts on curves of its own, below). The curve applies to the
 steering fraction of full lock and to each pedal after the brake gamma.
+
+#### What a G29 starts on
+
+The game knows a G29 by its USB number (`046d:c24f`) and gives it settings
+of its own, those it was raced with; every other wheel starts on the general ones named in this chapter:
+
+| Setting | A G29 | Other wheels |
+| --- | --- | --- |
+| wheel range, rotation for full lock | 900 and 900 deg | 900 and 612 deg |
+| brake gamma | 0.65 | 1 |
+| response curve: steering, throttle, brake | 0, 0.33, 0.42 | 0, 0, 0 (linear) |
+| force: strength, force limit | 0.46, 86 % | 0.082, 50 % |
+| force: damping, min force | 0.0252, 0.07 | 0.015, 0 |
+| standstill centring, slide rumble | 0.084, 0.12 | 0.06, 0.12 |
+
+With 900 deg for full lock the wheel's whole travel gives the car's full lock, in every car. La
+Scheggia's own steering wheel turns 612 deg, so your hands turn about 1.5 times as far as the
+driver's; set the rotation for full lock to 612 to turn as far. The brake's gamma and its curve act
+one after the other: half the pedal gives 0.41 of the brake. The force feedback is off until you have
+answered **Test direction**, as on any wheel. With a rim and pedals of two makers, the range
+and the rotation are those of the device that steers, the brake's gamma and curve those of the one that brakes.
+
+What you have saved goes before these: the range, the rotation and the gamma as one group (a wheel saved
+with them and without curves stays linear), the curves you have moved, and the force by itself. The
+response's **reset to defaults** goes back to what the line beside it says. An earlier version saved the general
+settings with the first control you bound, so if you have used a G29 with one, nothing changes for you: to
+drive on these settings, set them from the table in the Controller tab.
+
+A G29 that has not been switched to its native mode shows `046d:c294`. Several older
+wheels show the same one, so the game cannot tell that it is a G29 and starts it on the general settings,
+without force feedback. The maker's own program on Windows, or the wheel's driver on Linux, does the switch.
 
 #### The wheel's feel
 
@@ -1974,7 +2005,7 @@ shaped to what the wheel can give, plus two aids. To turn it on: Controller tab,
 feedback**, **Test direction**. After a moment the wheel pulls left for a second, then
 right, at 20 % of its force: a free rim turns some 40 degrees each way, a held one tugs
 at the hands. When both pulls are over, answer **felt left then right** or **reversed**. Until confirmed it stays off. Everything below is
-saved per wheel.
+saved per wheel. The defaults named here are the general ones; [a G29 has its own](#what-a-g29-starts-on).
 
 **Strength.** The motor's force is the column torque x strength / the wheel's peak
 torque. At 1.00 the wheel gives the car's torque 1:1, as far as it can; a car's column

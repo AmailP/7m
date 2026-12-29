@@ -1471,8 +1471,8 @@ pub static OPTIONS: &[Opt] = &[
         short: None,
         takes: Takes::Value("FILE"),
         group: Group::Tools,
-        about: "Replay a torque trace through the force-feedback path into a fake G29 (default\n\
-                settings), print the force per frame, a summary and a hash of the forces, exit.",
+        about: "Replay a torque trace through the force-feedback path into a fake wheel on the\n\
+                general default settings, print the force per frame, a summary and a hash of the forces, exit.",
         values: none,
         default: "",
         needs: None,

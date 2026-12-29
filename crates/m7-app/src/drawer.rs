@@ -2066,7 +2066,7 @@ fn controller_tab(
         .changed();
     changed |= ui
         .add(egui::Slider::new(&mut s.lock_deg, 180.0..=1080.0).step_by(2.0).suffix(" deg").text(small("rotation for full lock".into())))
-        .on_hover_text("Wheel rotation, lock to lock, that gives the car's full lock. The car's quick rack is about 1.7 turns (612 deg).")
+        .on_hover_text("Wheel rotation, lock to lock, that gives the car's full lock. A quick rack is about 1.7 turns (612 deg); a G29 starts at 900, all of its travel.")
         .changed();
     changed |= ui
         .add(
@@ -2074,10 +2074,10 @@ fn controller_tab(
                 .step_by(0.05)
                 .text(small("brake gamma".into())),
         )
-        .on_hover_text("Brake pedal curve: 1 linear, above 1 finer control at light pressure.")
+        .on_hover_text("Brake pedal curve: 1 linear, above 1 finer control at light pressure, below 1 more brake at light pressure. The response curve below comes after it.")
         .changed();
     if changed {
-        w.settings = s;
+        w.set_own_settings(s);
         w.mark_dirty(now);
     }
     ui.label(
@@ -2343,7 +2343,7 @@ fn key_slot(ui: &mut egui::Ui, key: Option<keymap::Bind>, armed: bool) -> egui::
 /// Response curves of the device in use (plain gamepad or bound wheel / pedals): `max` and
 /// `curve` per control, a curve plot with the live input, and the half / three-quarter values.
 fn response_section(ui: &mut egui::Ui, w: &mut WheelState, now: f64) {
-    use crate::controls::shaping::curve::{Control, ResponseSet, Target};
+    use crate::controls::shaping::curve::{Control, Response, Target};
     let small = |t: String| egui::RichText::new(t).size(12.0);
     ui.add_space(6.0);
     ui.label(egui::RichText::new("Response").color(DIM));
@@ -2377,7 +2377,7 @@ fn response_section(ui: &mut egui::Ui, w: &mut WheelState, now: f64) {
     let target = w.response_target();
     let what = match &target {
         Target::Gamepad => "stick (steering), RT (throttle), LT (brake)".to_string(),
-        Target::Device(n) => format!("bound device \"{n}\" (linear unless changed)"),
+        Target::Device(n) => format!("bound device \"{n}\""),
     };
     ui.label(
         small(format!(
@@ -2420,7 +2420,8 @@ fn response_section(ui: &mut egui::Ui, w: &mut WheelState, now: f64) {
         });
     }
     ui.horizontal(|ui| {
-        let at_default = resp == ResponseSet::default_for(&target);
+        let default = w.response.default_for(&target);
+        let at_default = resp == default;
         if ui
             .add_enabled(
                 !at_default,
@@ -2433,10 +2434,15 @@ fn response_section(ui: &mut egui::Ui, w: &mut WheelState, now: f64) {
             changed = false;
         }
         let d = match target {
-            Target::Gamepad => "default: curve 0.50, max 1.00",
-            Target::Device(_) => "default: linear, max 1.00",
+            Target::Gamepad => "default: curve 0.50, max 1.00".into(),
+            Target::Device(_) if default == Response::LINEAR => "default: linear, max 1.00".into(),
+            // (Each has the whole output: steering, throttle, brake.)
+            Target::Device(_) => {
+                let [s, t, b] = default.curves.map(|c| c.curve);
+                format!("default: curves {s:.2}, {t:.2}, {b:.2}")
+            }
         };
-        ui.label(small(d.into()).color(DIM));
+        ui.label(small(d).color(DIM));
     });
     if changed {
         w.response.set(&target, resp);
@@ -2533,7 +2539,7 @@ fn ffb_section(ui: &mut egui::Ui, w: &mut WheelState, ffb: &mut crate::ffb::FfbR
         "{desc}  |  writes {}  errors {}",
         ffb.status.writes, ffb.status.write_errors
     )));
-    let mut s = *w.ffb.entry(key.clone()).or_default();
+    let mut s = *w.force_of(&key);
     let before = s;
     ui.horizontal(|ui| {
         if ui

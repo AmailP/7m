@@ -510,6 +510,52 @@ impl Default for WheelSettings {
     }
 }
 
+/// The settings a wheel the game knows starts with, until the player has their own.
+pub struct WheelDefaults {
+    pub settings: WheelSettings,
+    pub force: crate::ffb::FfbSettings,
+    pub response: crate::controls::shaping::curve::Response,
+}
+
+/// The defaults of the wheel with the USB id `key` ("046d:c24f"), if it has some of its own.
+///
+/// The G29's are what the owner raced it with, saved on 28 December 2026. Two are the same feel
+/// in other figures: rotation and lock were both saved as 1080 deg on a wheel that turns 900, so
+/// its speed read 1.2 times too high; at 900 the damping is 0.021 x 1080 / 900. (The friction
+/// in the standstill centring sees that speed too and is up to 0.005 of the motor lighter.) The
+/// brake's gamma and its curve act one after the other: half the pedal asks for 0.41 of the brake.
+///
+/// Not under 046d:c294, a G29's id until it is switched to its native mode: the maker's older
+/// wheel has that id, and so have the G25, G27, Driving Force GT and Pro before their switch
+/// (Linux's `hid-lg4ff.c`, read 29 December 2026, which gives it 270 deg of rotation).
+pub fn defaults_of(key: &str) -> Option<WheelDefaults> {
+    use crate::controls::shaping::curve::{Curve, Response};
+    let curve = |curve: f64| Curve { max: 1.0, curve };
+    (key == "046d:c24f").then(|| WheelDefaults {
+        settings: WheelSettings {
+            range_deg: 900.0,
+            lock_deg: 900.0,
+            brake_gamma: 0.65,
+            ..Default::default()
+        },
+        force: crate::ffb::FfbSettings {
+            strength: 0.46,
+            limit: 0.86,
+            damping: 0.0252,
+            min_force: 0.07,
+            rumble_on: true,
+            slide_rumble: 0.12,
+            centring_on: true,
+            centring: 0.084,
+            ..Default::default()
+        },
+        // (Steering, throttle, brake.)
+        response: Response {
+            curves: [Curve::LINEAR, curve(0.33), curve(0.42)],
+        },
+    })
+}
+
 /// Wheel position (−1..1 of half the hardware range) to steering fraction, 1:1 in angle:
 /// `axis * range / lock`, clamped at full lock.
 pub fn wheel_to_steer(axis: f32, s: &WheelSettings) -> f64 {
@@ -521,6 +567,8 @@ pub fn wheel_to_steer(axis: f32, s: &WheelSettings) -> f64 {
 pub struct Device {
     pub entity: Entity,
     pub name: String,
+    /// Its USB id ("046d:c24f"), if the system tells it.
+    pub key: Option<String>,
     pub connected: bool,
     /// Last raw value per source, in order of first report.
     pub values: Vec<(Source, f32)>,
@@ -659,6 +707,9 @@ pub struct WheelState {
     pub devices: Vec<Device>,
     pub profiles: BTreeMap<String, Profile>,
     pub settings: WheelSettings,
+    /// The rotations and the gamma are the player's, saved or set in the drawer: no wheel's
+    /// defaults take their place.
+    own_settings: bool,
     pub capture: Option<Capture>,
     pub path: PathBuf,
     /// Unsaved change since this time.
@@ -697,6 +748,7 @@ impl Default for WheelState {
             devices: Vec::new(),
             profiles: BTreeMap::new(),
             settings: WheelSettings::default(),
+            own_settings: false,
             capture: None,
             path: crate::paths::controls_file(),
             dirty_at: None,
@@ -745,6 +797,8 @@ impl WheelState {
 
     fn apply_json(&mut self, v: &Value) {
         if let Some(s) = v.get("settings") {
+            let ours = ["wheel_range_deg", "full_lock_rotation_deg", "brake_gamma"];
+            self.own_settings = ours.iter().any(|k| s.get(k).is_some());
             let d = WheelSettings::default();
             let f = |k: &str, d: f32| {
                 s.get(k)
@@ -785,17 +839,24 @@ impl WheelState {
                 devs.insert(name.clone(), p.to_json());
             }
         }
+        let mut settings = json!({ "flick_steering": self.settings.flick_steer });
+        let mut response = self.response.clone();
+        // (Defaults are not saved: they are one wheel's, and may be tuned. Beside settings of the
+        // player's own a wheel's curves are, or they would be read as linear: `connect`.)
+        if self.own_settings {
+            for (name, r) in &self.response.defaults {
+                response.devices.entry(name.clone()).or_insert(*r);
+            }
+            settings["wheel_range_deg"] = json!(self.settings.range_deg);
+            settings["full_lock_rotation_deg"] = json!(self.settings.lock_deg);
+            settings["brake_gamma"] = json!(self.settings.brake_gamma);
+        }
         json!({
             "version": 1,
-            "settings": {
-                "wheel_range_deg": self.settings.range_deg,
-                "full_lock_rotation_deg": self.settings.lock_deg,
-                "brake_gamma": self.settings.brake_gamma,
-                "flick_steering": self.settings.flick_steer,
-            },
+            "settings": settings,
             "devices": devs,
             "ffb": self.ffb.iter().map(|(k, f)| (k.clone(), f.to_json())).collect::<Map<String, Value>>(),
-            "response": self.response.to_json(),
+            "response": response.to_json(),
         })
     }
 
@@ -831,6 +892,44 @@ impl WheelState {
         }
         crate::store::write_whole(&self.path, &(text + "\n"))
             .map_err(|e| format!("{}: {e}", self.path.display()))
+    }
+
+    /// The player's own rotations and gamma, from the drawer. The gamma stops following the device
+    /// that brakes, so only that device's curves still belong beside it.
+    pub fn set_own_settings(&mut self, s: WheelSettings) {
+        self.settings = s;
+        if !self.own_settings {
+            let brakes = self.providing(Func::Brake).map(|d| d.name.clone());
+            let kept = |name: &String, _: &mut _| Some(name) == brakes.as_ref();
+            self.response.defaults.retain(kept);
+        }
+        self.own_settings = true;
+    }
+
+    /// Settings that are not the player's are the defaults of the devices driven: the rotations of
+    /// the one that steers, the gamma of the one that brakes (its curve is that device's too).
+    fn follow_defaults(&mut self) {
+        if self.own_settings {
+            return;
+        }
+        let of = |f| {
+            let known = self
+                .providing(f)
+                .and_then(|d| defaults_of(d.key.as_deref()?));
+            known.map_or_else(WheelSettings::default, |d| d.settings)
+        };
+        self.settings = WheelSettings {
+            brake_gamma: of(Func::Brake).brake_gamma,
+            flick_steer: self.settings.flick_steer,
+            ..of(Func::Steer)
+        };
+    }
+
+    /// The force settings of the wheel `key`: the player's, or its defaults.
+    pub fn force_of(&mut self, key: &str) -> &mut crate::ffb::FfbSettings {
+        self.ffb
+            .entry(key.to_string())
+            .or_insert_with(|| defaults_of(key).map(|d| d.force).unwrap_or_default())
     }
 
     pub fn mark_dirty(&mut self, now: f64) {
@@ -880,14 +979,27 @@ impl WheelState {
                 vendor, product
             );
         }
+        let ids = vendor.zip(product);
+        let key = ids.map(|(v, p)| format!("{v:04x}:{p:04x}"));
+        // The curves go with the gamma: beside a gamma of the player's own, a wheel without saved
+        // curves stays linear, as it was when that file was written.
+        match key.as_deref().and_then(defaults_of) {
+            None if !self.own_settings => _ = self.response.defaults.remove(name),
+            Some(d) if !self.own_settings || self.response.devices.contains_key(name) => {
+                self.response.defaults.insert(name.to_string(), d.response);
+            }
+            _ => {}
+        }
         match self.devices.iter_mut().find(|d| d.entity == e) {
             Some(d) => {
                 d.connected = true;
                 d.name = name.to_string();
+                d.key = key;
             }
             None => self.devices.push(Device {
                 entity: e,
                 name: name.to_string(),
+                key,
                 connected: true,
                 values: Vec::new(),
                 last_input: -1.0,
@@ -1037,6 +1149,14 @@ impl WheelState {
         v
     }
 
+    /// The connected device that `f` is read from.
+    fn providing(&self, f: Func) -> Option<&Device> {
+        self.devices
+            .iter()
+            .filter(|d| d.connected)
+            .find(|d| self.profile(&d.name).is_some_and(|p| p.get(f).is_some()))
+    }
+
     /// The device whose response the Controller tab edits: the user's pick while it is
     /// still there, else the bound wheel providing steering (or the first bound driving
     /// device), else the plain gamepad.
@@ -1048,11 +1168,8 @@ impl WheelState {
             Some(Target::Device(n)) if devs.contains(n) => return Target::Device(n.clone()),
             _ => {}
         }
-        let steer = self.devices.iter().filter(|d| d.connected).find(|d| {
-            self.profile(&d.name)
-                .is_some_and(|p| p.get(Func::Steer).is_some())
-        });
-        match steer
+        match self
+            .providing(Func::Steer)
             .map(|d| d.name.clone())
             .or_else(|| devs.first().cloned())
         {
@@ -1092,6 +1209,7 @@ impl WheelState {
     pub fn poll(&mut self) -> WheelInput {
         use crate::controls::shaping::curve::Control;
         let mut out = WheelInput::default();
+        self.follow_defaults();
         self.live_wheel = Default::default();
         if self.capture.is_some() {
             self.prev_held = [false; NFUNC];
@@ -1475,6 +1593,7 @@ mod tests {
             path: path.clone(),
             ..Default::default()
         };
+        w.own_settings = true;
         w.settings = WheelSettings {
             range_deg: 1080.0,
             lock_deg: 540.0,
@@ -1696,6 +1815,179 @@ mod tests {
         assert!(!w.shows_the_pad_map("Other Pad"), "nor shown as one");
     }
 
+    /// A G29 with its rim and pedals bound, on `w`.
+    fn g29(w: &mut WheelState) -> Entity {
+        let e = Entity::from_raw_u32(29).unwrap();
+        w.connect(e, "A G29", Some(0x046d), Some(0xc24f));
+        rim_and_brake(w, e);
+        e
+    }
+
+    fn rim_and_brake(w: &mut WheelState, e: Entity) {
+        let rim = Source::Axis(GamepadAxis::LeftStickX);
+        let brake = Source::Axis(GamepadAxis::RightZ);
+        for (f, s) in [(Func::Steer, rim), (Func::Brake, brake)] {
+            w.bind(e, f, Binding::new(s, 0.0, 1.0, f), 0.0);
+            w.raw(e, s, 0.5, 0.0);
+        }
+    }
+
+    fn unsaved() -> WheelState {
+        WheelState {
+            path: std::env::temp_dir().join("m7-unused.json"),
+            ..Default::default()
+        }
+    }
+
+    /// The G29 drives on its own defaults and any other wheel on the general ones, also after it.
+    /// The rotations, the gamma and the curves are not written as the player's; the force is, as
+    /// every wheel's, once anything is saved.
+    #[test]
+    fn a_g29_has_defaults_of_its_own() {
+        let mut w = unsaved();
+        let e = g29(&mut w);
+        let i = w.poll();
+        assert_eq!(i.steer, Some(0.5), "straight, over the whole of its travel");
+        // Half the pedal: 0.5^0.65 = 0.637, and the curve makes that 0.41.
+        assert!((i.brake.unwrap() - 0.410).abs() < 0.002, "{:?}", i.brake);
+        assert_eq!((w.settings.range_deg, w.settings.lock_deg), (900.0, 900.0));
+        let force = *w.force_of("046d:c24f");
+        assert!(!force.enabled && !force.confirmed, "off until it is tried");
+        assert_eq!((force.strength, force.limit), (0.46, 0.86));
+        assert_eq!((force.damping, force.min_force), (0.0252, 0.07));
+        assert_eq!((force.centring, force.slide_rumble), (0.084, 0.12));
+        assert!(force.centring_on && force.rumble_on);
+        let saved = w.to_json();
+        assert_eq!(saved["settings"], json!({ "flick_steering": true }));
+        assert_eq!(saved["response"]["devices"], json!({}));
+
+        // (The same name under the id a G29 shares with other wheels: `defaults_of`.)
+        for (n, name, product) in [(30, "Another wheel", 1), (31, "A G29", 0xc294)] {
+            w.disconnect(e);
+            let other = Entity::from_raw_u32(n).unwrap();
+            w.connect(other, name, Some(0x046d), Some(product));
+            rim_and_brake(&mut w, other);
+            let i = w.poll();
+            assert_eq!(w.settings, WheelSettings::default(), "{name}");
+            assert!((i.steer.unwrap() - 0.5 * 900.0 / 612.0).abs() < 1e-6);
+            assert_eq!(i.brake, Some(0.5), "{name}");
+            w.disconnect(other);
+        }
+        assert_eq!(*w.force_of("046d:c294"), Default::default());
+    }
+
+    /// The brake's gamma and its curve are of one device: the pedals', whatever steers.
+    #[test]
+    fn pedals_of_another_maker_keep_their_own_brake() {
+        let rim = Source::Axis(GamepadAxis::LeftStickX);
+        let brake = Source::Axis(GamepadAxis::RightZ);
+        for (steers, brakes, asks) in [(0xc24f, 1, 0.5), (1, 0xc24f, 0.410)] {
+            let mut w = unsaved();
+            let devices = [
+                (40, steers, Func::Steer, rim),
+                (41, brakes, Func::Brake, brake),
+            ];
+            for (n, product, f, s) in devices {
+                let e = Entity::from_raw_u32(n).unwrap();
+                w.connect(e, &format!("Device {n}"), Some(0x046d), Some(product));
+                w.bind(e, f, Binding::new(s, 0.0, 1.0, f), 0.0);
+                w.raw(e, s, 0.5, 0.0);
+            }
+            let i = w.poll();
+            assert!((i.brake.unwrap() - asks).abs() < 0.002, "{:?}", i.brake);
+            let lock = if steers == 1 { 612.0 } else { 900.0 };
+            assert_eq!(w.settings.lock_deg, lock);
+        }
+    }
+
+    /// What a player has saved or changed goes before the G29's defaults.
+    #[test]
+    fn saved_settings_go_before_a_wheels_defaults() {
+        let mut w = unsaved();
+        w.apply_json(&json!({
+            "settings": { "wheel_range_deg": 900.0, "full_lock_rotation_deg": 612.0,
+                "brake_gamma": 1.0, "flick_steering": true },
+            "ffb": { "046d:c24f": { "car_strength": 0.2, "damping_abs": 0.01 } },
+            // (As every version before the G29's defaults wrote it: a wheel's curves are in the
+            // file only once they were moved.)
+            "response": { "devices": {} },
+        }));
+        g29(&mut w);
+        let i = w.poll();
+        assert_eq!(w.settings, WheelSettings::default());
+        // (No curve of the G29's beside the player's gamma.)
+        assert_eq!(i.brake, Some(0.5));
+        assert_eq!(w.force_of("046d:c24f").damping, 0.01);
+        assert_eq!(w.to_json()["settings"]["full_lock_rotation_deg"], 612.0);
+
+        let mut w = unsaved();
+        let e = g29(&mut w);
+        w.poll();
+        w.set_own_settings(WheelSettings {
+            lock_deg: 540.0,
+            ..w.settings
+        });
+        let brake = w.poll().brake;
+        assert!((brake.unwrap() - 0.410).abs() < 0.002, "{brake:?}");
+        // (Back under its other id, then its own.)
+        for product in [0xc294, 0xc24f] {
+            w.connect(e, "A G29", Some(0x046d), Some(product));
+            assert_eq!(w.poll().brake, brake);
+        }
+        assert_eq!(w.settings.lock_deg, 540.0);
+        let v = w.to_json();
+        assert_eq!(v["settings"]["full_lock_rotation_deg"], 540.0);
+        let mut again = unsaved();
+        again.apply_json(&v);
+        g29(&mut again);
+        assert_eq!(again.poll().brake, brake, "the G29's curves stay");
+        assert_eq!(again.settings, w.settings);
+    }
+
+    /// A lock set before the brake is bound, or on another wheel, comes with the general gamma: the
+    /// G29's curves do not join it, neither in this run nor from the file.
+    #[test]
+    fn a_g29s_curves_never_stand_beside_another_gamma() {
+        let own = WheelSettings {
+            lock_deg: 540.0,
+            ..Default::default()
+        };
+        for connected_first in [true, false] {
+            let mut w = unsaved();
+            if connected_first {
+                let e = Entity::from_raw_u32(29).unwrap();
+                w.connect(e, "A G29", Some(0x046d), Some(0xc24f));
+            }
+            w.poll();
+            w.set_own_settings(own);
+            g29(&mut w);
+            assert_eq!(w.poll().brake, Some(0.5));
+            let mut again = unsaved();
+            again.apply_json(&w.to_json());
+            g29(&mut again);
+            assert_eq!(again.poll().brake, Some(0.5));
+            assert_eq!(again.settings, own);
+        }
+    }
+
+    /// The G29's defaults steer and damp as the figures the owner had saved: 1080 deg for both
+    /// rotations and 0.021.
+    #[test]
+    fn the_g29s_defaults_are_the_saved_feel() {
+        let d = defaults_of("046d:c24f").unwrap();
+        let raced = WheelSettings {
+            range_deg: 1080.0,
+            lock_deg: 1080.0,
+            ..d.settings
+        };
+        for x in [-1.0, -0.3, 0.0, 0.125, 0.8] {
+            assert_eq!(wheel_to_steer(x, &d.settings), wheel_to_steer(x, &raced));
+        }
+        // (The damping's force at a steering speed is damping x speed x half the lock.)
+        let force = |damping: f32, s: &WheelSettings| damping * s.lock_deg / 2.0;
+        assert!((force(d.force.damping, &d.settings) / force(0.021, &raced) - 1.0).abs() < 1e-5);
+    }
+
     #[test]
     fn wheel_angle_to_steer() {
         let s = WheelSettings::default();
@@ -1715,6 +2007,7 @@ mod tests {
             ..Default::default()
         };
         w.settings.brake_gamma = 2.0;
+        w.own_settings = true;
         let e = dev(&mut w, 9, "W");
         let ax = |a| Source::Axis(a);
         w.bind(

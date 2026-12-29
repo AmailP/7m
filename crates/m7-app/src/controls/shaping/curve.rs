@@ -6,7 +6,8 @@
 //! `max * shape(x)`, `shape(x) = ((1 + k)^x - 1) / k` with `k = 100^curve - 1`: 0 -> 0,
 //! 1 -> 1, monotone, and exactly linear at `curve` 0 (the limit of k -> 0). Steering is
 //! mirrored about the centre. `curve` 0.5 is k = 9 (half travel 24 %, three quarters 51 %),
-//! the gamepad's default; bound wheels and pedals default to linear.
+//! the gamepad's default; bound wheels and pedals default to linear, but for a wheel with
+//! defaults of its own (`wheel::defaults_of`).
 //!
 //! Saved in `controls.json` under `"response"`: `{"gamepad": {...}, "devices": {name: {...}}}`,
 //! each `{"steer": {"max", "curve"}, "throttle": {...}, "brake": {...}}`.
@@ -194,6 +195,8 @@ pub enum Target {
 pub struct ResponseSet {
     pub gamepad: Response,
     pub devices: BTreeMap<String, Response>,
+    /// Bound devices whose default is not linear (`wheel::defaults_of`), by name; not saved.
+    pub defaults: BTreeMap<String, Response>,
 }
 
 impl Default for ResponseSet {
@@ -201,14 +204,21 @@ impl Default for ResponseSet {
         ResponseSet {
             gamepad: Response::PAD,
             devices: BTreeMap::new(),
+            defaults: BTreeMap::new(),
         }
     }
 }
 
 impl ResponseSet {
-    /// Response of a bound device (linear until edited).
+    /// Response of a bound device (its default until edited).
     pub fn device(&self, name: &str) -> Response {
-        self.devices.get(name).copied().unwrap_or(Response::LINEAR)
+        let edited = self.devices.get(name).copied();
+        edited.unwrap_or_else(|| self.device_default(name))
+    }
+
+    /// A bound device's default: linear, but for the wheels that have one of their own.
+    fn device_default(&self, name: &str) -> Response {
+        self.defaults.get(name).copied().unwrap_or(Response::LINEAR)
     }
 
     pub fn get(&self, t: &Target) -> Response {
@@ -227,7 +237,7 @@ impl ResponseSet {
         }
     }
 
-    /// Back to the defaults (gamepad progressive, device linear).
+    /// Back to the default (`default_for`).
     pub fn reset(&mut self, t: &Target) {
         match t {
             Target::Gamepad => self.gamepad = Response::PAD,
@@ -237,10 +247,10 @@ impl ResponseSet {
         }
     }
 
-    pub fn default_for(t: &Target) -> Response {
+    pub fn default_for(&self, t: &Target) -> Response {
         match t {
             Target::Gamepad => Response::PAD,
-            Target::Device(_) => Response::LINEAR,
+            Target::Device(n) => self.device_default(n),
         }
     }
 

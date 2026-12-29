@@ -265,7 +265,7 @@ fn ffb_system(
         }
         return;
     };
-    let set = *wheel.ffb.entry(key).or_default();
+    let set = *wheel.force_of(&key);
     // Steering inverted in the binding: the car's right is the wheel's left.
     let flip = wheel
         .devices
@@ -367,7 +367,7 @@ pub fn trace_cli(path: &str, strength: Option<f32>, real: bool) -> bool {
         flip: false,
     };
     println!(
-        "ffb-trace: {path}: {} rows into the fake wheel ({} Nm), default settings, strength {}",
+        "ffb-trace: {path}: {} rows into the fake wheel ({} Nm), general default settings, strength {}",
         rows.len(),
         cfg.peak_nm,
         cfg.settings.strength

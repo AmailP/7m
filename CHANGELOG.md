@@ -29,6 +29,9 @@
   and the game's program does not start without its `cars` folder.
 - A short race, TUSA - MILIANNI: 6.7 km of the SS113, from the bridge before Castel di Tusa through the village to the
   houses of Milianni, with two splits. It has its own start box and its own best times.
+- A G29 starts on settings of its own, those it was raced with: its whole travel for the car's full lock, a stronger
+  force with a higher limit, curves for the throttle and the brake. What you have saved stays as it is: if you have used a G29 with an earlier
+  version, the manual has the settings to set by hand. Other wheels and gamepads start as before.
 - A race on the real roads is one file: put one into the `challenges` folder and it is in the records, on the globe and on the
   road, with its start, gates, splits, cones, best times and course map. The file names the streets, and the game finds the
   way along them. Where races share a road, the start box you stop in decides which one you drive. Best times on the
