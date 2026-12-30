@@ -1100,7 +1100,7 @@ Emanuele by the shore: 24.5 km with ten splits on the way.
   yellow band across the carriageway (across both, where the road is divided). The gates are drawn only: a car does not hit them.
   Under 1.5 km from the finish the readout calls it with its distance (`FINISH 900 m`).
 - **Route hints**: during a run, rows of cones close the side roads that meet the run, on
-  the coast road, in the towns and along both ways into Cefalù: 902 cones, in straight rows from edge to
+  the coast road, in the towns and along both ways into Cefalù: 898 cones, in straight rows from edge to
   edge, no more than about 1.8 m apart, so the way on is the
   one left open. They are real cones, knocked over like the lot's, and with no penalty:
   a hint, not a rule. They come out when the run is started in the box, stand up
@@ -1148,7 +1148,7 @@ Emanuele by the shore: 24.5 km with ten splits on the way.
   and the records pane shows which version each record belongs to. Scene pack 6
   opened a new list of best times (its course stands a little differently), with no best
   to beat yet; every time set before stays in the records pane under the older course's
-  notes. The course through Via Stazione with its 902 cones is a new one again: times set on the course before it
+  notes. The course through Via Stazione with its rows of cones is a new one again: times set on the course before it
   stay in the pane under that one. A copy whose course you have edited is a new course, with its
   own list. Nothing is deleted.
 - **Fair runs**: back to the start, a teleport, a new car or a new scene ends the run.

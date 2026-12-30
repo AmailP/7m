@@ -277,7 +277,7 @@ fn the_board_the_gates_and_the_cones_fit_these_bricks() {
         // (A cone may stand on the road the run goes on: past a corner the run takes, that road's other arm is closed, and
         // a row ends at the road's edge. What counts is the width left up to a cone's foot. On the climb and the coast road
         // 2 m on either side of the run's line, a choice: a lane and its shoulder. (The line rounds a corner by the map's
-        // points, up to 4.7 m off the drawn one the rows were set out by; there one cone of 902 has 2.27 m, the rest 2.5.) In the towns' narrow streets of the
+        // points, up to 4.7 m off the drawn one the rows were set out by; there one cone of 898 has 2.27 m, the rest 2.5.) In the towns' narrow streets of the
         // ways in, half the widest car, the minibus, 1.75 m by its manual.)
         // The line follows the map's points, not the lane a car drives: it may lie at the street's very edge, and a cone
         // that closes a side street's mouth there is near the line and in nobody's way. So a cone nearer than that passes

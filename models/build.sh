@@ -23,7 +23,7 @@ cd "$(dirname "$0")/.."
 WANT="5.3.1"
 ALL="scheggia camoscio piera peperina paciosa berta codamozza lepre zeppa scatoletta gipippa"
 TREES=$(ls models/trees/*/build/001-build.py | cut -d/ -f3 | paste -sd' ' -)    # by their folders
-LANDMARKS="arco-castle tusa-castle selichente-tower lampare-restaurant open-canopy table"
+LANDMARKS=$(ls models/landmarks/*/build/001-build.py | cut -d/ -f3 | paste -sd' ' -)    # by their folders
 MODELS="$ALL $TREES $LANDMARKS"
 BLENDER=${BLENDER:-blender}
 BUILT=""    # the models built in this run
@@ -51,9 +51,11 @@ dir_of() {
 # The model's export, or nothing for a build-only car.
 out_of() {
     case $(dir_of "$1") in
-        models/trees/* | models/landmarks/open-canopy | models/landmarks/table)
+        models/trees/*)
             echo "assets/overrides/ours/models/$1.glb"; return ;;
-        models/landmarks/*) echo "assets/overrides/open/models/$1.glb"; return ;;
+        models/landmarks/*)    # (the part its card says)
+            PART=$(sed -n 's/^- Group: //p' "$(dir_of "$1")/README.md")
+            echo "assets/overrides/$PART/models/$1.glb"; return ;;
     esac
     # (A car of the game's has its folder there with a car.ron; the others are only built.)
     [ ! -f "assets/cars/$1/car.ron" ] || echo "assets/cars/$1/$1.glb"

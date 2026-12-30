@@ -1875,7 +1875,8 @@ fn no_split_past_the_fork_or_in_a_town() {
 /// course's record: a slower one does not replace it, each of its splits is compared, and it is not listed as
 /// another version's. A run on the course before (102 cones, over Via Turrisi) is kept and listed as that
 /// version's, and is no record here. (The file says `same_as` that version: its lines, box and cones were compared
-/// with those of the file before it, which held the roads' lines, when it was written: within a millimetre.)
+/// with those of the file before it, which held the roads' lines, when it was written: within a millimetre.
+/// Since then four cones that a wall stands for are gone, and two stand up to 0.25 m further on.)
 #[test]
 fn the_course_keeps_the_version_its_times_are_saved_under() {
     use crate::road_records::{split_gap, Record, Records, Split};

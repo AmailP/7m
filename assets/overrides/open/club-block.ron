@@ -1,0 +1,22 @@
+// Read by the game (m7_scene::placed): what is in it is drawn and solid there. Its form is that of
+// docs/superpowers/specs/2026-12-28-overrides-design.md ("Arco's castle, as the example").
+// Credit: models/LICENCE.md. Where the figures come from: models/landmarks/club-block/README.md.
+(
+    drawn_from: "The Region's technical map 1:2,000; the plan's margin our own. The model's basis: its README.",
+    places: [
+        (
+            label: "the block at the fork, the club in front",
+            model: "club-block",
+            // The model's north is the grid's (EPSG:25833), 0.60 degrees west of true north here.
+            parts: [
+                (node: "houses", at: (38.038344, 14.020064), heading_deg: 359.40, seat: Ground, shown: Near),
+            ],
+            // Kept clear of trees: the solid shapes and 0.3 m round them.
+            plan: [
+                (38.0381492, 14.0199682), (38.0381473, 14.0199692), (38.0381465, 14.0199717), (38.0381222, 14.0200848),
+                (38.0381230, 14.0200872), (38.0381249, 14.0200882), (38.0383826, 14.0200974), (38.0383845, 14.0200963),
+                (38.0383853, 14.0200939), (38.0383904, 14.0200442), (38.0383896, 14.0200418), (38.0383876, 14.0200408),
+            ],
+        ),
+    ],
+)

@@ -2572,9 +2572,10 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   route up to the first way in's fork and the ways in; on the main road along it, on another way
   the finish less what is left of that way, so the readout's distance to the finish is
   the way's own. No split lies past the fork, where the first way in leaves the route
-  (km 22.40; Contrada San Cosimo, the last, is at km 22.01). The 902 cones stand where the notes of a test drive on the course
+  (km 22.40; Contrada San Cosimo, the last, is at km 22.01). The 898 cones stand where the notes of a test drive on the course
   map asked for a side street closed (28 December 2026), in rows made by `tools/cone-rows.py`: along the coast road, in
-  the towns and along both ways in, with a gap of 3.3 m where Via Giovanni Meli leaves. On the climb and the coast road
+  the towns and along both ways in, with a gap of 3.3 m where Via Giovanni Meli leaves. At the fork
+  before the finish the row ends at the corner of the club block, whose wall closes the rest. On the climb and the coast road
   at least 2.5 m stay free on either side of the run's line, and on the ways in half the widest car's width (a test
   holds both). The towns
   (the file's `towns`) are stretches of the course, each from and to the start, the finish or a
