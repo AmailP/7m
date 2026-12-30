@@ -524,6 +524,9 @@ impl CarFile {
             bad.say(None, "steering: assist: full_at is above 0, max is not below".into());
         }
         for (end, axle) in [("front", &p.front), ("rear", &p.rear)] {
+            if axle.anti_roll_bar != 0.0 && axle.suspension.anti_roll_nodes().is_none() {
+                bad.say(None, format!("{end} suspension: nothing takes its anti_roll_bar (a DeDion says where in bar_nodes; other kinds may have no bar)"));
+            }
             if let Suspension::LeafAxle(la) | Suspension::SteeredLeafAxle(crate::axle::SteeredLeafAxle { axle: la, .. }) = &axle.suspension {
                 if !(la.leaf_twist >= 0.0 && la.leaf_twist.is_finite()) {
                     bad.say(None, format!("{end} suspension: leaf_twist is not below 0"));

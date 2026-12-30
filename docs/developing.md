@@ -471,7 +471,9 @@ know is a fault.
   ahead of the axle or behind it) and whose `knuckles` may have a stop (`stop_deg`, the lock; `rack_travel` is then the way to
   it and the margin the axle's movement needs, for the steering input past the stop does nothing); a low range is `low_range: (ratio: .., efficiency: ..)` in the `transfer`; power
   assistance is `assist: (max: .., full_at: ..)` in the `steering`. `crates/m7-physics/tests/data/steered-axle.ron`
-  has all three.
+  has all three. An anti-roll bar on a De Dion axle is the axle's `anti_roll_bar:` with `bar_nodes: (mounts, second)` in
+  `DeDion(..)`: two pairs of the chassis' nodes, named without their side, that take its reaction, the bar's mounts and a pair off
+  their line. A bar without them is a fault.
 - `game:` (`cars::game::Game`): the rest.
 
 | In `game:` | What it says |

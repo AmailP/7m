@@ -718,7 +718,7 @@ spring on a lever (`CoilOver::lever`), a bar inside a twist beam (`axle::InnerBa
   has one. Every wheel has one coordinate, its centre's travel: an independent kind gives
   one assembly per wheel, a beam axle one assembly with both wheels. The kinds:
   `DoubleWishbone` (5 links, 1 coordinate per corner; the tie rod moves with the rack on
-  the front axle), `DeDion` (4 links, 2 coordinates), `MacPherson` (lower arm as two
+  the front axle), `DeDion` (4 links, 2 coordinates; an anti-roll bar if `bar_nodes` says what takes it), `MacPherson` (lower arm as two
   links, tie rod, and the strut's top mount held on the strut axis by two plane rows; 1
   coordinate), `LeafAxle` (rigid axle on two longitudinal leaves, with the fixed eye ahead
   of it or behind; 2 coordinates), `SteeredLeafAxle` (the same axle with steered wheels:

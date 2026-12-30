@@ -2072,7 +2072,7 @@ impl Car {
             params.drive.transfer.as_ref().map(|t| final_inst(1 - driven_axle, &t.drive, t.input_axis, &mut flex)),
         ];
         let arbs: [Option<ArbInst>; 2] = [0, 1].map(|axle| {
-            params.axle(axle).anti_roll_nodes().map(|names| {
+            params.axle(axle).suspension.anti_roll_nodes().map(|names| {
                 let own = params.axle(axle).own_anti_roll().map(|(pts, k)| {
                     let a = [wheel_at[2 * axle].0, wheel_at[2 * axle + 1].0];
                     ([pts[0] - asm[a[0]].cg0, pts[1] - asm[a[1]].cg0], [pts[0].y, pts[1].y], k)

@@ -141,6 +141,20 @@ fn every_fault_is_told_at_once() {
     assert_eq!(e.lines().count(), 2, "{e}");
 }
 
+/// An anti-roll bar that nothing takes is a fault, not a bar without effect.
+#[test]
+fn a_bar_that_nothing_takes_is_told() {
+    let bar = |file: &str| CarFile::read("scheggia/car.ron", file).map(|_| ()).map_err(|e| e.to_string());
+    let (front, rear) = text("scheggia").split_once("        rear: (").map(|(f, r)| (f.to_owned(), r.to_owned())).unwrap();
+    let with = format!("{front}        rear: (\n            anti_roll_bar: 5000.0,{rear}");
+    let e = bar(&with).unwrap_err();
+    assert!(e.contains("rear suspension: nothing takes its anti_roll_bar"), "{e}");
+    let taken = with.replacen("coilover_node: \"QT\",", "coilover_node: \"QT\", bar_nodes: (\"QT\", \"BM\"),", 1);
+    assert_eq!(bar(&taken), Ok(()));
+    let e = bar(&taken.replacen("\"BM\"),", "\"XX\"),", 1)).unwrap_err();
+    assert!(e.contains("XX"), "{e}");
+}
+
 /// A car written out and read again is the same car to the bit.
 #[test]
 fn a_file_written_again_keeps_every_figure() {
