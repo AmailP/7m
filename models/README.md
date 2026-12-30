@@ -84,7 +84,7 @@ names the model of any `.glb`, its licence and its state. It takes no Blender:
 | `old` | kept now or once, in the commit it names, and its own sources changed since, and which; or its sources are those of a commit |
 | `same sources, but not the kept file` | the bytes are in no list, the fingerprint is today's: another build, other shared tools, or a file changed by hand; it does not say which |
 | `old or changed` | neither the bytes nor the fingerprint are known |
-| `built only` | a model whose finished file is not kept (la Zeppa, la Scatoletta) |
+| `built only` | a model whose finished file is not kept (none today) |
 | `not known` | the file says nothing of its sources and the history never kept it |
 
 A file from before the cards says no key: its root's name gives the model, and its bytes, looked for in the lists and in
@@ -121,10 +121,13 @@ the game looks for `<key>.glb` in the folder of the car or of the vehicle that i
 and `parked/<key>.glb`), and asks a `--models` file for the key on its root (in a vehicle's own folder another name will do: a
 copied one keeps its model's). The game draws
 the cars from these files ("Car models as GLB files" in
-[docs/developing.md](../docs/developing.md)). The game reads the whole file of la Scheggia, il
-Camoscio, la Peperina, la Paciosa and the minibus, with the driver's markers in it; for la Piera,
-la Codamozza and la Lepre the car's last script writes the file as the reader takes it today. The game does not have la Zeppa
-and la Scatoletta yet.
+[docs/developing.md](../docs/developing.md)). The game reads the whole file of every car, with the driver's markers in it; for la Piera
+the car's last script writes the file as the reader takes it today.
+
+A new car is a new folder: the script finds the cars by their folders and runs `build/001-build.py` and `build/002-people.py`,
+on the starting file (its own or another car's) that the line `# Run:` of `001-build.py` names; without one the car is modelled from nothing.
+What a script takes from another car (`"..", "..", "camoscio", "build", "trim.py"`, or il Camoscio's finished file) is found in it too, for `built.txt`.
+Il Camoscio, la Piera and the minibus have steps of their own, written in the script.
 
 The same script builds the trees from `trees/<key>/build/`, without a starting file, and
 keeps `assets/overrides/ours/models/<key>.glb` and the tree's `built.txt`; after a change, write the lists of

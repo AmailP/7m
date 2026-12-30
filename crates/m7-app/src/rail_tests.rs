@@ -13,8 +13,6 @@ use m7_physics::nalgebra::{UnitQuaternion, Vector3};
 use m7_physics::{Car, Composite};
 use std::sync::Arc;
 
-const KINDS: [CarKind; CarKind::ALL.len()] = CarKind::ALL;
-
 pub(crate) fn none() -> RawInput {
     RawInput {
         direct_pedals: true,
@@ -207,7 +205,7 @@ fn rail_side_hits_every_car_and_a_lower_rail() {
         (130.0, 25.0, -0.15),
     ];
     // (Every hit in its own thread: the runs are independent.)
-    let jobs: Vec<_> = KINDS
+    let jobs: Vec<_> = CarKind::ALL
         .iter()
         .flat_map(|&kind| hits.map(|(kmh, angle, base)| (kind, kmh, angle, base)))
         .collect();
@@ -215,7 +213,7 @@ fn rail_side_hits_every_car_and_a_lower_rail() {
         flat(kind, kmh, angle, base)
     })
     .into_iter();
-    for kind in KINDS {
+    for kind in CarKind::ALL {
         for (kmh, angle, base) in hits {
             let h = runs.next().unwrap();
             check(
@@ -249,7 +247,7 @@ fn cars_dropped_across_a_rail_a_barrier_and_a_low_wall_rest_on_them() {
             })
             .collect();
         // (Each car in its own thread: the runs are independent.)
-        let runs = crate::par::par_map(&KINDS, |&car| {
+        let runs = crate::par::par_map(&CarKind::ALL, |&car| {
             let mut sim = Sim::new();
             sim.layout = Layout {
                 grid: Some(ObstacleGrid::build(&obstacles)),
@@ -285,7 +283,7 @@ fn cars_dropped_across_a_rail_a_barrier_and_a_low_wall_rest_on_them() {
             }
             (sim.cars[0].faults, floor_kn, ground)
         });
-        for (car, (faults, floor_kn, ground)) in KINDS.into_iter().zip(runs) {
+        for (car, (faults, floor_kn, ground)) in CarKind::ALL.into_iter().zip(runs) {
             let name = format!("{car:?} dropped across a {what}");
             eprintln!(
                 "{name}: floor on the top {floor_kn:.1} kN, ground speed at most {ground:.2} m/s"
@@ -312,7 +310,7 @@ fn a_car_driven_into_a_wall_stops_against_it() {
     let at = [m[0] + 294.0 - 8.0, m[1] - 310.0];
     let c = std::f64::consts::FRAC_1_SQRT_2;
     let oblique = [c * (n[0] - n[1]), c * (n[0] + n[1])];
-    for kind in KINDS {
+    for kind in CarKind::ALL {
         for (h, how) in [(n, "head-on"), (oblique, "at 45 deg")] {
             for v in [6.0, 10.0, 15.0, 22.0] {
                 car_of(&mut sim, kind);
@@ -397,7 +395,7 @@ fn into_the_wall(sim: &mut Sim, kind: CarKind, v: f64, oblique: bool) -> IntoWal
 fn a_wheel_behind_a_walls_face_does_not_throw_the_car_up() {
     let mut sim = Sim::on(&RoadScene::made(crate::made::town()));
     let mut bad = Vec::new();
-    for kind in KINDS {
+    for kind in CarKind::ALL {
         for oblique in [false, true] {
             for v in [24.0, 26.0, 30.0] {
                 let r = into_the_wall(&mut sim, kind, v, oblique);
@@ -474,7 +472,7 @@ fn reset_beside_a_bridge_deck_stays_on_the_ground() {
         }
     }
     assert_eq!(spots.len(), 3, "decks found on the route");
-    for kind in KINDS {
+    for kind in CarKind::ALL {
         for &(p, yaw, h) in &spots {
             car_of(&mut sim, kind);
             let cg0 = sim.cars[0].car.cg_position().y;

@@ -4,51 +4,11 @@
 use super::*;
 use crate::cars::{options, CarKind};
 use crate::near::{differs, Kept, Near, EXACT_HERE};
+use crate::recorded::DRAWN;
 use bevy::ecs::system::RunSystemOnce;
 use bevy::light::{NotShadowCaster, NotShadowReceiver};
 use bevy::math::DAffine3;
 use bevy::mesh::VertexAttributeValues;
-
-/// A car as it is drawn in one state: the digest of its body (all that comes from its file, its
-/// wheels and tied rods with it) and of the physics shown (the suspension links, the de Dion
-/// tube, the strain frame, the contact shadow).
-type Row = (&'static str, &'static str, [u64; 2]);
-
-/// Recorded from a macOS build on Apple silicon. A row of zeros is one to be recorded.
-#[rustfmt::skip]
-const RECORDED: [Row; 31] = [
-    ("scheggia", "at rest", [0x9ed6fd69b31785e5, 0x37b26dce60859ddf]),
-    ("scheggia", "see-through", [0xc9101c5a82c61079, 0xd67a294a14ac878e]),
-    ("scheggia", "moved", [0xedf439c259fa34f3, 0x08c3a05af679e760]),
-    ("camoscio", "at rest", [0x1da4423d996b4702, 0xbe77ae74b544b64f]),
-    ("camoscio", "see-through", [0x1cc6c6a8e9346f5a, 0x939ebff6c8b7383d]),
-    ("camoscio", "moved", [0x0734250b057c6afb, 0x10afe7bc96a2d541]),
-    ("piera", "at rest", [0xb82fc283975f64a5, 0xcc811d4577e0ed39]),
-    ("piera", "see-through", [0xb6a75a88b27596d6, 0xb92191d8e017749b]),
-    ("piera", "moved", [0xec5d8841d55e4bf1, 0x5c7f82185cfa4263]),
-    ("piera, roof open", "at rest", [0xb5f9f34008dda437, 0xcc811d4577e0ed39]),
-    ("piera, roof open", "see-through", [0x23ced9331b9fb3e9, 0xb92191d8e017749b]),
-    ("piera, roof open", "moved", [0x82d36281d94f5054, 0x5c7f82185cfa4263]),
-    ("peperina", "at rest", [0x861ba544acbac6b7, 0xfbbdeebed936cb6f]),
-    ("peperina", "see-through", [0x19f65842f7cc22c1, 0x6104792e61ad4adf]),
-    ("peperina", "moved", [0xbca2789fefce00df, 0x64d875b30dc92f07]),
-    ("peperina, road tyres", "at rest", [0xe68e7a2670dffe07, 0x88baf16f18987a61]),
-    ("peperina, road tyres", "see-through", [0xc227be5da7f938a0, 0xb1fa435d4b0bfad0]),
-    ("peperina, road tyres", "moved", [0xc158af2bb57f65d8, 0x1af60ae03663c10e]),
-    ("paciosa", "at rest", [0xff07c6e4abde61f9, 0xb042a6439638231b]),
-    ("paciosa", "see-through", [0xa5d68fccdf99a26b, 0x6613db886a673ec6]),
-    ("paciosa", "moved", [0x11ba48b8bfcf6181, 0xb1c0fbf210f9a7be]),
-    ("berta", "at rest", [0xad79534729eb08f6, 0x9c3605f47cea2cf3]),
-    ("berta", "see-through", [0x2e8ccdf487a49474, 0x94592253ba5a734e]),
-    ("berta", "moved", [0x7fa642965fd86a22, 0x2247499d4f44c6d7]),
-    ("gipippa", "at rest", [0x1b34dd3dc2fc8eda, 0x444662df0f5df2b9]),
-    ("gipippa", "see-through", [0x6d63f51abbf92d30, 0x1c4482ae119319cb]),
-    ("gipippa", "moved", [0x9f6e693ae6209ab1, 0x1ee6ccfaf16a59f3]),
-    ("camoscio", "frame only", [0x68699ada2c1227bc, 0x939ebff6c8b7383d]),
-    ("piera, roof half-way", "at rest", [0xe739af6889129031, 0xcc811d4577e0ed39]),
-    ("peperina, engine 1.6f", "moved, 6500 rpm", [0x4a586dc10debc435, 0xe94a9610b0173e91]),
-    ("paciosa, dark_green", "at rest", [0xd62f6827c346cb40, 0xb042a6439638231b]),
-];
 
 /// The steps the figures are rounded to before they are folded: places [m] and unit vectors,
 /// and colours (linear). (A figure within a rounding error of the middle between two steps can
@@ -56,29 +16,26 @@ const RECORDED: [Row; 31] = [
 const PLACE: f64 = 1e-5;
 const COLOUR: f64 = 1e-4;
 
-/// The same rows as values, one line each: for the body and for the physics shown, the sum over
-/// its entities of what is no number, and of the averages of each one's place, mesh and material
-/// (`near.rs`). Compared on every system; read when the test runs, so that recording needs no
-/// second build.
-const VALUES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src/car_view/drawn_values.txt");
+/// What is recorded of a car as it is drawn in one state: a line `CAR, STATE | ...` in each of three
+/// files of its folder (`recorded::DRAWN`).
+/// `drawn_digests.txt`: the digest of its body (all that comes from its file, its wheels and tied
+/// rods with it) and of the physics shown (the suspension links, the de Dion tube, the strain
+/// frame, the contact shadow), of a macOS build on Apple silicon.
+/// `drawn_values.txt`: the same two as values, the sum over the entities of what is no number, and
+/// of the averages of each one's place, mesh and material (`near.rs`). Compared on every system.
+type Rows = Vec<(String, String)>;
 
-/// The body of the same rows as a set of triangles (`Triangles`), one line each: how many, and
-/// `WAVES` sums over them. Unlike the digests and `VALUES`, it does not ask which node a
+/// `drawn_triangles.txt`: the body as a set of triangles (`Triangles`): how many, and
+/// `WAVES` sums over them. Unlike the digests and the values, it does not ask which node a
 /// triangle is in: a part that becomes a node of its own changes those and leaves this.
 /// Recorded from main b4247e2d, whose mirrors, plates and wings were in the body's mesh; but
 /// for la Peperina on her road tyres, whose body stood 0.056 mm lower there: it was put where
 /// the wheels stood, and is now where her file says.
-/// `M7_RECORD_DRAWN_TRIANGLES=1` writes it.
-const TRIANGLES: &str = concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/src/car_view/drawn_triangles.txt"
-);
-
 /// How many waves a triangle is put through: that two sets agree in all of them by chance is
 /// out of the question at 8. (Our own choice.)
 const WAVES: usize = 8;
 
-/// How far a sum of `TRIANGLES` may be: each triangle adds a number between -1 and 1, so one
+/// How far a sum of `drawn_triangles.txt` may be: each triangle adds a number between -1 and 1, so one
 /// that is missing, added or of another colour shows in several of the waves, and one moved by
 /// a centimetre in most. (Our own choice; the test prints the largest difference.)
 /// What it does not see: one triangle moved by less than about 0.2 mm; and the wheels, and what
@@ -369,7 +326,7 @@ fn digests(all: &[One]) -> [u64; 2] {
     })
 }
 
-/// The sums of a line of `VALUES`: they do not ask the entities' order.
+/// The sums of a line of `drawn_values.txt`: they do not ask the entities' order.
 fn values(all: &[One]) -> [Kept; 2] {
     [false, true].map(|physics| {
         let of = all.iter().filter(|o| o.physics == physics);
@@ -480,14 +437,13 @@ fn states(app: &mut App) -> [(&'static str, Vec<One>); 3] {
 /// point, where it is put down; and, in its second digest, how the physics is shown. It never
 /// changes because code is moved or taken away.
 ///
-/// To record: put zeros in the row, run it, and copy the table it prints. It prints the parts
-/// of every row that is not as recorded, one to a line: those of two builds, side by side, show
-/// which part is another. The digests are compared where they were recorded, on a macOS build on
-/// Apple silicon: another platform's mathematics may differ in the last bits of the car at rest.
-/// The values (`VALUES`) are compared on every system; `M7_RECORD_DRAWN_VALUES=1` writes them,
-/// when the digests hold. The body's triangles (`TRIANGLES`) are compared on every system too:
-/// when they hold and the digests do not, the same triangles are drawn from other pieces. When
-/// the picture itself is meant to change, `M7_RECORD_DRAWN_TRIANGLES=1` writes them.
+/// To record a car, a new one or one drawn otherwise on purpose: `M7_RECORD_DRAWN=<key>` (`all`: every
+/// car). It says which of the three files it changed: where the digests change and the triangles do
+/// not, the same triangles are drawn from other pieces. Without it the test prints the parts of every
+/// row that is not as recorded, one to a line: those of two builds, side by side, show which part is
+/// another. The digests are compared where they were recorded, on a macOS build on Apple silicon:
+/// another platform's mathematics may differ in the last bits of the car at rest. The values and the
+/// triangles are compared on every system.
 #[test]
 fn what_each_car_draws() {
     // (It opens the roof and fits tyres.)
@@ -601,142 +557,111 @@ fn what_each_car_draws() {
         with_shadow,
     );
 
-    let recorded = |car: &str, state: &str| {
-        let row = RECORDED.iter().find(|r| r.0 == car && r.1 == state);
-        row.map_or([0; 2], |r| r.2)
+    let [digests_file, values_file, triangles_file] = DRAWN.files else { unreachable!() };
+    let lines = |of: &dyn Fn(&[One]) -> String| -> Rows {
+        let line = |(car, state, all): &(String, &str, Vec<One>)| (format!("{car}, {state}"), of(all));
+        got.iter().map(line).collect()
     };
-    println!("const RECORDED: [Row; {}] = [", got.len());
-    for (car, state, all) in &got {
-        let [body, physics] = digests(all);
-        println!("    ({car:?}, {state:?}, [{body:#018x}, {physics:#018x}]),");
-    }
-    println!("];");
-    let line = |(car, state, all): &(String, &str, Vec<One>)| {
-        let v = values(all).map(|(w, [a, b])| format!("{w:016x} {a:?} {b:?}"));
-        format!("{car}, {state} | {}", v.join(" "))
-    };
-    let lines: Vec<String> = got.iter().map(line).collect();
-    let write = std::env::var("M7_RECORD_DRAWN_VALUES").is_ok_and(|v| v == "1");
-    let was = std::fs::read_to_string(VALUES).unwrap_or_default();
-    let mut beyond = Vec::new();
-    if !write {
-        if was.lines().count() != lines.len() {
-            let n = was.lines().count();
-            beyond.push(format!("{} rows, recorded {n}", lines.len()));
-        }
-        let kept = |l: &str| -> [Kept; 2] {
-            let v: Vec<&str> = l.split_once(" | ").unwrap().1.split(' ').collect();
-            let n = |k: usize| v[k].parse::<f64>().unwrap();
-            let w = |k: usize| u64::from_str_radix(v[k], 16).unwrap();
-            [(w(0), [n(1), n(2)]), (w(3), [n(4), n(5)])]
-        };
-        let mut most = 0.0f64;
-        for ((car, state, all), l) in got.iter().zip(was.lines()) {
-            let row = format!("{car}, {state}");
-            if !l.starts_with(&format!("{row} | ")) {
-                beyond.push(format!("{row}: recorded in its place: {l}"));
-                continue;
-            }
-            let both = values(all).into_iter().zip(kept(l));
-            for ((now, was), what) in both.zip(["body", "physics shown"]) {
-                for (x, y) in now.1.iter().zip(&was.1) {
-                    most = most.max((x - y).abs());
-                }
-                let e = differs(now, was, NEAR);
-                beyond.extend(e.map(|e| format!("{row}, {what}: {e}")));
+    let now = [
+        (digests_file, lines(&|all| digests(all).map(|d| format!("{d:016x}")).join(" "))),
+        (values_file, lines(&|all| values(all).map(|(w, [a, b])| format!("{w:016x} {a:?} {b:?}")).join(" "))),
+        (
+            triangles_file,
+            lines(&|all| {
+                let t = body_triangles(all);
+                format!("{} {}", t.n, t.sums.map(|x| format!("{x:.6}")).join(" "))
+            }),
+        ),
+    ];
+    if let Some(keys) = DRAWN.asked() {
+        assert!(EXACT_HERE, "recorded on a macOS arm64 build only");
+        for key in &keys {
+            for (file, rows) in &now {
+                let own = rows.iter().filter(|(row, _)| row.split(',').next() == Some(key));
+                let own: Vec<String> = own.map(|(row, v)| format!("{row} | {v}")).collect();
+                DRAWN.write(key, file, &own);
             }
         }
-        println!("the values: at most {most:.1e} apart, {NEAR:.0e} allowed");
+        return;
     }
-    // The triangles, before the digests: when those differ and these do not, the same car is
-    // drawn from other pieces.
-    let line = |(car, state, all): &(String, &str, Vec<One>)| {
-        let t = body_triangles(all);
-        let sums = t.sums.map(|x| format!("{x:.6}")).join(" ");
-        format!("{car}, {state} | {} {sums}", t.n)
+
+    // The recorded row beside each of today's; what has none on either side is said.
+    let mut bad: Vec<String> = Vec::new();
+    let mut beside = |file: &str| -> Vec<Option<String>> {
+        let (was, missing) = DRAWN.lines(file);
+        bad.extend(missing);
+        let was: Rows = (was.iter().map(|l| l.split_once(" | ").unwrap()))
+            .map(|(row, v)| (row.to_string(), v.to_string()))
+            .collect();
+        let rows = &now.iter().find(|n| *n.0 == file).unwrap().1;
+        for (row, _) in was.iter().filter(|w| !rows.iter().any(|r| r.0 == w.0)) {
+            bad.push(format!("{file}: {row}: recorded, but no longer drawn"));
+        }
+        let of = |row: &String| was.iter().find(|w| w.0 == *row).map(|w| w.1.clone());
+        let found: Vec<_> = rows.iter().map(|(row, _)| of(row)).collect();
+        for ((row, _), _) in rows.iter().zip(&found).filter(|(_, f)| f.is_none()) {
+            bad.push(format!("{file}: {row}: not recorded"));
+        }
+        found
     };
-    let sets: Vec<String> = got.iter().map(line).collect();
-    if std::env::var("M7_RECORD_DRAWN_TRIANGLES").is_ok_and(|v| v == "1") {
-        assert!(
-            EXACT_HERE,
-            "the triangles are written where the digests are of"
-        );
-        std::fs::write(TRIANGLES, sets.join("\n") + "\n").unwrap();
+    let was_values = beside(values_file);
+    let was_triangles = beside(triangles_file);
+    let was_digests = if EXACT_HERE { beside(digests_file) } else { vec![None; got.len()] };
+
+    let kept = |l: &str| -> [Kept; 2] {
+        let v: Vec<&str> = l.split(' ').collect();
+        let n = |k: usize| v[k].parse::<f64>().unwrap();
+        let w = |k: usize| u64::from_str_radix(v[k], 16).unwrap();
+        [(w(0), [n(1), n(2)]), (w(3), [n(4), n(5)])]
+    };
+    let mut most = 0.0f64;
+    for ((car, state, all), was) in got.iter().zip(&was_values) {
+        let Some(was) = was else { continue };
+        let both = values(all).into_iter().zip(kept(was));
+        for ((now, was), what) in both.zip(["body", "physics shown"]) {
+            for (x, y) in now.1.iter().zip(&was.1) {
+                most = most.max((x - y).abs());
+            }
+            let e = differs(now, was, NEAR);
+            bad.extend(e.map(|e| format!("{car}, {state}, {what}, beyond the tolerance: {e}")));
+        }
     }
-    let was = std::fs::read_to_string(TRIANGLES).unwrap_or_default();
-    assert_eq!(was.lines().count(), sets.len(), "the rows of the triangles");
-    let (mut other, mut most) = (Vec::new(), 0.0f64);
-    for (now, was) in sets.iter().zip(was.lines()) {
-        let cut = |l: &str| -> (String, Vec<f64>) {
-            let (row, v) = l.split_once(" | ").unwrap();
-            (
-                row.into(),
-                v.split(' ').map(|x| x.parse().unwrap()).collect(),
-            )
-        };
-        let ((row, a), (of, b)) = (cut(now), cut(was));
-        assert_eq!((&row, a.len()), (&of, b.len()), "the rows of the triangles");
+    println!("the values: at most {most:.1e} apart, {NEAR:.0e} allowed");
+
+    // The triangles: when the digests differ and these do not, the same car is drawn from other
+    // pieces.
+    let mut most = 0.0f64;
+    for ((row, now), was) in now[2].1.iter().zip(&was_triangles) {
+        let Some(was) = was else { continue };
+        let cut = |v: &str| -> Vec<f64> { v.split(' ').map(|x| x.parse().unwrap()).collect() };
+        let (a, b) = (cut(now), cut(was));
+        assert_eq!(a.len(), b.len(), "{row}: the sums of the triangles");
         let off = (a.iter().zip(&b).skip(1)).fold(0.0f64, |m, (x, y)| m.max((x - y).abs()));
         most = most.max(off);
         if a[0] != b[0] || off > TRIANGLES_NEAR {
-            other.push(format!(
-                "{row}: {} triangles, recorded {}; a sum {off:.3} apart",
+            bad.push(format!(
+                "{row}: other triangles are drawn: {}, recorded {}; a sum {off:.3} apart",
                 a[0], b[0]
             ));
         }
     }
     println!("the triangles: the sums at most {most:.1e} apart, {TRIANGLES_NEAR} allowed");
-    // (Asserted last: the parts are printed first, and the values written.)
-    for l in &other {
-        println!("other triangles: {l}");
-    }
-    let same_triangles = || assert!(other.is_empty(), "other triangles are drawn: {other:#?}");
-    let (mut missing, mut wrong) = (Vec::new(), Vec::new());
-    for (car, state, all) in &got {
-        let (now, was) = (digests(all), recorded(car, state));
-        for (k, what) in ["body", "physics shown"].into_iter().enumerate() {
-            if now[k] == was[k] {
+
+    for ((car, state, all), was) in got.iter().zip(&was_digests) {
+        let Some(was) = was else { continue };
+        let now = digests(all).map(|d| format!("{d:016x}"));
+        for (k, (now, was)) in now.iter().zip(was.split(' ')).enumerate() {
+            if now == was {
                 continue;
             }
+            let what = ["body", "physics shown"][k];
             let of = || all.iter().filter(|o| o.physics == (k == 1));
             println!("{car}, {state}, {what}: {} entities", of().count());
             for o in of() {
                 println!("  {:016x} {}", o.digest, o.says);
             }
-            let line = format!(
-                "{car}, {state}, {what}: {:#018x}, recorded {:#018x}",
-                now[k], was[k]
-            );
-            let list = if was[k] == 0 {
-                &mut missing
-            } else {
-                &mut wrong
-            };
-            list.push(line);
+            bad.push(format!("{car}, {state}, {what}: {now}, recorded {was}"));
         }
     }
-    let gone = |r: &&Row| {
-        !got.iter()
-            .any(|(car, state, _)| r.0 == car && r.1 == *state)
-    };
-    let gone: Vec<&Row> = RECORDED.iter().filter(gone).collect();
-    assert!(gone.is_empty(), "rows of no car: {gone:?}");
-    assert!(beyond.is_empty(), "beyond the tolerance: {beyond:#?}");
-    if !EXACT_HERE {
-        assert!(!write, "the values are written where the digests are of");
-        same_triangles();
-        return;
-    }
-    assert!(
-        wrong.is_empty(),
-        "drawn otherwise than recorded: {wrong:#?}"
-    );
-    assert!(
-        missing.is_empty(),
-        "to be recorded (the table is printed above): {missing:#?}"
-    );
-    if write {
-        std::fs::write(VALUES, lines.join("\n") + "\n").unwrap();
-    }
-    same_triangles();
+    assert!(bad.is_empty(), "drawn otherwise than recorded: {bad:#?}");
 }

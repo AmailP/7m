@@ -1,0 +1,8 @@
+  la Zeppa launch: 3 s full throttle -> 42.6 km/h in gear 1, at x = -64.9 m, rear wheel slip up to 4.16 (over 0.3 for 0.27 s); traction aid off: 37.5 km/h, slip up to 7.01 (over 0.3 for 1.89 s)
+  la Zeppa gears: changing up at 2500 rpm at full throttle, into 1 at 0 km/h, 2 at 25 km/h, 3 at 43 km/h, 4 at 61 km/h, 5 at 79 km/h; 79 km/h in fifth after 10.3 s and 132 m; stopped 30 m further on (brake key), 0.0 km/h at the end
+  la Zeppa slalom: 7 cones 10 m apart at 23 km/h in 22.8 s, peak lateral 0.73 g, off the line by up to 0.27 m, 0.02 m off the centre line after the last cone, cones touched 0
+  la Zeppa brake: 0-80 km/h in 5.9 s, stop in 31.9 m (2.7 s), wheels locked (FL FR RL RR) [1, 1, 0, 1] in the order FR at 0.20 s, FL at 0.21 s, RR at 1.46 s, heading at rest 0.0 deg (straight ahead: 0)
+  la Zeppa constant radius 16 m: held up to 0.79 g within 1 m of the line, at most 0.1 m wide; the run ended on its 45 s limit, not by running 4 m wide; inside rear wheel slip up to 0.16 (at 0.76 g; over 0.3 for 0.0 s)
+  la Zeppa speed bump 30 km/h: 7.1 s, max 28.7 km/h, wheel ground max [0.060 0.060 0.060 0.060] m, peak Fz [6785 6484 6611 6298] N, underbody 0 N, end (1.2, 48.2) up 1.000, origin 0.002 m above ground
+  la Zeppa square 120 mm kerb at walking pace, front wheels: 8.0 s, max 4.6 km/h, wheel ground max [0.120 0.120 0.000 0.000] m, peak Fz [5705 5481 4064 3680] N, underbody 0 N, end (88.0, 15.6) up 0.999, origin -0.059 m above ground
+  la Zeppa totals: 128.6 s simulated, max speed 80 km/h, max lat 0.79 g, lowest frame node 0.045 m, max beam strain 9.2e-5, NaN resets 0, physics faults 0

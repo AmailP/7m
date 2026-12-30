@@ -302,13 +302,13 @@ trim is only for the tests.
   0.4, St Venant alone, to 2.7, fully restrained; a stated partial value, not measured);
   the race car's 28 mm bar inside adds 4.8 kNm/rad.
 
-Against the published figures (road car): 0-100 km/h 11.2 s (maker 10.9 s, a magazine's
+Against the published figures (road car): 0-100 km/h 11.9 s (maker 10.9 s, a magazine's
 12.7 s); top speed 191 km/h at 5200 rpm in 5th against the published 178-180, a miss of
 7 %: the published Cd and area with the published power through this driveline do not
 reproduce it (it would need Cd about 0.42); turning circle 10.2 m (published 10.3); stop
 from 100 km/h 43.6 m (no published figure); in a full-pedal stop the rear wheels lock
 after the fronts and stay locked (the production load-sensing rear valve is not
-modelled). Race car (no figures to compare; the model's): 0-100 km/h 7.8 s, top speed 213
+modelled). Race car (no figures to compare; the model's): 0-100 km/h 8.8 s, top speed 213
 km/h at 6620 rpm in 5th (power-limited; above the 180-210 km/h band set before, for the
 same reason), stop from 100 km/h 35.6 m (1.10 g); in full-pedal stops the fronts lock and
 no rear wheel does, the lighter one's load touching zero for a moment in the slower
@@ -421,9 +421,9 @@ centre 2.80 m ahead of the axle and 0.42 m up: anti-squat 78 % at ride height, r
 wind-up is kinematic: its pinion angle turns 0.20 deg nose-down per 10 mm of bump (−0.79
 deg at 30 mm, +0.44 at −30 mm). No camber change in heave (a rigid axle).
 
-Against the published figures: 0-100 km/h 10.9 s (maker 11.5 s: 5 % quicker); top speed
+Against the published figures: 0-100 km/h 11.5 s (maker 11.5 s); top speed
 176 km/h at 5650 rpm in 4th against the maker's 173 km/h (+1.8 %, a hit), power-limited
-below the assumed valve-train limit; quarter mile 17.9 s (no figure found); gear speeds
+below the assumed valve-train limit; quarter mile 18.1 s (no figure found); gear speeds
 at 6000 rpm 52, 96, 139, 190 km/h; turning circle 10.5 m (published 10.6). No measured
 figures were found for the rest; the model's: stop from 100 km/h 44.5 m (0.88 g), the
 fronts lock first, the body pitching 3.9 deg nose-down (no anti-dive); on a 40 m radius
@@ -603,8 +603,8 @@ efficiency of 0.853 it was 110 km/h, +4.9 %); climbing at the gross mass 32.3 %,
 within 10 % (with 0.853: 29.1, 13.8, 7.8 and 3.3 %, 4th then the miss); the hand figures
 before running were 26.5, 13.3, 6.7 and 3.4 % at 0.85. The gross load is placed within
 both axle limits (930 / 1135 kg; the first placing put 1166 kg on the 1150 kg rear axle).
-Turning circle 11.96 m. No period times were found: 0-50 km/h 7.0 s, 0-80 km/h 16.4 s,
-quarter mile 23.4 s (hand 0-80 about 20 s). The rest has no published figure: stop from 80
+Turning circle 11.96 m. No period times were found: 0-50 km/h 7.2 s, 0-80 km/h 17.0 s,
+quarter mile 23.5 s (hand 0-80 about 20 s). The rest has no published figure: stop from 80
 km/h 32.3 m (0.78 g). The brakes' 65 % front is under the ideal 69 % at about 0.75 g, so a
 progressively pressed pedal (nothing to full in 4 s,
 `progressive_pedal_which_wheels_lock_first`) takes the right rear past 50 % slip first at
@@ -675,26 +675,50 @@ the car with a 75 kg driver, every figure with the kind of its source beside it;
 - Weak or estimated: the springs' rates (25.2 / 37.5 kN/m a spring, an owner's calculation and a retailer's answer), the dampers'
   rates, the leaves' resistance to twist (2080 / 3970 Nm/rad; the estimate runs from 1050 to 3470 and from 2180 to 6110), the
   drag link's height and length, the drag area, the tyres' grip (il Camoscio's off-road set, scaled to the size).
-- What comes out, beside the period's figures: 0-60 mph in 12.3 s with a driver's gear changes at 4000 rpm (13.7; changing at 3600 the change into fourth falls
-  just before 60 mph, and it is 13.7 with the quarter mile in 19.3; the test does not say where its driver changed), a quarter mile in 19.1 s at
+- What comes out, beside the period's figures: 0-60 mph in 12.0 s with a driver's gear changes at 4000 rpm (13.7; changing at 3600 the change into fourth falls
+  just before 60 mph, and it is 13.1 with the quarter mile in 19.1; the test does not say where its driver changed), a quarter mile in 18.9 s at
   71 mph (19.0 at 71), a turning circle of 11.3 m (10.9), the moment of inertia in roll 7 % high.
 - Without a period figure to hold them to: top speed 147 km/h in fourth and 142 in fifth, about 0.65 to 0.75 g on a constant
   steer, 14 to 15 degrees of roll per g, tips over sideways at 41 degrees, climbs 70 % on dry tarmac in low and 40 % on
   the rear wheels alone.
 - **In a fast bend she spins when the throttle is closed or the brake touched, and the edge is sharp.** Everything here is with the
   steering wheel held, from a steady 0.5 g. On lifting off the body slips to 3.4 degrees at 72 km/h in third, 6.4 at 90 in fourth, and
-  she spins at 90 in third. With a light brake it is 5.9 degrees at 68 km/h, 14 at 72, and a spin from about 75. Il Camoscio
+  she spins at 90 in third. With a light brake it is 5.8 degrees at 68 km/h, 7.6 at 72, and a spin from about 75. Il Camoscio
   slips to 4.8 degrees at 90 in fourth; la Piera spins there. What makes it: the bend tightens as she slows, from 0.5 to
   0.75 g at 90 in fourth, which is the limit of her grip; the engine drags on the rear wheels alone (with the clutch down 4.2 degrees
   instead of 6.4), and the weight that moves forward leaves the rear axle less. How near the edge is hangs on estimates: without the front
   leaves' twist she spins at 90 in fourth, with three times it she slips to 3.9; and on the tyres' reference load, 5687 N, his 2400 N
-  scaled by the tyre's size (derived; the two sizes' load ratings agree): 5500 N turns the 14 degrees into 43. No measured
-  handling was found to compare any of it with (`tests/gipippa.rs`, `lift_off_in_a_bend`).
+  scaled by the tyre's size (derived; the two sizes' load ratings agree): 5500 N turns the 7.6 degrees into 8.8. No measured
+  handling was found to compare any of it with (`tests/gipippa.rs`, `lift_off_in_a_bend`). The rear brakes' valve makes the edge less sharp at
+  72 km/h (14.1 degrees with one fixed split, and 43 with 5500 N) and leaves it where it is: she spins at 76 with either.
+- **The valve costs no stopping distance while she is kept straight.** From 100 km/h, the shortest stop with no wheel locked is 43.0 m with it
+  and 43.3 with one fixed split. With the steering wheel held still it is 60.5 and 58.9 m: she turns a little, and the rear wheel that this
+  unloads locks at a lighter pedal: up to about 1 g the valve gives the rear brakes more than the split did (`stops_with_no_wheel_locked`).
 - Simplifications: the front hubs are taken as locked; the knuckles' inertia about their pins is lumped; no steering damper
   or play; the tyres' grip does not follow their pressure.
 - She is drawn from her file, `assets/cars/gipippa/gipippa.glb`: both axles on their wheels' centres, the leaves and the two propeller
   shafts as rods tied to them, both levers in their gates. The leaves' shackle ends are drawn up to 2 cm
   from the physics'.
+
+## Vehicle data (la Lepre, la Scatoletta, la Zeppa, la Codamozza)
+
+Four cars of 1972 to 1992, original designs inspired by the cars of their time. Each file (`assets/cars/<key>/car.ron`) is the car
+with a 75 kg driver and a full tank, every figure with its basis beside it; [their design
+note](superpowers/specs/2026-12-29-four-more-cars-design.md) has the tables of what comes out beside the published figures.
+
+- **La Lepre**, a two-door sports saloon: struts at both ends. The transverse leaf behind is carried by the rear struts as two rates:
+  16.6 kN/m at each wheel with both up, and 4.6 kN/m of coupling between them, which the axle's `anti_roll_bar` holds. Published from
+  a homologation form; springs, dampers and alignment estimated.
+- **La Scatoletta**, a small hatchback: struts without a bar in front, a dead axle on two leaves behind (`LeafAxle`), brakes without a
+  servo. From a homologation form and the maker's brochure of July 1980; the front struts' geometry, the leaves and the tyres are il Camoscio's family (assumed).
+- **La Zeppa**, a sports saloon with clutch, gearbox and limited-slip final drive at the rear axle: double wishbones on torsion bars, a
+  De Dion axle with an anti-roll bar. The bar takes hold of the chassis at the two pairs of nodes of `bar_nodes`: at 15 m/s with
+  the steering held (`the_rear_bar_holds_her_up`) it brings the roll from 6.75 to 5.36 degrees per g; on the 40 m circle she rolls 4.8. From a homologation form.
+- **La Codamozza**, a small hatchback: struts in front, and behind a rigid tube on two arms and a middle pivot. It is the twist beam
+  with its shear centre in the wheels' line, where each half turns about the line from its bush to the tube's middle, so the
+  tube rolls whole (`tests/codamozza.rs`, `the_rear_axle_rolls_as_a_rigid_tube`). Her figures are from databases alone.
+- **La Lepre, la Zeppa and la Codamozza are too fast at the top**, by 5 to 10 %: the drag areas are estimates, and the tyres'
+  rolling drag does not grow with speed in this model.
 
 ## Car description (`params`, `axle`, `driveline`, `car_file`)
 
@@ -718,7 +742,7 @@ spring on a lever (`CoilOver::lever`), a bar inside a twist beam (`axle::InnerBa
   has one. Every wheel has one coordinate, its centre's travel: an independent kind gives
   one assembly per wheel, a beam axle one assembly with both wheels. The kinds:
   `DoubleWishbone` (5 links, 1 coordinate per corner; the tie rod moves with the rack on
-  the front axle), `DeDion` (4 links, 2 coordinates), `MacPherson` (lower arm as two
+  the front axle), `DeDion` (4 links, 2 coordinates; an anti-roll bar if `bar_nodes` says what takes it), `MacPherson` (lower arm as two
   links, tie rod, and the strut's top mount held on the strut axis by two plane rows; 1
   coordinate), `LeafAxle` (rigid axle on two longitudinal leaves, with the fixed eye ahead
   of it or behind; 2 coordinates), `SteeredLeafAxle` (the same axle with steered wheels:
@@ -753,9 +777,15 @@ spring on a lever (`CoilOver::lever`), a bar inside a twist beam (`axle::InnerBa
   Gear ratios are a list (its length is the number of gears), with an optional direct
   gear; the handbrake axle, the rim contact (`Rim`) and the body contact limits are data
   too. `Car::new` checks the driven and handbrake axle indices (0 or 1).
+- A pressure-reducing valve in the rear brake line (`BrakeParams::rear_valve`): the whole line pressure up to a cut-in and a share
+  of the rise beyond it; the cut-in is fixed, or goes with the rear wheels' mean travel, which is how a part with a lever on the axle
+  feels the load. `rear_max` is then the torque at the full line pressure. La Lepre's follows the load; la Scatoletta's, la Zeppa's, la
+  Codamozza's and la Gipippa's are fixed. No figures of theirs were found: the share, 0.4, is
+  assumed between two of other cars (0.36, from a workshop manual, and 0.46, relayed from one by an owners' forum), and the cut-in is worked out from one assumption, both axles at the grip together in a stop of 0.85 g, the driver alone
+  (`tests/brakes/mod.rs`). What comes out is in the four cars' [design note](superpowers/specs/2026-12-29-four-more-cars-design.md).
 - The handbrake (`BrakeParams::handbrake_max`, per wheel of `handbrake_axle`, the rear on
   every car) adds to the foot brake's capacity on those wheels in proportion to the
-  lever. On the five cars with rear drums the torque comes from an estimated
+  lever. On the cars with rear drums the torque comes from an estimated
   lever-and-cable linkage, the same for all of them but for the race-trim la
   Peperina's hand lever (`driveline::handbrake_hw`), and
   each car's own drums: 400 N at the grip (assumed as a hard one-armed pull; it is the
@@ -765,7 +795,8 @@ spring on a lever (`CoilOver::lever`), a bar inside a twist beam (`axle::InnerBa
   to 1 from the cable to each shoe, referred to the shoe's tip (estimate: a lever of
   about 5 in the drum, the strut just below the wheel cylinder; the mean of the two
   shoes): 3822 N a shoe, against the 1560 to 2850 N the wheel cylinders give at full
-  pedal. Times the car's shoe factor and drum radius: 707 Nm on il Camoscio, 650
+  pedal. Times the car's shoe factor and drum radius: 707 Nm on il Camoscio, la Lepre,
+  la Scatoletta and la Codamozza, 650
   on la Piera, 688 on la Peperina's road trim, 874 on la Paciosa, 955 on the minibus
   (its drums sit on the wheel side of the hub gears, so no gear ratio multiplies it). The race-trim
   la Peperina has a lever of its own, 9 to 1 (an assumed part of its spec: an upright
@@ -781,7 +812,7 @@ spring on a lever (`CoilOver::lever`), a bar inside a twist beam (`axle::InnerBa
   What this rests on. No drawing or measurement of any of these linkages was found: the
   three linkage figures are what such linkages usually are, not one car's, and the
   torque moves in proportion to each. A maker sizes the linkage to the car; one linkage
-  for five cars makes the torque follow the drum radius alone, so the light la Piera
+  for them all makes the torque follow the drum radius alone, so the light la Piera
   (3.2 times what holding it on a 20 % slope takes with four people aboard, 820 kg)
   probably gets more than it had. The only outside check is a floor, not a confirmation: the rules ask a
   hand-operated parking brake to hold the laden car on a slope (20 % today, 18 % in
@@ -856,6 +887,9 @@ where its driver sits (`driver`: alone by default, on the side the car was model
 - With a passenger `Car::new` settles longer with the brakes off (six periods of the slower
   axle's ride frequency, about 3 to 6 s of simulated time), because the springs have to move by
   the whole sag.
+- A car still moving after its settling is given up to 3 s more to come to a stand (`CarInfo::stood_after`): wheels on trailing
+  arms move fore and aft with the springs' height, and their tyres, wound up under the brakes, spring back. One that stands already
+  is left as it is.
 - When someone gets in, the car is rebuilt with its mass centre over the same ground point,
   so the body shifts sideways by as much as the centre moves in it (about 3 cm in la
   Paciosa).
@@ -1763,7 +1797,8 @@ damping; rigid body bounded against the energy stored in the springs, the flexin
 printed), the tyre curves, the step cost against the other cars and abusive driving.
 
 `tests/handbrake.rs` pulls the handbrake on every car (la Peperina in both trims)
-for two seconds at 30, 60, 100 and 140 km/h (il Camoscio and la Gipippa to 130, la Piera to 80), in
+for two seconds at 30, 60, 100 and 140 km/h (il Camoscio and la Gipippa to 130, la Piera to 80, la Lepre, la
+Scatoletta and la Codamozza to 100), in
 gear with the feet off and with the clutch pedal down: both rear wheels stop within the
 car's band and stay stopped, the front wheels keep turning with no more slip than
 engine braking and drag give, and the slowing on the locked rears is printed and
@@ -1834,10 +1869,10 @@ Tuning to meet a test changes physical parameters, never adds fudge factors.
   the bay; `layout::PARKED_HALF`), kept so the self-test and recorded drives that hit
   them do not change. Only the kinds that fit that box are parked here (`lot` in their `car.ron`):
   il Bus (1.72 × 4.28 m) and la Paciosa (1.70 × 4.27 m) and la Lepre
-  (1.59 × 3.86 m); each stands with its tail on the box's aisle end, the only end a car
+  (1.59 × 3.89 m); each stands with its tail on the box's aisle end, the only end a car
   can reach, so a hit from the aisle lands where the body is. At the far end, against
   the kerb or wall, il Bus's and la Paciosa's noses reach 3 to 4 cm past the box and la
-  Lepre's stops 0.38 m short of it; the
+  Lepre's stops 0.35 m short of it; the
   box's sides are 6 to 12 cm beyond the bodies (about the mirrors). Il Camoscio and
   la Piera, 0.85 m and more shorter than the box, are left out. Kind and colour come
   from a hash of the car's number (`lot_vehicle`), not from the lot's random sequence,
@@ -2391,7 +2426,7 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   throttle and not on a quarter, and from the minibus, whose inner rear wheel spun its tail
   wide round the carousel at the training tests' 25 %). Every car's lap
   (`a_fair_lap_for_every_car`, all of it asserted): no station missed, no penalty,
-  never off the way, the floor never touching, never all four wheels off the ground;
+  never off the way, the floor never touching (la Zeppa's front apron brushes the ground once), never all four wheels off the ground;
   the most off the line
   1.0 to 1.9 m:
 
@@ -2405,11 +2440,15 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   | la Peperina, road tyres | 2:26.5 | 28.1 s (+8.3 s) | 19.9 s |
   | la Paciosa | 2:27.7 | stops on the climb | 19.9 s |
   | la Berta | 2:30.6 | 30.8 s (+10.7 s) | 20.2 s |
+  | la Lepre | 2:27.1 | 28.6 s (+8.8 s) | 19.9 s |
+  | la Scatoletta | 2:28.3 | 29.2 s (+9.3 s) | 19.9 s |
+  | la Zeppa | 2:26.8 | 28.3 s (+8.4 s) | 19.9 s |
+  | la Codamozza | 2:27.9 | 29.1 s (+9.2 s) | 19.9 s |
 
   The Trial's driver (`TRIAL_PACE`, choices) asks 6 m/s into the bog and up the climb and
   4 down; the Trial's and the carousel's times run from the fork to the join. Over the
   Trial every car that gets through touches its floor (la Peperina on road tyres
-  for 1.46 s, the others for at most 0.2 s). Too fast into the bowl
+  for 1.46 s, la Zeppa for 0.71 s, the others for at most 0.24 s). Too fast into the bowl
   (`the_bowls_berm_gives_a_car_back`, the careful lap with the sand asked at 10 and
   12 m/s): at 10 m/s no car goes more than 2.3 m off its line or off the way; at 12 m/s
   every car slides 4.0 to 5.5 m wide onto the berm, off the way for up to 1.9 s (the
@@ -2428,7 +2467,8 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   floor square on). Left astride a windrow's crest, its floor on it
   (`a_car_left_on_a_windrow_gets_off`, `BEACHED_ASTRIDE`): the 4x4 with either lever and
   la Piera get off in 2.6 to 3.7 s, la Scheggia in 27 s; la Peperina on
-  either tyres, la Paciosa, the minibus and la Gipippa with the lever out stay beached. It goes by the place: before the
+  either tyres, la Paciosa, the minibus, la Gipippa with the lever out, la Zeppa and la Codamozza stay beached; la Lepre and la
+  Scatoletta get off in about 4 s. It goes by the place: before the
   trees were moved back from the ways the test stood at 901 m (0.31 m), where la
   Scheggia, la Peperina on slicks and la Paciosa stayed beached, la Peperina
   on road tyres got off, and several cars only climbed back at 45° on a light throttle,
@@ -5865,18 +5905,18 @@ A parked vehicle is an obstacle until a car touches it, then a body that the con
   tilt are those of the ground under its four wheels. It has no springs and does not roll or
   pitch by itself, so it never tips over (a choice: at the heights a car hits, a parked car slides
   before it lifts a wheel; a hit high on a van is where this is least true).
-- *Its figures.* La Piera, la Paciosa, il Camoscio and la Peperina: mass, middle of mass, yaw inertia,
-  handbrake and tyres of their own `physics`, without the driver. Il Bus, la Lepre and la Codamozza
-  have none and say theirs in `standing` in their `car.ron`: the kerb mass is published, how it
+- *Its figures.* La Piera, la Paciosa, il Camoscio, la Peperina, la Lepre and la Codamozza: mass, middle of mass, yaw inertia,
+  handbrake and tyres of their own `physics`, without the driver. Il Bus
+  has none and says his in `standing` in his `car.ron`: the kerb mass is published, how it
   lies on the axles, the yaw inertia, the handbrake's torque and the tyre are estimates, each with its basis
   beside it.
 
   | Vehicle | Mass [kg] | On the front axle | Yaw inertia [kg m²] | of m·a·b |
   | --- | --- | --- | --- | --- |
   | la Piera | 520 | 0.38 | 534 | 1.29 |
-  | la Codamozza | 720 | 0.62 | 870 | 1.10 |
   | il Camoscio | 741 | 0.58 | 938 | 1.10 |
-  | la Lepre | 820 | 0.62 | 1275 | 1.10 |
+  | la Lepre | 783 | 0.59 | 1202 | 1.06 |
+  | la Codamozza | 795 | 0.59 | 943 | 1.05 |
   | la Peperina | 931 | 0.62 | 1334 | 1.02 |
   | il Bus | 1073 | 0.42 | 2390 | 1.59 |
   | la Paciosa | 1130 | 0.56 | 1935 | 1.04 |

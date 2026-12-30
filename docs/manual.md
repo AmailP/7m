@@ -9,7 +9,7 @@ what the help has no room for. Building, testing and the developer tools are in
 
 ## Choosing a car
 
-Seven cars can be driven:
+Eleven cars can be driven:
 
 - **la Scheggia**, the roadster (barchetta; the default): a light open-wheeler with a spaceframe, a 2.0 l (or
   1.6 l) twin-cam, five gears, rear drive with a limited-slip differential;
@@ -45,6 +45,23 @@ Seven cars can be driven:
   a 4.2 litre pushrod six, five gears, rear drive with a lever for the front axle and a low range, two live
   axles on leaf springs, assisted steering, 235/75 R15 off-road tyres. Left-hand drive. It tops out at about
   147 km/h, corners at about 0.7 g and rolls about 15 degrees per g (see [La Gipippa](#la-gipippa)).
+- **la Lepre**, the sports saloon (berlina sport): a small boxy two-door of 1972, about 860 kg with its driver, a transverse 1.3
+  overhead-camshaft four of 67 PS, four gears, front drive, struts all round and one leaf spring across the back,
+  unassisted steering, 145 R13 tyres. Left-hand drive. It tops out at about 158 km/h, corners at about 0.8 g and rolls about
+  5 degrees per g.
+- **la Scatoletta**, the box-shaped small hatchback: a plain three-door of 1980, about 740 kg with its driver, a 903 cc pushrod four
+  of 45 PS, four gears, front drive, a rigid rear axle on leaf springs, no anti-roll bars, brakes and steering
+  without assistance, 135 R13 tyres. Left-hand drive. It tops out at about 141 km/h, corners at about 0.8 g and rolls about 7
+  degrees per g.
+- **la Zeppa** (berlina sport), the wedge saloon: a four-door sports saloon of 1987, about 1280 kg with its driver, a 3.0 litre V6 of 188 PS in
+  front, clutch and five gears at the rear axle with a limited-slip differential, a De Dion rear axle, discs all round,
+  assisted steering, 195/60 R14 tyres. Left-hand drive. It tops out at about 236 km/h, corners at about 0.9 g and rolls about
+  5 degrees per g.
+- **la Codamozza** (utilitaria), the hatchback with the cut-off tail: a small three-door of 1989, about 870 kg with its driver, a 1.1 overhead-camshaft
+  four of 56 PS, five gears, front drive, a rigid tube on trailing arms behind, 135 R13 tyres. Left-hand
+  drive. It tops out at about 165 km/h, corners at about 0.75 g and rolls about 6 degrees per g.
+
+The last four have a chapter together: [the last four](#la-lepre-la-scatoletta-la-zeppa-and-la-codamozza).
 
 Every car has its driver, who holds the wheel and turns it with you: in overalls and a helmet
 in la Scheggia and la Peperina, in a suit in the others. In the cockpit view you see the arms
@@ -53,9 +70,11 @@ and hold there beyond, while the rim slides through them. Parked cars are empty.
 
 Change car with O (the next car; remappable, **next car** in the Keyboard tab), with the
 **Car** row at the top of the drawer's **Engine & setups** tab, or for one run with
-`7m --car NAME`: `scheggia`, `camoscio`, `piera`, `peperina`, `paciosa`, `berta` or `gipippa` (the web build:
+`7m --car NAME`: `scheggia`, `camoscio`, `piera`, `peperina`, `paciosa`, `berta`, `gipippa`, `lepre`,
+`scatoletta`, `zeppa` or `codamozza` (the web build:
 `?car=NAME`).
-O goes la Scheggia, il Camoscio, la Piera, la Peperina, la Paciosa, la Berta, la Gipippa, and round.
+O goes la Scheggia, il Camoscio, la Piera, la Peperina, la Paciosa, la Berta, la Gipippa, la Lepre, la Scatoletta, la Zeppa,
+la Codamozza, and round.
 The new car takes the old one's place: where it stood, facing the same way, stopped, on
 its default setup, set down on the ground there (on a road scene and in the places
 outside the lot from a little higher, so no wheel starts below a slope or a bump; on a
@@ -269,7 +288,7 @@ Peperina, with its short nose, shows the road from about 7 m ahead of its driver
 
 **Driving it.** Rear drive through an open differential, soft springs, tall tyres:
 
-- It leans: about 5.7 degrees per g, more than any car here but the minibus and la Gipippa. Let it take its set
+- It leans: about 5.7 degrees per g, more than most cars here. Let it take its set
   before asking for more; quick left-right changes (the slalom) make it sway.
 - At the limit, about 0.8 g, the front runs wide first, but only just (about 1 degree
   per g of understeer). Lifting off in a corner tightens the line without spinning the
@@ -281,7 +300,7 @@ Peperina, with its short nose, shows the road from about 7 m ahead of its driver
   watches the rear wheels on this car; from a standstill the self-test reaches 38 km/h in
   three seconds with it and 31 without.
 - The four gears are long: about 52, 96 and 139 km/h at the limiter in the first three,
-  and fourth pulls to the top speed of about 176 km/h (0 to 100 km/h takes about 11 s).
+  and fourth pulls to the top speed of about 176 km/h (0 to 100 km/h takes about 11.5 s).
 - A full-pedal stop locks all four wheels (no anti-lock brakes); from 80 km/h it takes
   about 31 m. The nose dips a lot: nearly 4 degrees in a hard stop.
 
@@ -423,6 +442,38 @@ the gears and the final drive (3.31), which moves both axles together. There is 
 **highway** comes with the car: the factory's longer final drive, 2.73, and 2.1 bar, for long roads. The ones you save live in a
 `gipippa` folder inside the setups folder.
 
+### La Lepre, la Scatoletta, la Zeppa and la Codamozza
+
+Each has two or three engines, two sizes of tyre and paints of its own. The **Car** row has **Tyres** and **Paint**, L (the
+engine key) goes round the engines, and all three choices are remembered in `car.json`. For one run there are `--engine`, `--tyres`
+and `--paint`. The first of each is the car as it comes:
+
+| | Engines | Tyres | Paints |
+|---|---|---|---|
+| la Lepre | `1.3`, 67 PS; `1.1`, 55 PS; `1.3s`, 75 PS, the sister coupé's | `145`; `165` (165/70 R13) | `bright_green`, `orange_red`, `white`, `lemon_yellow`, `arctic_grey`, `light_green` |
+| la Scatoletta | `0.9`, 45 PS; `0.85`, 34 PS | `135`; `145` (145/70 R13) | `coral_red`, `white`, `ivory`, `enamel_blue`, `bay_blue`, `land_brown`, `sand_beige`, `black` |
+| la Zeppa | `3.0`, 188 PS; `2.5`, 156 PS | `60` (195/60 R14); `55` (195/55 R15) | `racing_red`, `black`, `mid_grey` |
+| la Codamozza | `1.1`, 56 PS; `1.0`, 45 PS | `135`; `155` (155/70 R13) | `bright_red`, `white`, `dark_red`, `quartz_grey`, `dark_green`, `deep_blue`, `spring_blue` |
+
+The gearbox and the weight stay the same with every engine. What they do, driver aboard, tank full:
+
+| | 0 to 100 km/h | Top speed |
+|---|---|---|
+| la Lepre 1.3 / 1.1 / 1.3s | 13.6 / 16.2 / 12.7 s | 158 / 148 / 165 km/h |
+| la Scatoletta 0.9 / 0.85 | 18.3 / 22.8 s | 141 / 130 km/h |
+| la Zeppa 3.0 / 2.5 | 7.7 / 8.9 s | 236 / 223 km/h |
+| la Codamozza 1.1 / 1.0 | 14.9 / 17.6 s | 165 / 154 km/h |
+
+**Driving them.** The three small ones drive their front wheels. Too fast into a bend they run wide, and lifting off brings the nose
+back in; the tail stays behind you, even with a light touch of the brake. La Scatoletta leans the most. In a hard stop on
+dry tarmac, from about half the pedal, a rear wheel of la Lepre, la Scatoletta or la Codamozza locks before the front ones if you leave the
+steering wheel alone: steer to keep her straight, and ease the pedal; near the limit la Scatoletta's rear wheel locks first even so. La Zeppa drives her rear wheels, and both of them pull out of a bend, thanks to the differential.
+Her weight is nearly even front and rear, and she holds her line when you lift off.
+
+**Setup.** Tyre pressures (they change how stiff the tyre is as a spring, and nothing else), dampers, brake balance, the gears and the final
+drive. La Scatoletta comes without anti-roll bars. La Zeppa's rear wheels stand upright on their tube, so there is no camber or toe to
+set behind. The setups you save live in a folder of the car's own inside the setups folder.
+
 ### The 4x4 lever
 
 Il Camoscio drives its front wheels. X or J (the car's own control, remappable,
@@ -458,8 +509,8 @@ to let the wind-up go (see [Off the road](#off-the-road)).
 
 The handbrake (Space, X on a gamepad, HANDBRAKE on the touch screen) works on the rear
 wheels only, on every car. A full pull in a straight line on dry tarmac locks both of
-them (checked at 30, 60, 100 and 140 km/h; il Camoscio and la Gipippa to 130, la Piera to 80, the minibus
-to 100); the front wheels keep turning. Keys, buttons and the touch bar are all or
+them (checked at 30, 60, 100 and 140 km/h; il Camoscio and la Gipippa to 130, la Piera to 80, the minibus,
+la Lepre, la Scatoletta and la Codamozza to 100); the front wheels keep turning. Keys, buttons and the touch bar are all or
 nothing: the lever is fully up while held (it takes about a tenth of a second to get
 there) and down when released.
 
@@ -635,7 +686,7 @@ pull away on each ground. The grass is a sandy loam, the mud pit 15 cm of mud on
 bottom, the deep mud has no bottom. Every car gets across the grass, the wet sand and the
 clay (la Peperina on slicks stops in the clay after about 35 m). Dry sand is the
 test: from rest only a 4x4 with the lever in gets going (the soil tables, in ten seconds: la Gipippa 58 m,
-il Camoscio 33 m; la Gipippa with the lever out 9.5 m, la Piera 6 m, the minibus 4 m, the others under 2 m); with the short run-up from the yard la
+il Camoscio 33 m; la Gipippa with the lever out 9.5 m, la Piera 6 m, the minibus 4 m, la Lepre 2.6 m, the others under 2 m); with the short run-up from the yard la
 Scheggia, la Piera, the minibus and the 4x4 with the lever in get across, the 4x4 with the lever
 out bogs down after about 25 m, la Paciosa after about 14 m, la Peperina at once. Of the six cars driven over it, the mud pit lets only the 4x4
 with the lever in through, its floor dragging (the minibus gets furthest of the others, about 12 m); in the deep mud every car sinks onto its
@@ -741,8 +792,8 @@ wanders (about 15 to 39 cm as the ground has them), and so does the land's loose
 on which a spinning wheel digs in: on one stretch several cars only got back at an angle
 on a light throttle. Left astride a windrow, its floor on the crest, the 4x4 (either
 lever), la Piera and la Scheggia drove off where it was tried (la Scheggia in
-27 s), and la Gipippa with the lever in (3 s); la Peperina on either tyres, la Paciosa, the minibus and la Gipippa with
-the lever out stayed beached. On a
+27 s), la Lepre and la Scatoletta (4 s), and la Gipippa with the lever in (3 s); la Peperina on either tyres, la Paciosa,
+the minibus, la Gipippa with the lever out, la Zeppa and la Codamozza stayed beached. On a
 slightly lower stretch la Peperina on road tyres got off and la Scheggia did not.
 The windrows have no gaps: R brings a car back onto the way it left (5 s with the clock
 running).
@@ -772,7 +823,8 @@ What the cars do (the game's own runs, see [developing](developing.md):
 car's best). The careful driver goes 43 km/h at most, takes bends at a third of a g and
 slows at 1.5 m/s², and takes 18 km/h through the ford and the ruts, 22 km/h over the
 whoops and 25 km/h on the bowl's sand. Every car gets round at that pace with no station
-missed and no penalty, never off the way and with its floor never touching. Into the
+missed and no penalty, never off the way and with its floor never touching, but for la Zeppa, whose low front apron
+brushes the ground once. Into the
 bowl's sand at 43 km/h every car slides 4 to 5.5 m wide onto the berm and comes back off
 it; at 36 km/h none goes more than 2.3 m off its line. The Trial was driven at 22 km/h
 into the bog and up the climb:
@@ -788,7 +840,11 @@ into the bog and up the climb:
 | la Paciosa | 2:27.7 | stops on the climb | 19.9 s |
 | minibus | 2:30.6 | 30.8 s | 20.2 s |
 | la Gipippa, lever in | 2:26.0 | 28.0 s | 19.9 s |
-| la Gipippa, lever out | 2:27.6 | 28.3 s | 20.0 s |
+| la Gipippa, lever out | 2:27.6 | 28.2 s | 20.0 s |
+| la Lepre | 2:27.1 | 28.6 s | 19.9 s |
+| la Scatoletta | 2:28.3 | 29.2 s | 19.9 s |
+| la Zeppa | 2:26.8 | 28.3 s | 19.9 s |
+| la Codamozza | 2:27.9 | 29.1 s | 19.9 s |
 
 (The Trial's and the carousel's times run from where the Trial leaves the lap to where it
 is back on it.)
@@ -2174,7 +2230,7 @@ Keyboard tab on the iPad).
 **The touch menu** (MENU, or a controller's Menu button) pauses the game while it is open.
 It opens on the current car. Its rows:
 
-- **Car**: the seven cars; **Scene**: the parking lot and the real road (when its scene is
+- **Car**: the eleven cars; **Scene**: the parking lot and the real road (when its scene is
   installed). Picking one changes to it and drives on, as O and G; the scene not during a
   timed run (see [Timed runs](#timed-runs)).
 - **Globe**: opens the globe of the world scene (see
@@ -2183,8 +2239,8 @@ It opens on the current car. Its rows:
   Scrub Loop or in the Test Yard); closes the menu and opens "Who's driving?", with its
   touch keyboard.
 - **Replay**: closes the menu with the game paused and the replay bar up (below).
-- **4x4 lever** (il Camoscio and la Gipippa), **Traction aid**, **Engine** (the cars with two
-  engines, as L), **Sound** on / off (as V): each changes at once and the menu stays open.
+- **4x4 lever** (il Camoscio and la Gipippa), **Traction aid**, **Engine** (the cars with more than
+  one, as L), **Sound** on / off (as V): each changes at once and the menu stays open.
 - **Neutral** (as N) and **Back to the start** (as Cmd-R / Ctrl-R) close the menu and drive on.
 - **Help** shows the help picture; **Resume** closes the menu.
 
@@ -2865,7 +2921,7 @@ passes: their cost on a real graphics card has not been measured yet.
 | chosen car (`car.json`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
 | cars of your own, read at the next launch, each a folder `cars/<key>/` with its `car.ron` and its model `<key>.glb`. Copy one of the game's (`assets/cars/<key>/`) under a new name (small letters, digits and `-`), change its `label`, `order` and figures, rename the model to the new name, and it is one more car to choose; until you change the `saved` words in it, its paint, tyres and roof are remembered together with the first car's. Under a game car's own name your folder is driven instead of the game's, and what it lacks is taken from the game's; times you drive in it are kept with the others. A car with a mistake in its file is left out, and the terminal the game was started from says what and where | `~/Library/Application Support/7m/cars/` | `$XDG_DATA_HOME/7m/cars/` (default `~/.local/share/7m/cars/`) |
 | touch help seen (`touch.json`, `{"help_seen": true}`; touch controls only) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
-| saved setups (`setups/*.json`; each car's in the folder of its key, `setups/camoscio/`, `piera`, `peperina`, `paciosa`, `berta`, `gipippa`; la Scheggia's in the folder itself) | `~/Library/Application Support/7m/setups/` | `$XDG_DATA_HOME/7m/setups/` (default `~/.local/share/7m/setups/`) |
+| saved setups (`setups/*.json`; each car's in the folder of its key, `setups/camoscio/`, `piera`, `peperina`, `paciosa`, `berta`, `gipippa`, `lepre`, `scatoletta`, `zeppa`, `codamozza`; la Scheggia's in the folder itself) | `~/Library/Application Support/7m/setups/` | `$XDG_DATA_HOME/7m/setups/` (default `~/.local/share/7m/setups/`) |
 | best times on the Scrub Loop and in the Test Yard (`best_times.json`) | `~/Library/Application Support/7m/` | `$XDG_DATA_HOME/7m/` (default `~/.local/share/7m/`) |
 | the coast road's records (`road_records.json`) | `~/Library/Application Support/7m/` | `$XDG_DATA_HOME/7m/` (default `~/.local/share/7m/`) |
 | the ghosts, one per place and car, on the coast road also per set-up (`ghosts/*.json`, about 60 KB a minute; the web build keeps the last one) | `~/Library/Application Support/7m/ghosts/` | `$XDG_DATA_HOME/7m/ghosts/` (default `~/.local/share/7m/ghosts/`) |

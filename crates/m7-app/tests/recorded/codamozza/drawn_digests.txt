@@ -1,0 +1,6 @@
+codamozza, at rest | f7b8cc6ac85c3ad7 90b7c9eadde5cf40
+codamozza, see-through | 7aeaa48bd8cc38f9 3dc1bab264facae7
+codamozza, moved | 5f3506e0a8325f7e e16a14d7e9787dd0
+codamozza, 155 tyres, at rest | bc0b8b58e6a76161 2571494ca7007a69
+codamozza, 155 tyres, see-through | fdf6294ee1dd09fc 300e0d65600e5c92
+codamozza, 155 tyres, moved | bbefaa180755f5d0 a84ece33e31b6192

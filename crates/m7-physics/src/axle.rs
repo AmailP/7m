@@ -129,6 +129,10 @@ pub struct DeDion {
     pub radius_arm_node: String,
     pub coilover_body: Vector3<f64>,
     pub coilover_node: String,
+    /// Frame nodes (without side suffix) that take the moment of an anti-roll bar between the
+    /// tube and the body: its mounts, and a second pair off their line. None: no bar.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bar_nodes: Option<(String, String)>,
     pub mass: f64,
     pub cg: Vector3<f64>,
     pub inertia: Vector3<f64>,
@@ -507,6 +511,45 @@ impl LeafAxle {
 }
 
 impl Suspension {
+    /// Frame nodes (full names) that react the anti-roll bar's moment, if the kind has a
+    /// bar (double wishbone and strut: at the lower arm pivots, where the bar's mounts
+    /// are).
+    pub(crate) fn anti_roll_nodes(&self) -> Option<Vec<String>> {
+        let lower = |f: &str, r: &str| {
+            Some(vec![side_name(f, true), side_name(f, false), side_name(r, true), side_name(r, false)])
+        };
+        match self {
+            Suspension::DoubleWishbone(fc) => lower(&fc.lower_front_node, &fc.lower_rear_node),
+            Suspension::MacPherson(fc) => lower(&fc.lower_front_node, &fc.lower_rear_node),
+            // The leaf's coupling is reacted at its two mounts; with the crossmember's
+            // ends (`rail_node`) so that the set is not a line (the moment is a pair of
+            // vertical forces, carried mostly by the mounts).
+            Suspension::TransverseLeaf(tl) => Some(vec![
+                side_name(&tl.clamp_node, true),
+                side_name(&tl.clamp_node, false),
+                side_name(&tl.rail_node, true),
+                side_name(&tl.rail_node, false),
+            ]),
+            // The leaves' twist is reacted where they are held.
+            Suspension::LeafAxle(la) | Suspension::SteeredLeafAxle(SteeredLeafAxle { axle: la, .. }) if la.leaf_twist != 0.0 => {
+                lower(&la.eye_node, &la.shackle_node)
+            }
+            Suspension::DeDion(dd) => dd.bar_nodes.as_ref().and_then(|(mount, second)| lower(mount, second)),
+            // The twist beam's torsion is internal to the axle (see `crate::twist`).
+            Suspension::LeafAxle(_) | Suspension::SteeredLeafAxle(_) | Suspension::SemiTrailing(_) | Suspension::TwistBeam(_) => None,
+            // No rear bar on the four-link axle as built (a bar would need its own mounts).
+            Suspension::FourLink(_) => None,
+            // A bar between the lower arms: reacted at the torsion tubes' ends.
+            Suspension::TwinTrailingArm(tt) => Some(vec![
+                side_name(&tt.lower_pivot_node, true),
+                side_name(&tt.lower_pivot_node, false),
+                side_name(&tt.upper_pivot_node, true),
+                side_name(&tt.upper_pivot_node, false),
+            ]),
+            Suspension::SwingAxle(_) => None,
+        }
+    }
+
     /// The right-hand wheel's centre in the design [m].
     pub fn wheel_centre(&self) -> Vector3<f64> {
         match self {
@@ -532,7 +575,11 @@ impl Suspension {
                 all.extend(s.coilover_second.as_deref().map(|n| ("coilover_second", n)));
                 all
             }
-            Suspension::DeDion(s) => vec![("a_frame_node", s.a_frame_node.as_str()), ("radius_arm_node", s.radius_arm_node.as_str()), ("coilover_node", s.coilover_node.as_str())],
+            Suspension::DeDion(s) => {
+                let mut all = vec![("a_frame_node", s.a_frame_node.as_str()), ("radius_arm_node", s.radius_arm_node.as_str()), ("coilover_node", s.coilover_node.as_str())];
+                all.extend(s.bar_nodes.iter().flat_map(|(mount, second)| [("bar_nodes", mount.as_str()), ("bar_nodes", second.as_str())]));
+                all
+            }
             Suspension::MacPherson(s) => vec![("lower_front_node", s.lower_front_node.as_str()), ("lower_rear_node", s.lower_rear_node.as_str()), ("rack_node", s.rack_node.as_str()), ("top_node", s.top_node.as_str())],
             Suspension::LeafAxle(s) => s.node_names(),
             Suspension::SteeredLeafAxle(s) => {
@@ -1378,44 +1425,6 @@ impl Axle {
                 Some(([mirror(la.seat, false), la.seat], la.leaf_twist / (2.0 * la.seat.z).powi(2)))
             }
             _ => None,
-        }
-    }
-
-    /// Frame nodes (full names) that react the anti-roll bar's moment, if the kind has a
-    /// bar (double wishbone and strut: at the lower arm pivots, where the bar's mounts
-    /// are).
-    pub(crate) fn anti_roll_nodes(&self) -> Option<Vec<String>> {
-        let lower = |f: &str, r: &str| {
-            Some(vec![side_name(f, true), side_name(f, false), side_name(r, true), side_name(r, false)])
-        };
-        match &self.suspension {
-            Suspension::DoubleWishbone(fc) => lower(&fc.lower_front_node, &fc.lower_rear_node),
-            Suspension::MacPherson(fc) => lower(&fc.lower_front_node, &fc.lower_rear_node),
-            // The leaf's coupling is reacted at its two mounts; with the crossmember's
-            // ends (`rail_node`) so that the set is not a line (the moment is a pair of
-            // vertical forces, carried mostly by the mounts).
-            Suspension::TransverseLeaf(tl) => Some(vec![
-                side_name(&tl.clamp_node, true),
-                side_name(&tl.clamp_node, false),
-                side_name(&tl.rail_node, true),
-                side_name(&tl.rail_node, false),
-            ]),
-            // The leaves' twist is reacted where they are held.
-            Suspension::LeafAxle(la) | Suspension::SteeredLeafAxle(SteeredLeafAxle { axle: la, .. }) if la.leaf_twist != 0.0 => {
-                lower(&la.eye_node, &la.shackle_node)
-            }
-            // The twist beam's torsion is internal to the axle (see `crate::twist`).
-            Suspension::DeDion(_) | Suspension::LeafAxle(_) | Suspension::SteeredLeafAxle(_) | Suspension::SemiTrailing(_) | Suspension::TwistBeam(_) => None,
-            // No rear bar on the four-link axle as built (a bar would need its own mounts).
-            Suspension::FourLink(_) => None,
-            // A bar between the lower arms: reacted at the torsion tubes' ends.
-            Suspension::TwinTrailingArm(tt) => Some(vec![
-                side_name(&tt.lower_pivot_node, true),
-                side_name(&tt.lower_pivot_node, false),
-                side_name(&tt.upper_pivot_node, true),
-                side_name(&tt.upper_pivot_node, false),
-            ]),
-            Suspension::SwingAxle(_) => None,
         }
     }
 }

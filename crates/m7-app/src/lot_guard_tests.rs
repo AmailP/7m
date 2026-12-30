@@ -326,11 +326,12 @@ pub(crate) fn ground(t: &LotTerrain) -> Hash {
 /// with train 7 (f8856a4e), which renamed the parked kinds: its dump differs from the one
 /// before in the kinds' names alone (van to berta, saloon to paciosa, sport_saloon to
 /// lepre: 56 lines, nothing else). `parked` moved again on 29 December 2026, when the parked van
-/// took the name of il Bus: berta to bus in 15 lines, nothing else.
+/// took the name of il Bus: berta to bus in 15 lines, nothing else. And once more that day,
+/// when la Lepre took the size of her form, 3.886 m for 3.860: she stands 1.3 cm further along her bay (13 lines).
 pub(crate) const GOLDEN: [(&str, u64); 9] = [
     ("obstacles", 0xadb7953b568019a2),
     ("cones", 0x203d9383c88c865a),
-    ("parked", 0x0bde3b9e26b3ce57),
+    ("parked", 0x97147a5307ff233a),
     ("starts", 0x3ed36ec0f7da7848),
     ("drawn", 0x6967e2e7715cd6c7),
     ("features", 0x5e20d962fb7b2fb9),
@@ -348,7 +349,7 @@ const NEAR: [(&str, Kept); 9] = [
     ("cones", (17912353229609985437, [71.125, 35.58865585223293])),
     (
         "parked",
-        (3482383947953439534, [4.927034507985456, 2.283065875701007]),
+        (3482383947953439534, [4.927266651046958, 2.2832440402773764]),
     ),
     (
         "starts",

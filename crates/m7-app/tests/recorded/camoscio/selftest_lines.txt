@@ -1,0 +1,6 @@
+  il Camoscio launch: 3 s full throttle -> 27.6 km/h in gear 2 (front drive), 31.6 km/h in gear 2 (4x4 in), at x = -68.8 / -66.6 m
+  il Camoscio slalom: 7 cones 10 m apart at 22 km/h in 24.1 s, peak lateral 0.62 g, off the line by up to 0.24 m, 0.01 m off the centre line after the last cone, cones touched 0
+  il Camoscio brake: 0-60 km/h in 7.5 s, stop in 19.1 m (2.2 s), heading at rest -1.0 deg (straight ahead: 0)
+  il Camoscio speed bump 30 km/h: 6.9 s, max 28.2 km/h, wheel ground max [0.060 0.060 0.060 0.060] m, peak Fz [4962 4633 5066 4619] N, underbody 0 N, end (1.3, 48.2) up 1.000, origin -0.001 m above ground
+  il Camoscio square 120 mm kerb at walking pace: 8.0 s, max 6.2 km/h, wheel ground max [0.120 0.120 0.000 0.000] m, peak Fz [4256 3962 3775 3262] N, underbody 0 N, end (88.0, 16.1) up 1.000, origin -0.006 m above ground
+  il Camoscio totals: 65.9 s simulated, max speed 60 km/h, max lat 0.62 g, lowest frame node 0.074 m, max beam strain 9.8e-5, NaN resets 0, physics faults 0

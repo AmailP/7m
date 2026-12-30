@@ -31,13 +31,12 @@ Each was searched on the web on 19 December 2026 and found to be nobody's car.
 | cup hatchback (`cup-hatchback`) | **la Peperina** (`peperina`) | coppa | A peperina is a peppery, lively one; coppa is the common word for a cup race. |
 | saloon (`saloon`) | **la Paciosa** (`paciosa`) | berlina | Placid, easy-going, as a soft six-cylinder family saloon is. |
 | minibus (`bus`) | **la Berta** (`berta`) | | A woman's name of the grandmothers' time, a seabird of these coasts, and the pile-driver's ram: a nickname for a patient carrier. Hers since 29 December 2026; until then she was il Bus. |
-| open 4x4 | **la Gipippa** (`gipippa`) | 4x4 | A playful made-up word, given by the owner. |
-| sports saloon (not yet drivable) | **la Lepre** (`lepre`) | berlina sport | The hare. |
+| open 4x4 | **la Gipippa** (`gipippa`) | 4x4 | A playful made-up word. Named by the owner on 28 December 2026. |
+| sports saloon | **la Lepre** (`lepre`) | berlina sport | The hare. |
 | van (not yet drivable) | **il Bus** (`bus`) | furgone | The plain word, as Italians say it. Until 29 December 2026 it was la Berta. |
-| cut-off-tail hatchback (planned) | **la Codamozza** (`codamozza`) | | Coda mozza, docked tail, written as one word: our own turn on the coachbuilders' coda tronca. Its own plan decides. |
-| sloping-hatch small hatchback (a model not yet in the game; so far "shoebox") | **la Scatoletta** (`scatoletta`) | | A scatoletta is a little box or tin. Its trade word is left for the owner. |
-| wedge saloon (a model outside the game so far) | **la Zeppa** (`zeppa`) | | A zeppa is a wedge. Named by the owner on 23 December 2026. |
-| open 4x4 with a low range (a model outside the game so far) | **la Gipippa** (`gipippa`) | 4x4 | A playful made-up word. Named by the owner on 28 December 2026. |
+| cut-off-tail hatchback | **la Codamozza** (`codamozza`) | utilitaria | Coda mozza, docked tail, written as one word: our own turn on the coachbuilders' coda tronca. |
+| sloping-hatch small hatchback (once "shoebox") | **la Scatoletta** (`scatoletta`) | | A scatoletta is a little box or tin. Its trade word is left for the owner. |
+| wedge saloon | **la Zeppa** (`zeppa`) | berlina sport | A zeppa is a wedge. Named by the owner on 23 December 2026. |
 
 ## Where a car's name lives
 

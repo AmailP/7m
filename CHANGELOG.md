@@ -5,6 +5,17 @@
 - Beaches are a thin layer of loose sand over firm, damp sand, no longer loose sand without a bottom. Every car pulls away
   on them, and gets going again after spinning its wheels; before, hardly any did. They roll more freely there; the
   five cars measured need 3 to 8 m more to stop from 50 km/h. The off-road area's sand is as deep as it was.
+- **Four more cars**, eleven in all: **la Lepre**, a small sports saloon of 1972, and **la Codamozza**, a small hatchback of 1989 with a
+  cut-off tail, which so far stood parked at the roadside; **la Scatoletta**, a plain box-shaped hatchback of 1980; and **la Zeppa**, a
+  wedge-shaped V6 saloon of 1987 with her gearbox at the rear axle. Each has two or three engines (L), two sizes of tyre and
+  paints of her own.
+- A car's file can bring its own paints, by name and colour (`own_colours`).
+- The HUD's dials number what fits: a gap stays between the numbers whatever the scale. La Zeppa's speedometer to 240 km/h is numbered every 40, as la Scheggia's is.
+- **The valve in the rear brake line** works as the part does: full pressure up to a cut-in, a share of the rise beyond it, and on la Lepre
+  a cut-in that follows the load on the rear axle. La Lepre, la Scatoletta, la Zeppa, la Codamozza and la Gipippa have it. On a light
+  pedal la Gipippa's rear brakes do more than before, at full pedal less. A car's file says it with `rear_valve`.
+- A De Dion axle can have an anti-roll bar (`bar_nodes` in the car's file). A file with a bar that nothing takes hold of is now
+  refused with the reason; before, the bar did nothing.
 - **La Gipippa**, a seventh car: an open 4x4 of the early 1980s with a 4.2 litre six, five gears, two live axles on leaf springs,
   rear drive and a lever with three places, 2WD, 4WD and 4WD low (X or J). She has any of the sixteen paints and a setup of her own,
   `highway`. The low range goes in and out below 5 km/h with the clutch open.
@@ -26,7 +37,7 @@
 - What a car touches walls, posts, other cars and kerbs with is measured from its model, no longer typed in beside it. Hits come out a
   little different, and la Scheggia's rear wheels now climb a square kerb of 12 cm on which her floor used to hang. Mirrors and plates
   do not count.
-- The vehicles that are only parked (il Bus, la Lepre, la Codamozza) are folders in `cars/` too, and each car's file says
+- The vehicles that are only parked are folders in `cars/` too, and each car's file says
   how often it is parked, where and in which colours. The look of the suspension's links and la Piera's cloth roof,
   as it folds back and with the light it lets in, are in the model files; closed, the cloth now covers the whole opening: a
   slot behind the windscreen is gone. No car is named in the game's code any more, and a test holds that. The tuning
