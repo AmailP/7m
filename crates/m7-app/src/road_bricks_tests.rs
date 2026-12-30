@@ -1157,7 +1157,7 @@ fn a_script_drives_the_whole_run_and_touches_no_cone() {
     g.sim.reset_cones();
     course_run::arm_here(&mut g.runs, &mut g.sim);
     // (`M7_FROM`: where on the line the car sets off under its own power [m], carried there from the box. 25: past
-    // the beach, whose loose sand under the box holds la Scheggia: known issue, `the_start_box_is_on_asphalt`)
+    // the beach sand and the grass under the box: known issue, `the_start_box_is_on_asphalt`)
     let from = std::env::var("M7_FROM").map_or(25.0, |m| m.parse::<f64>().expect("M7_FROM"));
     // (`M7_TO`: where the drive ends without a finish [m])
     let to = std::env::var("M7_TO").map_or(f64::MAX, |m| m.parse::<f64>().expect("M7_TO"));
@@ -1251,7 +1251,7 @@ fn a_script_drives_the_whole_run_and_touches_no_cone() {
             direct_steer: true,
             direct_pedals: true,
             steer: (turn / lock).clamp(-1.0, 1.0),
-            // (a light foot off the line: on the beach's loose sand a wheel that spins digs itself in)
+            // (a light foot off the line: on the beach's loose sand a wheel spins, and digs down to the firm)
             throttle: if i < 100 { foot.min((0.2 + 0.3 * e).clamp(0.0, 0.8)) } else { (0.2 + 0.3 * e).clamp(0.0, 0.8) },
             brake: (-0.25 * e - 0.1).clamp(0.0, 1.0),
             ..Default::default()

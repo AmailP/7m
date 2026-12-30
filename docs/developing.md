@@ -963,7 +963,8 @@ cargo test --release -p m7-app -- --ignored voice_costs feel_costs --test-thread
 The sound lab (`crates/m7-app/src/sound_lab.rs`, tests only) drives a car by script on a
 flat plane of one material and renders the game's three sources (engine, tyres, ground) as
 `feed` feeds them. The materials are the scenes' own table (`m7_scene::Surface::ground`,
-`feel::of_surface`), by name in `crates/m7-app/src/test_ground.rs`, which also puts a car on
+`feel::of_surface`), but for the loam, the dry sand and the mud, which are the lot's, and
+the Scrub Loop's land, by name in `crates/m7-app/src/test_ground.rs`, which also puts a car on
 one of them, level or on a grade, for the marks' and the feel's tests:
 
 ```sh
