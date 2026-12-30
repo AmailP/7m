@@ -5756,6 +5756,21 @@ A place's file in a set's `overrides/` may give the ground its colours in an are
   ground after 6.2 and 4.6 s, and from far after 1.3 s, with up to a second more until the change is seen. Until then the old colour stays: nothing shown goes before its
   successor is there.
 
+### The kind of ground by area
+
+A place's file may also say what kind of ground lies in an area (`join/kinds.rs`; the form is in
+[developing.md](developing.md#how-the-ground-looks-in-an-area)). The area is one more piece of the map's land, on top of the others, and the join's own
+rules make the rest of it. Without one every brick is as it was, to the bit.
+
+- *Paving* is a square of the junctions' plan wherever it lies, with the asphalt's grip, 1.0, where the kind `paved` has 0.9. Its asphalt has the roads'
+  colour; the map's squares keep `SQUARE_PAVING`.
+- *Its height* is the measured ground's, and beside a road the road's: from the road's edge it goes over to the ground within 5 m by a smooth step (our
+  choice: a metre less than a road's points reach). A square of the map stays at the road's level for 6 m and rises to the ground within one: a ledge,
+  up to 25 cm high at the coast run's start, in the middle of the start box. The map's squares are left as they are.
+- *The forecourt at the coast run's start* (`assets/overrides/ours/lampare-forecourt.ron`) is a rectangle of our own choice, 16.7 m by 14.4 m, round the start box: the map has none, and
+  the box stood on sand and grass. No map, no heights and no photograph was drawn from. It adds 280 triangles to the heaviest view on `low` near there
+  (744,905, which is over the limit with it and without), and the brick is joined in the same time (1.3 to 1.4 s, three runs each way).
+
 ### Landmarks from files
 
 A set's `overrides/` may say that a building of ours stands in a place (`landmarks.rs`, `landmarks_view.rs`; the files' form is in

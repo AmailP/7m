@@ -173,6 +173,8 @@
   "Which trees grow where", has the form.
 - For developers: a places' file of `overrides/` may give the ground its colours in an area (`look`): by the kind of ground, the green of slopes and the bare earth
   of steep ground, near and far, fading in from its outline. A saved colour shows while the game runs, and nothing shown goes before its successor is there, for a tree's model too.
+- The start box of the coast run stands on an asphalt forecourt that the street runs into; it stood on sand and grass. It comes with a set of scene bricks
+  that has the folder `overrides/`.
 - For developers: a places' file of `overrides/` may say what kind of ground lies in an area (`look`, `ground`): sand, grass, rock, an orchard and others of the map's
   kinds, or paving, asphalt or setts, that a street joins. `docs/developing.md`, "How the ground looks in an area", has the form.
 - On the coast the castle of Castel di Tusa, the restaurant on the Lampare beach with its canopy and tables, Torre Selichente with its
