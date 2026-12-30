@@ -163,6 +163,9 @@
 - The rock under Arco's castle has its own trees, from the Province's lidar: olives over the slope, rows of cypresses below the keep, and round trees. The slope
   between it and the first houses has olives and cypresses too. It comes with a
   set of scene bricks that has the folder `overrides/`.
+- No tree or bush stands on a cliff any more, on every real road: none where the ground is steeper than 60 degrees. Some were the
+  cliff's own height, which the lidar shows as a tree's; the real ones on such faces go with them, as the game's ground cannot tell them
+  apart. The surveyed trees of Arco's castle rock stay where the survey has them.
 - The limestone round Arco and Riva is pale, as it is there, and the paved ground between the houses is about as dark as the lanes' stone. It comes with a
   set of scene bricks that has the folder `overrides/`. Everywhere else the ground looks as before.
 - For developers: `overrides/ours/trees.ron` says which kinds of tree grow in an area, in what shares and up to which height; a places' file gives trees one by one from a

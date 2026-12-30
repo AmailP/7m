@@ -1331,6 +1331,13 @@ pub fn far_cover(map: &Brick, far: &Dense, wet: impl Fn(usize) -> bool) -> Dense
 /// Steeper than this it is rock, whatever grows round it (48 degrees).
 const STEEP: f64 = 1.1;
 
+/// Steeper than this no tree stands but a listed one: it is a wall (60 degrees; our choice). The two lidar models put a
+/// cliff's edge about a metre apart, so the cliff's own height reads there as a tree's. In a sample of one region's tops, held
+/// against its 0.5 m models, that begins to show here among the tall ones (1 in 100 from 55 to 65 degrees, 12 over 76; of the
+/// low ones 20 in 100 from 55 to 60, 78 over 76). The 2 m nodes at hand do not tell such a top from a tree on a ledge, so
+/// real ones on a wall go too. A list says that a tree stands there, and has the word.
+const WALL: f64 = 1.73;
+
 /// The cover's cells of a brick [m].
 const CELL: f64 = 4.0;
 
@@ -1445,7 +1452,7 @@ impl Ring {
 }
 
 /// Trees and bushes at the tops the lidar shows, where neither a road, a house, a wall, a
-/// track nor water is, nor what is kept `clear`; rows in the orchards. `ours`: which of them grow in an area of ours, and
+/// track nor water is, nor what is kept `clear`, nor a wall of rock (but for listed ones); rows in the orchards. `ours`: which of them grow in an area of ours, and
 /// trees that stand in an outline in the place of the lidar's.
 #[allow(clippy::too_many_arguments)]
 pub fn trees(frame: &S2Frame, map: &Brick, tops: &[Top], land: &Land, roads: &Roads, cover: &CoverGrid, houses: &[Building], walls: &[Wall], clear: &[Vec<P2>], ours: &Trees) -> Vec<Tree> {
@@ -1468,11 +1475,15 @@ pub fn trees(frame: &S2Frame, map: &Brick, tops: &[Top], land: &Land, roads: &Ro
     rails(map).for_each(|l| stamp(&metres(&l.pts), -1.0));
     tracks(map).for_each(|l| stamp(&metres(&l.pts), 0.5));
     w.spread(&mut taken);
-    let clear = |p: P2, road: f64| {
+    let room = |p: P2, road: f64| {
         let n = w.nearest(p)?;
         let ok = taken[n] >= 2.5 && land.wet[n] == DRY && land.h[n].is_finite() && roads.gap(p, |_, _| false) > road;
         ok.then(|| land.at(p))
     };
+    // (Within some 4 m of the margin's far edge the slope's nodes are not all there, and the brick beside may say otherwise of a
+    // tree. It is left: past that edge this brick has no trees at all, it draws what stands in its own cell alone, and keeps
+    // the parked cars of its own cell alone, 60 m from there.)
+    let clear = |p: P2, road: f64| room(p, road).filter(|_| !(land.slope(p) > WALL));
     let (at, side) = ([w.i0, w.k0].map(|v| v as f64 * w.cell), [w.ni, w.nk].map(|v| v as f64 * w.cell));
     let b = [at[0], at[0] + side[0], at[1], at[1] + side[1]];
     let areas: Vec<(&TreeArea, Ring)> = ours.areas.iter().map(|a| (a, Ring::over(&a.outline, b))).filter(|a| !a.1 .0.is_empty()).collect();
@@ -1546,10 +1557,10 @@ pub fn trees(frame: &S2Frame, map: &Brick, tops: &[Top], land: &Land, roads: &Ro
             out.push(Tree { p: [p[0] as f32, y as f32, p[1] as f32], height: (stands as f32).min(MOST) * (0.7 + 0.3 * d.next() as f32), kind: 0 });
         }
     }
-    // The listed trees, where a tall one of the lidar's could stand and as high as one may be.
+    // The listed trees, where a tall one of the lidar's could stand, on a wall too, and as high as one may be.
     for (list, ring) in &lists {
         for (p, height, kind) in list.trees.iter().filter(|t| ring.holds(t.0)) {
-            if let Some(y) = clear(*p, 1.5) {
+            if let Some(y) = room(*p, 1.5) {
                 out.push(Tree { p: [p[0] as f32, y as f32, p[1] as f32], height: height.clamp(LOWEST, HIGHEST) as f32, kind: *kind });
             }
         }
