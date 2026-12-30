@@ -21,9 +21,10 @@ FROM=$PWD
 cd "$(dirname "$0")/.."
 
 WANT="5.3.1"
-ALL="scheggia camoscio piera peperina paciosa berta codamozza lepre zeppa scatoletta gipippa"
-TREES=$(ls models/trees/*/build/001-build.py | cut -d/ -f3 | paste -sd' ' -)    # by their folders
-LANDMARKS=$(ls models/landmarks/*/build/001-build.py | cut -d/ -f3 | paste -sd' ' -)    # by their folders
+# (By their folders: a new car, tree or landmark is built by being there.)
+ALL=$(ls models/cars/*/build/001-*.py | cut -d/ -f3 | paste -sd' ' -)
+TREES=$(ls models/trees/*/build/001-build.py | cut -d/ -f3 | paste -sd' ' -)
+LANDMARKS=$(ls models/landmarks/*/build/001-build.py | cut -d/ -f3 | paste -sd' ' -)
 MODELS="$ALL $TREES $LANDMARKS"
 BLENDER=${BLENDER:-blender}
 BUILT=""    # the models built in this run
@@ -72,13 +73,20 @@ reads() {
             esac
             return 0 ;;
     esac
-    case $1 in
-        lepre | zeppa) echo "models/cars/paciosa/start.glb" ;;
-        codamozza) echo "models/cars/codamozza/start.glb $(sources camoscio)" ;;
-        scatoletta) echo "models/cars/codamozza/start.glb $(sources camoscio)" ;;
-        gipippa) return 0 ;;         # modelled from nothing
-        *) echo "models/cars/$1/start.glb" ;;
-    esac
+    start_of "$1"
+    # (Another car's script that one of its own runs.)
+    sed -n 's|.*"\.\.", "\.\.", "\([a-z]*\)", "build", "\([^"]*\)".*|models/cars/\1/build/\2|p' models/cars/"$1"/build/*.py
+    [ "$1" = camoscio ] || ! reads_camoscio "$1" || sources camoscio
+}
+
+# The starting file a car's first script names in its line "Run:", its own or another car's; nothing for a car modelled from nothing.
+start_of() {
+    sed -n 's|^# Run:.* -- \(models/cars/[^ ]*/start\.glb\) .*|\1|p' models/cars/"$1"/build/001-*.py
+}
+
+# Whether a car's scripts take shapes from il Camoscio's finished file.
+reads_camoscio() {
+    grep -q '"target", "models", "camoscio"' models/cars/"$1"/build/*.py
 }
 
 # Every source of a model, sorted: its scripts, the shared steps, and what `reads` names.
@@ -100,7 +108,7 @@ camoscio_first() {
 # Build one model into target/models/<key>/; its export, if it has one, is $T/game.glb.
 build() {
     known "$1"
-    case $1 in codamozza | scatoletta) camoscio_first ;; esac
+    case $(dir_of "$1") in models/cars/*) [ "$1" = camoscio ] || ! reads_camoscio "$1" || camoscio_first ;; esac
     KEY=$1; K=$(dir_of "$KEY"); T=target/models/$KEY; LOG=$T/build.log
     rm -rf "$T"; mkdir -p "$T"; : >"$LOG"
     # (The sources as they are when the build begins: a script changed while it runs shows.)
@@ -111,9 +119,6 @@ build() {
             cp "$T/$KEY.glb" "$T/game.glb" ;;
     esac
     case $KEY in
-        scheggia)
-            b --python $K/build/001-build.py -- $K/start.glb $T
-            cp $T/scheggia.glb $T/game.glb ;;
         camoscio)
             b --python $K/build/001-build.py -- $K/start.glb $T -
             b $T/before-lever.blend --python $K/build/002-gear-lever.py -- $T/camoscio.blend $T/camoscio.glb -
@@ -126,12 +131,6 @@ build() {
             b $T/piera.blend --python $K/build/006-people.py -- $T/people.glb $T/people.blend
             b $T/people.blend --python $K/build/007-roof.py -- $T/roof.blend
             b $T/roof.blend --python $K/build/005-game-export.py -- $T/game.glb ;;
-        peperina)
-            b --python $K/build/001-build.py -- $K/start.glb $T -
-            b $T/peperina.blend --python $K/build/002-people.py -- $T/game.glb $T/people.blend ;;
-        paciosa)
-            b --python $K/build/001-build.py -- $K/start.glb $T
-            b $T/paciosa.blend --python $K/build/002-people.py -- $T/game.glb $T/people.blend ;;
         berta)
             b --python $K/build/001-build.py -- $K/start.glb $T/berta.blend
             b $T/berta.blend --python $K/build/002-people.py -- $T/game.glb $T/people.blend ;;
@@ -147,9 +146,17 @@ build() {
             b $T/zeppa.blend --python $K/build/002-export.py ;;
         scatoletta)
             b --python $K/build/001-build.py -- models/cars/codamozza/start.glb $T - ;;
-        gipippa)
-            b --python $K/build/001-build.py -- - $T -
-            b $T/gipippa.blend --python $K/build/002-people.py -- $T/game.glb $T/people.blend ;;
+        *)
+            # Every other car: 001-build.py makes the car from its starting file, 002-people.py puts the driver's markers in.
+            case $K in models/cars/*)
+                START=$(start_of "$KEY")
+                [ -n "$START" ] || grep -q '^# Run:.* -- - ' "$K/build/001-build.py" ||
+                    { echo "build.sh: $KEY: the line '# Run:' of its first script names no starting file (- for none)" >&2; exit 1; }
+                b --python "$K/build/001-build.py" -- "${START:--}" "$T" -
+                if [ -f "$K/build/002-people.py" ]; then
+                    b "$T/$KEY.blend" --python "$K/build/002-people.py" -- "$T/game.glb" "$T/people.blend"
+                else cp "$T/$KEY.glb" "$T/game.glb"; fi
+            esac ;;
     esac
     # What its card says, its key and its sources' fingerprint, into the finished file.
     [ ! -f "$T/game.glb" ] || python3 models/shared/identity.py stamp "$K" "$T/game.glb" "$T/sources.txt"

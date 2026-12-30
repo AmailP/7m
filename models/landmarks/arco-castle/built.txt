@@ -1,5 +1,5 @@
 blender 5.3.1
-in   3980a42279fe68f84c006616b22bc8985d960237f1df3a1b5060148397513f27  models/build.sh
+in   e83f96ad2130286165a17cb8df3c24d1d56eb15c63212b4ce6e3ef068c6d96e8  models/build.sh
 in   38c7fb5b841ed90548db38aef0c412aa8a44b92cbc055594e07262891a7f51be  models/landmarks/arco-castle/build/001-build.py
 in   eec22d570059f324f66b4ecf92923c1b33252f4b9eab5da4a6fb603844598c90  models/landmarks/arco-castle/rock.json
 in   0d71fff8bb24b4d976fe8fe2d18b128f3d706ab53a2fc58d127d8bb59c1d685c  models/shared/check.py

@@ -126,6 +126,11 @@ Camoscio, la Peperina, la Paciosa and the minibus, with the driver's markers in 
 la Codamozza and la Lepre the car's last script writes the file as the reader takes it today. The game does not have la Zeppa
 and la Scatoletta yet.
 
+A new car is a new folder: the script finds the cars by their folders and runs `build/001-build.py` and `build/002-people.py`,
+on the starting file (its own or another car's) that the line `# Run:` of `001-build.py` names; without one the car is modelled from nothing.
+What a script takes from another car (`"..", "..", "camoscio", "build", "trim.py"`, or il Camoscio's finished file) is found in it too, for `built.txt`.
+Il Camoscio, la Piera, the minibus, la Lepre, la Codamozza, la Zeppa and la Scatoletta have steps of their own, written in the script.
+
 The same script builds the trees from `trees/<key>/build/`, without a starting file, and
 keeps `assets/overrides/ours/models/<key>.glb` and the tree's `built.txt`; after a change, write the lists of
 that folder again: `cargo run --release -p m7-scene --bin m7-overrides -- list assets/overrides`. The GLB has an empty root
