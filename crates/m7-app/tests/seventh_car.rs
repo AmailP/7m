@@ -5,6 +5,9 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
+#[path = "../../m7-physics/tests/common/folders.rs"]
+mod folders;
+
 /// A player's folder of this test's own with the car "prova" in it, a copy of `of`: gone when
 /// dropped.
 struct Home(PathBuf);
@@ -63,7 +66,7 @@ fn a_seventh_car_is_listed_and_driven() {
     let out = home.run(&["--selftest"]);
     let text = said(&out);
     assert!(out.status.success(), "{text}");
-    assert!(text.contains("8 cars and 9 parked kinds"), "{text}");
+    assert!(text.contains(&format!("{} cars and {} parked kinds", folders::driven().len() + 1, folders::parked_kinds() + 2)), "{text}");
     assert!(!text.contains("left out"), "{text}");
     let lines = |key: &str, label: &str| -> Vec<String> {
         let of = |l: &&str| l.contains(key) || l.contains(label);

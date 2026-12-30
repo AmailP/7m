@@ -10,6 +10,7 @@ use crate::course_run::{step, Runs};
 use crate::courses::Phase;
 use crate::sim::{Sim, DT};
 use m7_physics::nalgebra::Point3;
+use std::sync::LazyLock;
 
 pub(crate) fn sim_for(kind: CarKind, lever: bool) -> Sim {
     let mut sim = Sim::new();
@@ -364,34 +365,36 @@ pub(crate) fn on_road_tyres(sim: &mut Sim) {
     sim.cars[0].apply_params(p).unwrap();
 }
 
-/// (name, car, the 4x4's lever in, road tyres)
-pub(crate) const LAPS: [(&str, CarKind, bool, bool); 10] = [
-    (
-        "il Camoscio, lever in",
-        CarKind::Camoscio,
-        true,
-        false,
-    ),
-    (
-        "il Camoscio, lever out",
-        CarKind::Camoscio,
-        false,
-        false,
-    ),
-    ("scheggia", CarKind::Scheggia, false, false),
-    ("la Piera", CarKind::Piera, false, false),
-    ("la Peperina, slicks", CarKind::Peperina, false, false),
-    (
-        "la Peperina, road tyres",
-        CarKind::Peperina,
-        false,
-        true,
-    ),
-    ("paciosa", CarKind::Paciosa, false, false),
-    ("berta", CarKind::Berta, false, false),
-    ("la Gipippa, lever out", CarKind::Gipippa, false, false),
-    ("la Gipippa, lever in", CarKind::Gipippa, true, false),
-];
+/// Every car, with its transfer lever out and in if it has one, and the cup hatchback on road tyres
+/// too: (name, car, lever in, road tyres).
+pub(crate) static LAPS: LazyLock<Vec<(&str, CarKind, bool, bool)>> = LazyLock::new(|| {
+    let rows = CarKind::ALL.into_iter().flat_map(|k| {
+        let two = |a, b| vec![(a, false, false), b];
+        let rows = if k.params().drive.transfer.is_some() {
+            two(", lever out", (", lever in", true, false))
+        } else if k == CarKind::Peperina {
+            two(", slicks", (", road tyres", false, true))
+        } else {
+            vec![("", false, false)]
+        };
+        rows.into_iter().map(move |(more, lever, road)| {
+            (&*format!("{}{more}", k.label()).leak(), k, lever, road)
+        })
+    });
+    rows.collect()
+});
+
+/// The rows of `LAPS` on the tyres the cars come with.
+pub(crate) fn as_they_come() -> Vec<(&'static str, CarKind, bool)> {
+    let rows = LAPS.iter().filter(|r| !r.3);
+    rows.map(|&(name, kind, lever, _)| (name, kind, lever)).collect()
+}
+
+/// The row of `LAPS` of this name.
+pub(crate) fn row(name: &str) -> usize {
+    let at = LAPS.iter().position(|r| r.0 == name);
+    at.unwrap_or_else(|| panic!("no '{name}' (the rows: {:?})", LAPS.iter().map(|r| r.0).collect::<Vec<_>>()))
+}
 
 /// Every car round the Scrub Loop's own line once at the careful pace: a lap with a time
 /// (no station missed), never off the way. Lap times printed (a scripted driver: not a
@@ -460,14 +463,11 @@ fn a_fair_lap_for_every_car() {
     }
 }
 
-/// One car's lap alone, for `M7_LAP_TRACE` (`M7_LAP_CAR=N`, a row of `LAPS`).
+/// One car's lap alone, for `M7_LAP_TRACE` (`M7_LAP_CAR=NAME`, a row of `LAPS`).
 #[test]
 #[ignore = "debugging"]
 fn one_car_traced() {
-    let n: usize = std::env::var("M7_LAP_CAR")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(3);
+    let n = row(&std::env::var("M7_LAP_CAR").unwrap_or("la Piera".into()));
     let (name, ..) = LAPS[n];
     let lap = drive_lap(car(n), &lap_plan(Circuit::shared(), &CAREFUL));
     println!("{name}: {lap:?}");
@@ -547,9 +547,10 @@ fn the_bowls_berm_gives_a_car_back() {
         }
         // (At the faster of the two the low cars did run wide there, 4 m off the way's
         // line and more, out to the berm: the test is of the berm, not of a bend taken
-        // cleanly. Rows of `LAPS`: the roadster to the saloon.)
+        // cleanly.)
         if hot > 11.0 {
-            for (n, r) in rows.iter().enumerate().take(7).skip(2) {
+            let low = ["la Scheggia", "la Piera", "la Peperina, slicks", "la Peperina, road tyres", "la Paciosa"];
+            for (n, r) in low.map(|name| (row(name), &rows[row(name)])) {
                 let in_bowl = (a..b + 20.0).contains(&(r.at[0] as f64));
                 assert!(r.off_line > 4.0 && in_bowl, "{}: {r:?}", LAPS[n].0);
             }
@@ -632,7 +633,7 @@ fn the_trial_beside_the_carousel() {
             ),
         }
     }
-    let (t, _) = &rows[0];
+    let (t, _) = &rows[row("il Camoscio, lever in")];
     assert!(t.done.is_some_and(|d| d.2 == 0 && d.1 == 0.0), "{t:?}");
     for (n, (t, r)) in rows.iter().enumerate() {
         if let Some(x) = split(t) {

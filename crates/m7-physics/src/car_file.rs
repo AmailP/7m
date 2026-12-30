@@ -444,6 +444,15 @@ impl CarFile {
         bad.signs(None, "gearbox", &above.into_iter().chain(ratios).collect::<Vec<_>>(), &[("spin_loss", g.spin_loss)]);
         let b = &p.brakes;
         bad.signs(None, "brakes", &[], &[("front_max", b.front_max), ("rear_max", b.rear_max), ("handbrake_max", b.handbrake_max)]);
+        if let Some(v) = &b.rear_valve {
+            bad.signs(None, "rear_valve", &[("line", v.line)], &[("cut_in", v.cut_in), ("share", v.share), ("cut_in_per_travel", v.cut_in_per_travel)]);
+            if v.share > 1.0 {
+                bad.say(Some("rear_valve"), format!("rear_valve: share is {}, and it is 1 at most", v.share));
+            }
+            if v.line > 0.0 && v.cut_in >= v.line && v.cut_in_per_travel == 0.0 {
+                bad.say(Some("rear_valve"), format!("rear_valve: it cuts in at {} and the line has {}, so it does nothing", v.cut_in, v.line));
+            }
+        }
         bad.signs(None, "aero", &[], &[("rho", p.aero.rho), ("cda", p.aero.cda)]);
         for t in &p.tyres {
             for (end, y) in [("front", &t.front), ("rear", &t.rear)] {
@@ -524,6 +533,9 @@ impl CarFile {
             bad.say(None, "steering: assist: full_at is above 0, max is not below".into());
         }
         for (end, axle) in [("front", &p.front), ("rear", &p.rear)] {
+            if axle.anti_roll_bar != 0.0 && axle.suspension.anti_roll_nodes().is_none() {
+                bad.say(None, format!("{end} suspension: nothing takes its anti_roll_bar (a DeDion says where in bar_nodes; other kinds may have no bar)"));
+            }
             if let Suspension::LeafAxle(la) | Suspension::SteeredLeafAxle(crate::axle::SteeredLeafAxle { axle: la, .. }) = &axle.suspension {
                 if !(la.leaf_twist >= 0.0 && la.leaf_twist.is_finite()) {
                     bad.say(None, format!("{end} suspension: leaf_twist is not below 0"));

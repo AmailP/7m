@@ -70,7 +70,20 @@ impl VehicleKind {
         VehicleKind::all().find(|k| k.name() == s.trim())
     }
 
-    /// How many of the palette's first colours it is parked in.
+    /// The colours it is painted in: its file's own, or the palette.
+    pub fn palette(self) -> &'static [Colour] {
+        own_or_palette(&self.folder().colours)
+    }
+
+    /// The paint (sRGB) of colour `colour`, which wraps.
+    pub fn paint(self, colour: usize) -> [f32; 4] {
+        let all = self.palette();
+        all[colour % all.len()].1
+    }
+
+    /// How many numbers a parked one's colour is drawn from: of the palette, its first colours. (A
+    /// kind with colours of its own draws from as many as the palette has, and `paint` wraps: which
+    /// colours a file names then changes no other vehicle's draw, and its first ones come up a little more often.)
     pub fn colours(self) -> usize {
         self.folder().figures.colours.unwrap_or(PALETTE.len())
     }
@@ -197,7 +210,22 @@ pub const PALETTE: [(&str, [f32; 4]); 16] = [
     ("burgundy", [0.46, 0.09, 0.20, 1.0]),
 ];
 
+/// A body colour: its name (`_` between its words) and its sRGB.
+pub type Colour = (String, [f32; 4]);
+
+/// `PALETTE`, as a car's own colours are held.
+pub fn palette() -> &'static [Colour] {
+    static ALL: std::sync::OnceLock<Vec<Colour>> = std::sync::OnceLock::new();
+    ALL.get_or_init(|| PALETTE.map(|(n, c)| (n.to_string(), c)).to_vec())
+}
+
+/// The colours a car or a kind is painted in: its file's own (`cars::game::Game::own_colours`), or the palette.
+pub fn own_or_palette(own: &'static [Colour]) -> &'static [Colour] {
+    if own.is_empty() { palette() } else { own }
+}
+
 /// A palette index from a number or a colour name.
+#[cfg(test)]
 pub fn palette_index(s: &str) -> Option<usize> {
     let s = s.trim();
     s.parse::<usize>()
@@ -446,7 +474,7 @@ struct ShowSpec {
     bare: bool,
 }
 
-/// `KIND[,COLOUR]` with KIND a parked kind's name and COLOUR a palette index or name (a third
+/// `KIND[,COLOUR]` with KIND a parked kind's name and COLOUR an index or a name of its colours (a third
 /// field, `body`, is `install_show`'s).
 pub fn parse_show(spec: &str) -> Result<(VehicleKind, usize), String> {
     let mut it = spec.split(',');
@@ -456,7 +484,10 @@ pub fn parse_show(spec: &str) -> Result<(VehicleKind, usize), String> {
         format!("unknown vehicle '{name}' ({})", known.join(", "))
     })?;
     let colour = match it.next() {
-        Some(c) => palette_index(c).ok_or_else(|| format!("unknown colour '{c}'"))?,
+        Some(c) => {
+            let named = || kind.palette().iter().position(|(n, _)| *n == c.trim().replace('-', "_"));
+            c.trim().parse().ok().or_else(named).ok_or_else(|| format!("unknown colour '{c}'"))?
+        }
         None => 0,
     };
     Ok((kind, colour))

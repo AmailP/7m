@@ -10,7 +10,6 @@
 //! changes; a part only fitted is the parameters' and is never saved.
 
 use super::CarKind;
-use crate::vehicles::PALETTE;
 use crate::sim::{Sim, SimCar};
 use m7_physics::CarParams;
 use serde_json::Value;
@@ -72,7 +71,7 @@ impl CarOption {
     pub fn count(&self, kind: CarKind) -> usize {
         match self.does {
             Role::ShiftAssist | Role::Roof => self.choices.len(),
-            Role::Paint => self.colours.unwrap_or(PALETTE.len()),
+            Role::Paint => self.colours.unwrap_or(kind.colours().len()),
             Role::Tyres => crate::tuning::tyre_choices(kind).len(),
             Role::Engine => kind.engines().len(),
         }
@@ -80,7 +79,7 @@ impl CarOption {
 
     /// The value unless another is chosen: the first choice, a paint's own.
     pub fn default(&self) -> usize {
-        self.colour.unwrap_or(0)
+        self.first
     }
 
     /// A value as `car.json` has it.
@@ -88,7 +87,7 @@ impl CarOption {
         match self.does {
             Role::ShiftAssist => serde_json::json!(v == 0),
             Role::Roof => serde_json::json!(ROOF[v % 2]),
-            Role::Paint => serde_json::json!(PALETTE[v % PALETTE.len()].0),
+            Role::Paint => serde_json::json!(kind.colours()[v % kind.colours().len()].0),
             Role::Tyres | Role::Engine => {
                 let names = self.values(kind);
                 serde_json::json!(names[v % names.len()])
@@ -101,7 +100,7 @@ impl CarOption {
     fn read(&self, kind: CarKind, v: &Value) -> Option<usize> {
         match self.does {
             Role::ShiftAssist => v.as_bool().map(|on| usize::from(!on)),
-            Role::Paint => super::game::colour_named(v.as_str()?).filter(|c| *c < self.count(kind)),
+            Role::Paint => self.colour_named(kind, v.as_str()?),
             _ => self.named(kind, v.as_str()?),
         }
     }
@@ -111,7 +110,7 @@ impl CarOption {
         match self.does {
             Role::ShiftAssist => vec![],
             Role::Roof => ROOF.map(String::from).to_vec(),
-            Role::Paint => palette_names(self.count(kind)),
+            Role::Paint => colour_names(&kind.colours()[..self.count(kind)]),
             Role::Tyres => crate::tuning::tyre_choices(kind).iter().map(|s| s.key().to_string()).collect(),
             Role::Engine => kind.engines().iter().map(|(c, _)| c.to_string()).collect(),
         }
@@ -119,6 +118,11 @@ impl CarOption {
 
     fn named(&self, kind: CarKind, name: &str) -> Option<usize> {
         self.values(kind).iter().position(|n| n == name.trim())
+    }
+
+    /// A `Paint`'s choice by its colour's name.
+    fn colour_named(&self, kind: CarKind, name: &str) -> Option<usize> {
+        super::game::colour_named(kind.colours(), name).filter(|c| *c < self.count(kind))
     }
 
     /// The choice that its flag's value `a` names (None: none of them).
@@ -130,7 +134,7 @@ impl CarOption {
         match a.trim().parse::<usize>() {
             // (A larger number goes round again.)
             Ok(n) if by_number => Some(n % self.count(kind)),
-            _ => super::game::colour_named(a).filter(|c| *c < self.count(kind)),
+            _ => self.colour_named(kind, a),
         }
     }
 
@@ -154,11 +158,9 @@ impl CarOption {
 /// The states of a roof that opens, by choice.
 const ROOF: [&str; 2] = ["closed", "open"];
 
-/// A palette option's colour names as its flag takes them: the first `n` colours of
-/// `vehicles::PALETTE`, `-` for `_`.
-pub fn palette_names(n: usize) -> Vec<String> {
-    PALETTE[..n]
-        .iter()
+/// Colours' names as a paint's flag takes them: `-` for `_`.
+fn colour_names(colours: &[crate::vehicles::Colour]) -> Vec<String> {
+    (colours.iter())
         .map(|(name, _)| name.replace('_', "-"))
         .collect()
 }
@@ -562,7 +564,7 @@ pub fn choices(sim: &SimCar, i: usize) -> Vec<(String, Option<&'static str>)> {
         Role::ShiftAssist | Role::Roof => (o.choices.iter())
             .map(|(label, hover)| (label.clone(), Some(hover.as_str())))
             .collect(),
-        Role::Paint => PALETTE[..o.count(sim.kind)]
+        Role::Paint => sim.kind.colours()[..o.count(sim.kind)]
             .iter()
             .map(|(name, _)| (name.replace('_', " "), hover))
             .collect(),
@@ -645,6 +647,7 @@ pub fn clear_changed(sim: &mut SimCar) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::vehicles::PALETTE;
     use crate::cars::PeperinaTyres;
 
     /// Every car's options are well formed: one option per role, defaults among the
@@ -693,7 +696,7 @@ mod tests {
                 match o.does {
                     Role::Tyres => assert!(kind.file().physics.tyres.len() > 1, "{what}"),
                     Role::Engine => assert!(kind.engine_swap(), "{what}"),
-                    Role::Paint => assert!(n <= PALETTE.len(), "{what}"),
+                    Role::Paint => assert!(n <= kind.colours().len(), "{what}"),
                     Role::Roof | Role::ShiftAssist => assert_eq!(n, 2, "{what}"),
                 }
                 // How it behaves follows from its holder.

@@ -1,0 +1,7 @@
+piera, at rest | b82fc283975f64a5 cc811d4577e0ed39
+piera, see-through | b6a75a88b27596d6 b92191d8e017749b
+piera, moved | ec5d8841d55e4bf1 5c7f82185cfa4263
+piera, roof open, at rest | b5f9f34008dda437 cc811d4577e0ed39
+piera, roof open, see-through | 23ced9331b9fb3e9 b92191d8e017749b
+piera, roof open, moved | 82d36281d94f5054 5c7f82185cfa4263
+piera, roof half-way, at rest | e739af6889129031 cc811d4577e0ed39

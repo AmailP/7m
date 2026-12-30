@@ -1448,17 +1448,7 @@ mod tests {
     use crate::sim::{Sim, DT};
     use m7_physics::nalgebra::Point3;
 
-    const CARS: [(&str, CarKind, bool); 9] = [
-        ("scheggia", CarKind::Scheggia, false),
-        ("il Camoscio, lever out", CarKind::Camoscio, false),
-        ("il Camoscio, lever in", CarKind::Camoscio, true),
-        ("la Piera", CarKind::Piera, false),
-        ("la Peperina", CarKind::Peperina, false),
-        ("paciosa", CarKind::Paciosa, false),
-        ("berta", CarKind::Berta, false),
-        ("la Gipippa, lever out", CarKind::Gipippa, false),
-        ("la Gipippa, lever in", CarKind::Gipippa, true),
-    ];
+    use crate::loop_tests::as_they_come;
 
     fn sim_for(kind: CarKind, lever: bool) -> Sim {
         let mut sim = Sim::new();
@@ -1651,10 +1641,10 @@ mod tests {
         // independent.)
         let (ramps, sands, twisters) = std::thread::scope(|sc| {
             let ramps =
-                sc.spawn(|| crate::par::par_map(&CARS, |&(_, kind, lever)| ramp_run(kind, lever)));
+                sc.spawn(|| crate::par::par_map(&as_they_come(), |&(_, kind, lever)| ramp_run(kind, lever)));
             let sands =
-                sc.spawn(|| crate::par::par_map(&CARS, |&(_, kind, lever)| sand_run(kind, lever)));
-            let twisters = crate::par::par_map(&CARS, |&(_, kind, lever)| twister_run(kind, lever));
+                sc.spawn(|| crate::par::par_map(&as_they_come(), |&(_, kind, lever)| sand_run(kind, lever)));
+            let twisters = crate::par::par_map(&as_they_come(), |&(_, kind, lever)| twister_run(kind, lever));
             let ramps = ramps
                 .join()
                 .unwrap_or_else(|e| std::panic::resume_unwind(e));
@@ -1663,7 +1653,7 @@ mod tests {
                 .unwrap_or_else(|e| std::panic::resume_unwind(e));
             (ramps, sands, twisters)
         });
-        let rows: Vec<_> = CARS
+        let rows: Vec<_> = as_they_come()
             .iter()
             .zip(ramps)
             .zip(sands)
@@ -1793,9 +1783,9 @@ mod tests {
         let area = Area::new();
         let keys: Vec<&'static str> = area.pieces.iter().map(|p| p.key).collect();
         let rows: Vec<Vec<(Option<f64>, f64, f64, bool)>> = std::thread::scope(|sc| {
-            let hs: Vec<Vec<_>> = CARS
-                .iter()
-                .map(|&(_, kind, lever)| {
+            let hs: Vec<Vec<_>> = as_they_come()
+                .into_iter()
+                .map(|(_, kind, lever)| {
                     keys.iter()
                         .map(|&k| sc.spawn(move || lane_run(k, kind, lever)))
                         .collect()
@@ -1807,7 +1797,7 @@ mod tests {
         });
         println!("Through each piece on its centre line (2.5 m/s asked, 6 on the strips; feathering on soil): seconds, or metres reached of the piece's length; F = floor touched (N), L = a wheel lifted");
         let mut head = format!("  {:12}", "piece");
-        for (name, _, _) in CARS {
+        for (name, _, _) in as_they_come() {
             head += &format!(
                 " | {:>22}",
                 name.replace("il Camoscio, ", "4x4 ")

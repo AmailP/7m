@@ -482,14 +482,21 @@ know is a fault.
   ahead of the axle or behind it) and whose `knuckles` may have a stop (`stop_deg`, the lock; `rack_travel` is then the way to
   it and the margin the axle's movement needs, for the steering input past the stop does nothing); a low range is `low_range: (ratio: .., efficiency: ..)` in the `transfer`; power
   assistance is `assist: (max: .., full_at: ..)` in the `steering`. `crates/m7-physics/tests/data/steered-axle.ron`
-  has all three.
+  has all three. An anti-roll bar on a De Dion axle is the axle's `anti_roll_bar:` with `bar_nodes: (mounts, second)` in
+  `DeDion(..)`: two pairs of the chassis' nodes, named without their side, that take its reaction, the bar's mounts and a pair off
+  their line. A bar without them is a fault.
+  A valve in the rear brake line is `rear_valve: (line: .., cut_in: .., share: .., cut_in_per_travel: ..)` in `brakes`: the pressure at
+  full pedal, the pressure at which it cuts in, what it lets on of the rise beyond (0 a limiter, 1 no valve), and, for one that feels
+  the load, how the cut-in rises with the rear wheels' travel. Pressures in Pa; `rear_max` is then the torque without the valve.
+  A share above 1 is a fault, and so is a fixed cut-in the line's pressure never passes.
 - `game:` (`cars::game::Game`): the rest.
 
 | In `game:` | What it says |
 | --- | --- |
 | `label`, `order` | its name, and its place among the cars (O, the drawer) |
 | `engine_labels` | its engines' names for the player, by the engine's `id` |
-| `camera`, `speedometer`, `voice` | where the cameras sit, the dial's top and step, the engine's sound |
+| `camera`, `speedometer`, `voice` | where the cameras sit, the dial's top and step (where no gap would stay between the numbers the HUD takes the next round step that leaves one: 40 for 240 by 20), the engine's sound |
+| `own_colours` | its own paints, `[("coral_red", (0.76, 0.22, 0.17)), ...]`: a name in small letters, digits and `_`, and red, green and blue from 0 to 1 as a colour picker shows them. Up to 16, in the order they are chosen in. They take the palette's place for its `Paint` option, its flag, `--show-vehicle` and its parked self. Without them the palette's sixteen serve, or the first `colours` of them |
 | `parked` | its parked self, if it is parked: size, wheels, how often at the roadside and in the lot, in which colours, which stands there instead where it does not fit, its triangles |
 | `standing` | only for a vehicle that is only parked: its mass, how much of it lies on the front axle, the height of its middle of mass, its yaw inertia, its handbrake and its tyre, for when it is hit. A car with `physics` has them there and is refused with this block |
 | `model` | the nodes its model must have |
@@ -575,7 +582,7 @@ macOS may add when Finder opens the app, is ignored.
 | `--quality low\|medium\|high\|auto` | graphics quality for this run (see [the guide](manual.md#graphics-quality-and-frame-rate)) |
 | `--reverse-view turn\|overhead\|off` | what the chase camera does while reversing, this run (`off` also keeps the cockpit's driver looking ahead) (see [the guide](manual.md#reverse-view)); tool runs such as `--screenshot`: turn |
 | `--bench [S]` | frame-rate measurement, then exit (at the clock's hour: give `--time 12:00` to compare two runs, since a night draws more, on `low` above all); with `--bench-speed KMH`, `--bench-road NAME` (autodrive follows the road of that name, or the one road whose name holds it, instead of the main road: a bench in a town, started on the street with `--at`), `--bench-off LIST`, `--bench-stress`, `--bench-load MS`, `--bench-load-for S`, `--bench-gov-up S`, `--bench-switch S:PRESET,...`, `--bench-label T`, `--bench-out FILE`, `--bench-trace FILE`, `--bench-vsync`, `--bench-winit-default` |
-| `--car scheggia\|camoscio\|piera\|peperina\|paciosa\|berta\|gipippa` | drive this car this run (default: the car last chosen in the game; tool runs such as `--screenshot` and `--bench`: la Scheggia) |
+| `--car KEY` | drive this car this run, by the name of its folder in `assets/cars/` (`7m --help` lists them; default: the car last chosen in the game; tool runs such as `--screenshot` and `--bench`: la Scheggia) |
 | `--scene lot\|world` | start in the parking lot (default) or in the world scene, from this machine's bricks (`--baked-url`, `M7_WORLD`, `assets/world/v12`) |
 | `--watch-challenges` | read your copy of the list of challenges and every challenge's file in the data folder's `challenges/` again whenever one changes: the boxes, flags, boards and courses stand where the files now put them, and a race's file saved there is a new race. A run under way is left as it is until it is over. A lot file that moves a cone is refused, and its `--at` points are taken at the next launch. Not in the browser (see [The races' files](#the-races-files)) |
 | `--at STATION\|TOWN` | in the world: start at a town (name prefix, e.g. `--at Finale`), right-hand lane; at a station of a route (m) only where the bricks list the route's stations, which today's do not; `--at NAME` also takes a scene's named start points (`Layout::starts`) |
@@ -947,13 +954,12 @@ cargo test --release -p m7-app -- course_tests --nocapture
 ```
 
 To follow one car round the lap, `one_car_traced` (ignored) drives the row `M7_LAP_CAR`
-of `loop_tests::LAPS` (0 il Camoscio with the lever in, 1 lever out, 2 la Scheggia, 3
-la Piera, the default, 4 and 5 la Peperina on slicks and on road tyres, 6 la
-Paciosa, 7 the minibus, 8 la Gipippa with the lever out, 9 lever in) at the careful pace, and `M7_LAP_TRACE=FROM,TO` prints it every
+of `loop_tests::LAPS` at the careful pace: a car by the name it is shown by, with ", lever out" or ", lever in" where
+it has a lever, and la Peperina with ", slicks" or ", road tyres" (default: la Piera). And `M7_LAP_TRACE=FROM,TO` prints it every
 quarter second between those distances along the lap [m]:
 
 ```sh
-M7_LAP_CAR=6 M7_LAP_TRACE=900,1000 cargo test --release -p m7-app -- --ignored one_car_traced --nocapture
+M7_LAP_CAR="la Paciosa" M7_LAP_TRACE=900,1000 cargo test --release -p m7-app -- --ignored one_car_traced --nocapture
 ```
 
 The tyre and ground sounds and the marks (see the design notes, "The ground's sound and
@@ -1187,10 +1193,10 @@ a tolerance written beside them with its basis:
 |---|---|---|
 | `m7-physics`, `regression` (la Scheggia's trace) | her state after each second of 13 drives, `tests/data/scheggia-values.txt` | by quantity: place 6e-11 m, wheel speed 3.5e-11 rad/s |
 | `effects::`, `one_cars_marks_are_the_same_to_the_bit` | averages, in the test | 3e-12 |
-| `controls_parity` | averages, `controls_values.txt` | 1e-14, of a lock up to 4 last digits away (`LOCK_DIGITS`) |
+| `controls_parity` | averages, `controls_values.txt` of each car | 1e-14, of a lock up to 4 last digits away (`LOCK_DIGITS`) |
 | `lot_guard_tests`, `lot_brick` | averages, `NEAR` | 1e-12 |
-| `what_each_car_draws` | sums of averages, `car_view/drawn_values.txt` | 1e-5 |
-| `what_each_car_draws`, the body's triangles | sums of cosines, `car_view/drawn_triangles.txt` | 0.01 (`TRIANGLES_NEAR`) |
+| `what_each_car_draws` | sums of averages, `drawn_values.txt` of each car | 1e-5 |
+| `what_each_car_draws`, the body's triangles | sums of cosines, `drawn_triangles.txt` of each car | 0.01 (`TRIANGLES_NEAR`) |
 | `selftest_lines` | the saved lines themselves | one unit of a decimal's last digit |
 
 An average (`crates/m7-physics/tests/common/near.rs`) does not see a change smaller than its
@@ -1200,12 +1206,24 @@ figures one at a time, four by a hundred-millionth and a spring's perch by 1e-10
 drives whose hashes hold, with
 `M7_REGRESSION_VALUES=1 cargo test --release -p m7-physics --test regression roadster`.
 
+What is recorded of a car is in a folder of its own, `crates/m7-app/tests/recorded/<key>/`, written by the test that reads it when
+its variable names the car (`all`: every car):
+
+| Variable | Test | Files |
+|---|---|---|
+| `M7_RECORD_CONTROLS` | `todays_shaping_is_reproduced` | `controls_parity.json`, `controls_values.txt` |
+| `M7_RECORD_DRAWN` | `what_each_car_draws` | `drawn_digests.txt`, `drawn_values.txt`, `drawn_triangles.txt` |
+| `M7_RECORD_SELFTEST` | `selftest_lines` | `selftest_lines.txt`; the lines of no car are in `tests/data/selftest-lines.txt` |
+
+A run that writes says of each file whether it changed. A car without its files fails these tests, and `every_car_has_its_recorded_files`, with
+the command that writes them.
+
 ### The controls parity record
 
 `controls_parity` (`crates/m7-app/src/controls_parity.rs`) holds what the input shaping
 makes of scripted keys, stick, touch, wheel and pedals: per car and case, a hash of every
 tick's `Controls` (their bits), with a few values beside it to read when one differs. It has
-no physics in it, so it changes only with the shaping. The record,
+no physics in it, so it changes only with the shaping. The record, each car's
 `controls_parity.json`, is compared on a macOS build on Apple silicon, where it was made; every
 system compares the averages in `controls_values.txt`, written with it. A car's full lock comes
 from the system's own sines, so averages that differ are compared again with the lock moved by up
@@ -1213,7 +1231,7 @@ to 4 of its last digits, and hold if one of these gives them (`LOCK_DIGITS`).
 
 ```sh
 cargo test --release -p m7-app -- controls_parity                                  # compare
-M7_RECORD_CONTROLS_PARITY=1 cargo test --release -p m7-app -- controls_parity      # record
+M7_RECORD_CONTROLS=all cargo test --release -p m7-app -- todays_shaping           # record
 ```
 
 Record only from code whose shaping is unchanged (a new car or case is added to the
@@ -1231,15 +1249,13 @@ hidden, what casts a shadow), so it tells whether a change of the
 code changes a car's picture, which two runs of one build do not to the last pixel. A row changes
 with a deliberate change to what it is drawn from: that car's file, its physics at rest (where the
 wheels, the links and the body on them stand), or the lot's start point, where it is put down. Then
-put zeros in it, run the test, and copy the table it prints, then write the
-values with `M7_RECORD_DRAWN_VALUES=1`. The digests are compared on a macOS build on Apple silicon,
+write the car's rows anew with `M7_RECORD_DRAWN=<key>`. The digests are compared on a macOS build on Apple silicon,
 where they are recorded; the values on every system.
 
 The digests also change when a part of the body becomes a node of its own, though the picture is
 the same. So the test compares each car's body a third way, as one set of triangles with their
 places, normals, colours and materials, whichever node each is in (`drawn_triangles.txt`): when
-only the digests and the values differ, the same triangles are drawn from other pieces. When the
-picture is meant to change, `M7_RECORD_DRAWN_TRIANGLES=1` writes the triangles anew.
+only the digests and the values differ, the same triangles are drawn from other pieces.
 
 ```sh
 cargo test --release -p m7-app -- what_each_car_draws --nocapture

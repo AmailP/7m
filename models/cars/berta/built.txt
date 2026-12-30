@@ -1,5 +1,5 @@
 blender 5.3.1
-in   3980a42279fe68f84c006616b22bc8985d960237f1df3a1b5060148397513f27  models/build.sh
+in   e83f96ad2130286165a17cb8df3c24d1d56eb15c63212b4ce6e3ef068c6d96e8  models/build.sh
 in   2d13d849e2cb8dbd984d9c2227bfbf6f8b4db461378567e21e0addf939e51d85  models/cars/berta/build/001-build.py
 in   abc7e3514af06faad19c7f01b4a1655c37a94c965c8cb36ae04874a87a16f89d  models/cars/berta/build/002-people.py
 in   36872a2d1fbb94d3299702b5f601e4e945c26370dc180b0dd1c035cc2ce23cb6  models/cars/berta/start.glb

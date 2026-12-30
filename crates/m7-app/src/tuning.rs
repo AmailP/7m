@@ -511,7 +511,7 @@ fn build() -> Vec<Tunable> {
         unit: "-",
         min: 0.40,
         max: 0.85,
-        desc: "Front share of brake torque (total kept). Lower = rears lock earlier, car rotates under braking.",
+        desc: "Front share of brake torque (total kept), before the valve in the rear line on a car that has one. Lower = rears lock earlier, car rotates under braking.",
         get: |p| p.brakes.front_max / (p.brakes.front_max + p.brakes.rear_max),
         set: |p, v| {
             let s = p.brakes.front_max + p.brakes.rear_max;
@@ -527,7 +527,7 @@ fn build() -> Vec<Tunable> {
         unit: "Nm",
         min: 1500.0,
         max: 8000.0,
-        desc: "Total brake torque of all four wheels at full pedal (bias kept).",
+        desc: "Total brake torque of all four wheels at full pedal (bias kept), before the valve in the rear line on a car that has one.",
         get: |p| 2.0 * (p.brakes.front_max + p.brakes.rear_max),
         set: |p, v| {
             let s = p.brakes.front_max + p.brakes.rear_max;

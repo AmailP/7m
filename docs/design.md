@@ -302,13 +302,13 @@ trim is only for the tests.
   0.4, St Venant alone, to 2.7, fully restrained; a stated partial value, not measured);
   the race car's 28 mm bar inside adds 4.8 kNm/rad.
 
-Against the published figures (road car): 0-100 km/h 11.2 s (maker 10.9 s, a magazine's
+Against the published figures (road car): 0-100 km/h 11.9 s (maker 10.9 s, a magazine's
 12.7 s); top speed 191 km/h at 5200 rpm in 5th against the published 178-180, a miss of
 7 %: the published Cd and area with the published power through this driveline do not
 reproduce it (it would need Cd about 0.42); turning circle 10.2 m (published 10.3); stop
 from 100 km/h 43.6 m (no published figure); in a full-pedal stop the rear wheels lock
 after the fronts and stay locked (the production load-sensing rear valve is not
-modelled). Race car (no figures to compare; the model's): 0-100 km/h 7.8 s, top speed 213
+modelled). Race car (no figures to compare; the model's): 0-100 km/h 8.8 s, top speed 213
 km/h at 6620 rpm in 5th (power-limited; above the 180-210 km/h band set before, for the
 same reason), stop from 100 km/h 35.6 m (1.10 g); in full-pedal stops the fronts lock and
 no rear wheel does, the lighter one's load touching zero for a moment in the slower
@@ -421,9 +421,9 @@ centre 2.80 m ahead of the axle and 0.42 m up: anti-squat 78 % at ride height, r
 wind-up is kinematic: its pinion angle turns 0.20 deg nose-down per 10 mm of bump (−0.79
 deg at 30 mm, +0.44 at −30 mm). No camber change in heave (a rigid axle).
 
-Against the published figures: 0-100 km/h 10.9 s (maker 11.5 s: 5 % quicker); top speed
+Against the published figures: 0-100 km/h 11.5 s (maker 11.5 s); top speed
 176 km/h at 5650 rpm in 4th against the maker's 173 km/h (+1.8 %, a hit), power-limited
-below the assumed valve-train limit; quarter mile 17.9 s (no figure found); gear speeds
+below the assumed valve-train limit; quarter mile 18.1 s (no figure found); gear speeds
 at 6000 rpm 52, 96, 139, 190 km/h; turning circle 10.5 m (published 10.6). No measured
 figures were found for the rest; the model's: stop from 100 km/h 44.5 m (0.88 g), the
 fronts lock first, the body pitching 3.9 deg nose-down (no anti-dive); on a 40 m radius
@@ -603,8 +603,8 @@ efficiency of 0.853 it was 110 km/h, +4.9 %); climbing at the gross mass 32.3 %,
 within 10 % (with 0.853: 29.1, 13.8, 7.8 and 3.3 %, 4th then the miss); the hand figures
 before running were 26.5, 13.3, 6.7 and 3.4 % at 0.85. The gross load is placed within
 both axle limits (930 / 1135 kg; the first placing put 1166 kg on the 1150 kg rear axle).
-Turning circle 11.96 m. No period times were found: 0-50 km/h 7.0 s, 0-80 km/h 16.4 s,
-quarter mile 23.4 s (hand 0-80 about 20 s). The rest has no published figure: stop from 80
+Turning circle 11.96 m. No period times were found: 0-50 km/h 7.2 s, 0-80 km/h 17.0 s,
+quarter mile 23.5 s (hand 0-80 about 20 s). The rest has no published figure: stop from 80
 km/h 32.3 m (0.78 g). The brakes' 65 % front is under the ideal 69 % at about 0.75 g, so a
 progressively pressed pedal (nothing to full in 4 s,
 `progressive_pedal_which_wheels_lock_first`) takes the right rear past 50 % slip first at
@@ -675,21 +675,25 @@ the car with a 75 kg driver, every figure with the kind of its source beside it;
 - Weak or estimated: the springs' rates (25.2 / 37.5 kN/m a spring, an owner's calculation and a retailer's answer), the dampers'
   rates, the leaves' resistance to twist (2080 / 3970 Nm/rad; the estimate runs from 1050 to 3470 and from 2180 to 6110), the
   drag link's height and length, the drag area, the tyres' grip (il Camoscio's off-road set, scaled to the size).
-- What comes out, beside the period's figures: 0-60 mph in 12.3 s with a driver's gear changes at 4000 rpm (13.7; changing at 3600 the change into fourth falls
-  just before 60 mph, and it is 13.7 with the quarter mile in 19.3; the test does not say where its driver changed), a quarter mile in 19.1 s at
+- What comes out, beside the period's figures: 0-60 mph in 12.0 s with a driver's gear changes at 4000 rpm (13.7; changing at 3600 the change into fourth falls
+  just before 60 mph, and it is 13.1 with the quarter mile in 19.1; the test does not say where its driver changed), a quarter mile in 18.9 s at
   71 mph (19.0 at 71), a turning circle of 11.3 m (10.9), the moment of inertia in roll 7 % high.
 - Without a period figure to hold them to: top speed 147 km/h in fourth and 142 in fifth, about 0.65 to 0.75 g on a constant
   steer, 14 to 15 degrees of roll per g, tips over sideways at 41 degrees, climbs 70 % on dry tarmac in low and 40 % on
   the rear wheels alone.
 - **In a fast bend she spins when the throttle is closed or the brake touched, and the edge is sharp.** Everything here is with the
   steering wheel held, from a steady 0.5 g. On lifting off the body slips to 3.4 degrees at 72 km/h in third, 6.4 at 90 in fourth, and
-  she spins at 90 in third. With a light brake it is 5.9 degrees at 68 km/h, 14 at 72, and a spin from about 75. Il Camoscio
+  she spins at 90 in third. With a light brake it is 5.8 degrees at 68 km/h, 7.6 at 72, and a spin from about 75. Il Camoscio
   slips to 4.8 degrees at 90 in fourth; la Piera spins there. What makes it: the bend tightens as she slows, from 0.5 to
   0.75 g at 90 in fourth, which is the limit of her grip; the engine drags on the rear wheels alone (with the clutch down 4.2 degrees
   instead of 6.4), and the weight that moves forward leaves the rear axle less. How near the edge is hangs on estimates: without the front
   leaves' twist she spins at 90 in fourth, with three times it she slips to 3.9; and on the tyres' reference load, 5687 N, his 2400 N
-  scaled by the tyre's size (derived; the two sizes' load ratings agree): 5500 N turns the 14 degrees into 43. No measured
-  handling was found to compare any of it with (`tests/gipippa.rs`, `lift_off_in_a_bend`).
+  scaled by the tyre's size (derived; the two sizes' load ratings agree): 5500 N turns the 7.6 degrees into 8.8. No measured
+  handling was found to compare any of it with (`tests/gipippa.rs`, `lift_off_in_a_bend`). The rear brakes' valve makes the edge less sharp at
+  72 km/h (14.1 degrees with one fixed split, and 43 with 5500 N) and leaves it where it is: she spins at 76 with either.
+- **The valve costs no stopping distance while she is kept straight.** From 100 km/h, the shortest stop with no wheel locked is 43.0 m with it
+  and 43.3 with one fixed split. With the steering wheel held still it is 60.5 and 58.9 m: she turns a little, and the rear wheel that this
+  unloads locks at a lighter pedal: up to about 1 g the valve gives the rear brakes more than the split did (`stops_with_no_wheel_locked`).
 - Simplifications: the front hubs are taken as locked; the knuckles' inertia about their pins is lumped; no steering damper
   or play; the tyres' grip does not follow their pressure.
 - She is drawn from her file, `assets/cars/gipippa/gipippa.glb`: both axles on their wheels' centres, the leaves and the two propeller
@@ -718,7 +722,7 @@ spring on a lever (`CoilOver::lever`), a bar inside a twist beam (`axle::InnerBa
   has one. Every wheel has one coordinate, its centre's travel: an independent kind gives
   one assembly per wheel, a beam axle one assembly with both wheels. The kinds:
   `DoubleWishbone` (5 links, 1 coordinate per corner; the tie rod moves with the rack on
-  the front axle), `DeDion` (4 links, 2 coordinates), `MacPherson` (lower arm as two
+  the front axle), `DeDion` (4 links, 2 coordinates; an anti-roll bar if `bar_nodes` says what takes it), `MacPherson` (lower arm as two
   links, tie rod, and the strut's top mount held on the strut axis by two plane rows; 1
   coordinate), `LeafAxle` (rigid axle on two longitudinal leaves, with the fixed eye ahead
   of it or behind; 2 coordinates), `SteeredLeafAxle` (the same axle with steered wheels:
@@ -753,6 +757,11 @@ spring on a lever (`CoilOver::lever`), a bar inside a twist beam (`axle::InnerBa
   Gear ratios are a list (its length is the number of gears), with an optional direct
   gear; the handbrake axle, the rim contact (`Rim`) and the body contact limits are data
   too. `Car::new` checks the driven and handbrake axle indices (0 or 1).
+- A pressure-reducing valve in the rear brake line (`BrakeParams::rear_valve`): the whole line pressure up to a cut-in and a share
+  of the rise beyond it; the cut-in is fixed, or goes with the rear wheels' mean travel, which is how a part with a lever on the axle
+  feels the load. `rear_max` is then the torque at the full line pressure. La Gipippa's is fixed. No figures of it were found: the share, 0.4, is
+  assumed between two of other cars (0.36, from a workshop manual, and 0.46, relayed from one by an owners' forum), and the cut-in is worked out from one assumption, both axles at the grip together in a stop of 0.85 g, the driver alone
+  (`tests/brakes/mod.rs`).
 - The handbrake (`BrakeParams::handbrake_max`, per wheel of `handbrake_axle`, the rear on
   every car) adds to the foot brake's capacity on those wheels in proportion to the
   lever. On the five cars with rear drums the torque comes from an estimated
@@ -856,6 +865,9 @@ where its driver sits (`driver`: alone by default, on the side the car was model
 - With a passenger `Car::new` settles longer with the brakes off (six periods of the slower
   axle's ride frequency, about 3 to 6 s of simulated time), because the springs have to move by
   the whole sag.
+- A car still moving after its settling is given up to 3 s more to come to a stand (`CarInfo::stood_after`): wheels on trailing
+  arms move fore and aft with the springs' height, and their tyres, wound up under the brakes, spring back. One that stands already
+  is left as it is.
 - When someone gets in, the car is rebuilt with its mass centre over the same ground point,
   so the body shifts sideways by as much as the centre moves in it (about 3 cm in la
   Paciosa).

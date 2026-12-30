@@ -1,5 +1,5 @@
 blender 5.3.1
-in   3980a42279fe68f84c006616b22bc8985d960237f1df3a1b5060148397513f27  models/build.sh
+in   e83f96ad2130286165a17cb8df3c24d1d56eb15c63212b4ce6e3ef068c6d96e8  models/build.sh
 in   205161308c6d53fd606108091bea59ab87693271e53c1c189f5ba0fbf400214f  models/cars/lepre/build/001-build.py
 in   cf60a605504e28fb38dbf4786468772f48e64685f98614642968ae52610386a8  models/cars/lepre/build/002-export.py
 in   073ff9fa1d021387cc74dfc7348531954e993fc4c023d87058caa867d7a8e767  models/cars/lepre/build/003-parked-export.py

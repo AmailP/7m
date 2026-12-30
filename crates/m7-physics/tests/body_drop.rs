@@ -8,21 +8,17 @@ use m7_physics::nalgebra::{Isometry3, UnitQuaternion, Vector3};
 use m7_physics::{Car, CarFile, CarParams, Composite, Controls, Edge, Feature};
 use std::sync::Arc;
 
+#[path = "common/folders.rs"]
+mod folders;
 mod par;
 use par::par_map;
 
 const DT: f64 = 0.001;
 
-fn cars() -> [(&'static str, CarParams); 7] {
-    [
-        ("la Scheggia", CarFile::of_the_repository("scheggia").params()),
-        ("il Camoscio", CarFile::of_the_repository("camoscio").params()),
-        ("la Piera", CarFile::of_the_repository("piera").params()),
-        ("la Peperina", CarFile::of_the_repository("peperina").params()),
-        ("la Paciosa", CarFile::of_the_repository("paciosa").params()),
-        ("berta", CarFile::of_the_repository("berta").params()),
-        ("la Gipippa", CarFile::of_the_repository("gipippa").params()),
-    ]
+/// Every car, by the name it is shown by.
+fn cars() -> Vec<(&'static str, CarParams)> {
+    // (The names live as long as the test does.)
+    folders::driven().into_iter().map(|f| (&*f.label.leak(), CarFile::of_the_repository(&f.key).params())).collect()
 }
 
 fn neutral(mut p: CarParams) -> Car {

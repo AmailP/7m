@@ -206,7 +206,8 @@ follow them; "A car's folder" in `docs/developing.md` has the format.
    period figures show that), acceleration, braking, constant-radius limit and understeer
    gradient, roll per g, lift-off and trail-braking behaviour, kinematic curves of any new
    suspension kind, an energy check, step cost beside the other cars. Bands are regression
-   bands with their period figure beside them, not fits.
+   bands with their period figure beside them, not fits. Runs flat out are driven by the driver all cars
+   share (`tests/sprint/mod.rs`), whose changes of gear take 0.84 s.
 3. **A second reader.** A physics patch is read by a separate reviewer who checks the
    figures against sources before it is committed; its findings go back as one list.
 4. **Drawing** (`models/`). Its drawing is its model file, body, cabin and
@@ -222,8 +223,7 @@ follow them; "A car's folder" in `docs/developing.md` has the format.
      show, its lamps' places and beams (`say_lamps`) ("What a car says to the game" in
      `models/README.md`, written with `models/shared/game.py`). It has the driver's markers (seat, feet, hands: "The driver's
      place", same page); the figure that sits there is one file, shared by every car.
-     `models/check-seating.py` checks the seating beyond the game's tests; its list of cars is
-     written by hand: add the new car to it.
+     `models/check-seating.py` checks the seating beyond the game's tests.
    - Code holds no car's body and no cabin. It draws what moves without a node: the suspension
      links, the strain-coloured frame and the contact shadow, from the physics. How the links look
      where they are not all alike (`m7_links`) is in the model file, and so is a roof that opens:
@@ -254,7 +254,21 @@ follow them; "A car's folder" in `docs/developing.md` has the format.
    - `incidents.rs`: the comment listing the cars whose contact it has been checked on.
    - No car is named in the game's code, its help, the tuning server or the web page: they read the folders.
      `crates/m7-app/tests/no_car_names.rs` holds that.
-6. **Docs**: manual ("Choosing a car"), README, CHANGELOG "Unreleased",
+6. **Recorded values**: the tests hold every car to values a command writes, in a folder of its own,
+   `crates/m7-app/tests/recorded/<key>/`. Write the new car's, on a Mac with Apple silicon, and look at them in the diff; the other cars'
+   files stay as they are:
+
+   ```sh
+   M7_RECORD_CONTROLS=<key> scripts/slot.py small cargo test --profile quick -p m7-app --bin 7m -- todays_shaping_is_reproduced --nocapture
+   M7_RECORD_DRAWN=<key> scripts/slot.py small cargo test --profile quick -p m7-app --bin 7m -- what_each_car_draws --nocapture
+   M7_RECORD_SELFTEST=<key> scripts/slot.py small cargo test --profile quick -p m7-app --test selftest_lines -- the_self_test_prints_the_saved_lines --nocapture
+   ```
+
+   Each says which files it wrote anew. The tests that go through every car find it by its folder. Written by hand are its line in
+   `packaging/models.txt`, its place among the tests' parked kinds if it is parked too (`VehicleKind::ALL` in `vehicles/in_code.rs`), its own tests, its handbrake's
+   in `tests/handbrake.rs`, and its name where it does something else than the others (`BEACHED_ASTRIDE` in `course_tests.rs`, say): the test
+   that finds this fails and says so.
+7. **Docs**: manual ("Choosing a car"), README, CHANGELOG "Unreleased",
    `docs/design.md` for the model and its limits, `docs/developing.md` for new options.
 
 ## Adding a challenge

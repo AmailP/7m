@@ -4,7 +4,8 @@
 use m7_physics::car_file::{notation, CarFile};
 use m7_physics::Car;
 
-const CARS: [&str; 7] = ["scheggia", "camoscio", "piera", "peperina", "paciosa", "berta", "gipippa"];
+#[path = "common/folders.rs"]
+mod folders;
 
 fn text(key: &str) -> String {
     let path = format!("{}/../../assets/cars/{key}/car.ron", env!("CARGO_MANIFEST_DIR"));
@@ -118,7 +119,7 @@ fn what_would_fail_in_the_building_is_told_before() {
 /// The fitted tyre set is known whatever a player has changed of the tyres' figures.
 #[test]
 fn the_fitted_tyres_are_known_by_their_name() {
-    for key in CARS {
+    for key in folders::driven().iter().map(|f| f.key.as_str()) {
         let car = CarFile::of_the_repository(key);
         for (i, set) in car.physics.tyres.iter().enumerate() {
             let mut p = car.params();
@@ -141,10 +142,37 @@ fn every_fault_is_told_at_once() {
     assert_eq!(e.lines().count(), 2, "{e}");
 }
 
+/// An anti-roll bar that nothing takes is a fault, not a bar without effect.
+#[test]
+fn a_bar_that_nothing_takes_is_told() {
+    let bar = |file: &str| CarFile::read("scheggia/car.ron", file).map(|_| ()).map_err(|e| e.to_string());
+    let (front, rear) = text("scheggia").split_once("        rear: (").map(|(f, r)| (f.to_owned(), r.to_owned())).unwrap();
+    let with = format!("{front}        rear: (\n            anti_roll_bar: 5000.0,{rear}");
+    let e = bar(&with).unwrap_err();
+    assert!(e.contains("rear suspension: nothing takes its anti_roll_bar"), "{e}");
+    let taken = with.replacen("coilover_node: \"QT\",", "coilover_node: \"QT\", bar_nodes: (\"QT\", \"BM\"),", 1);
+    assert_eq!(bar(&taken), Ok(()));
+    let e = bar(&taken.replacen("\"BM\"),", "\"XX\"),", 1)).unwrap_err();
+    assert!(e.contains("XX"), "{e}");
+}
+
+/// A valve in the rear brake line that lets on more than the line has, whose line has no pressure, or that never cuts in, is a fault.
+#[test]
+fn a_wrong_brake_valve_is_told() {
+    let brakes = "brakes: (";
+    let with = |line: f64, share: f64| said(brakes, &format!("{brakes}rear_valve: (line: {line:?}, cut_in: 2e6, share: {share:?}),"));
+    let e = with(1e7, 1.5);
+    assert!(e.contains("rear_valve: share is 1.5, and it is 1 at most"), "{e}");
+    let e = with(0.0, 0.4);
+    assert!(e.contains("rear_valve") && e.contains("line"), "{e}");
+    let e = with(2e6, 0.4);
+    assert!(e.contains("so it does nothing"), "{e}");
+}
+
 /// A car written out and read again is the same car to the bit.
 #[test]
 fn a_file_written_again_keeps_every_figure() {
-    for key in CARS {
+    for key in folders::driven().iter().map(|f| f.key.as_str()) {
         let car = CarFile::of_the_repository(key);
         let again = CarFile::read(key, &notation().to_string_pretty(&car, ron::ser::PrettyConfig::new()).unwrap()).unwrap();
         assert_eq!(format!("{car:?}"), format!("{again:?}"), "{key}");
@@ -155,7 +183,7 @@ fn a_file_written_again_keeps_every_figure() {
 /// refused.
 #[test]
 fn every_car_takes_a_change_while_driving() {
-    for key in CARS {
+    for key in folders::driven().iter().map(|f| f.key.as_str()) {
         let mut car = Car::new(CarFile::of_the_repository(key).params());
         let mut p = car.params().clone();
         p.tyre_front.mux *= 0.99;

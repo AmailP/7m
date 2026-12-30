@@ -281,7 +281,7 @@ Peperina, with its short nose, shows the road from about 7 m ahead of its driver
   watches the rear wheels on this car; from a standstill the self-test reaches 38 km/h in
   three seconds with it and 31 without.
 - The four gears are long: about 52, 96 and 139 km/h at the limiter in the first three,
-  and fourth pulls to the top speed of about 176 km/h (0 to 100 km/h takes about 11 s).
+  and fourth pulls to the top speed of about 176 km/h (0 to 100 km/h takes about 11.5 s).
 - A full-pedal stop locks all four wheels (no anti-lock brakes); from 80 km/h it takes
   about 31 m. The nose dips a lot: nearly 4 degrees in a hard stop.
 

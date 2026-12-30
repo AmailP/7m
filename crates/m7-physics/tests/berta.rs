@@ -29,6 +29,8 @@ mod built;
 mod once;
 mod par;
 use built::as_built;
+mod sprint;
+use sprint::{flat_out, with_change};
 use once::once;
 use par::par_map;
 
@@ -707,61 +709,15 @@ fn rear_lifts_under_power_from_the_hub_gears() {
 
 // ---- Performance -----------------------------------------------------------------------
 
-/// Heading of the body from +X [rad] (positive turned left).
-fn heading(car: &Car) -> f64 {
-    let x = car.chassis_pose().rotation * Vector3::x();
-    (-x.z).atan2(x.x)
-}
-
-/// Full throttle (eased against rear wheelspin), changing up at `shift_rpm` up to `top`;
-/// the driver holds the heading the run started on (the minibus wanders off it with the
-/// steering held still near its top speed: see `straight_line_with_the_steering_held`).
-fn drive_flat_out(
-    car: &mut Car,
-    t_end: f64,
-    top: i32,
-    shift_rpm: f64,
-    mut each: impl FnMut(&Car, f64) -> bool,
-) -> Vec<(i32, f64, f64)> {
-    let mut shifts = Vec::new();
-    let mut thr: f64 = 1.0;
-    let mut last = -1.0;
-    let mut t = 0.0;
-    let h0 = heading(car);
-    while t < t_end {
-        let tl = *car.telemetry();
-        let k = tl.wheels[2].kappa.max(tl.wheels[3].kappa);
-        thr = (thr + 0.04 * (0.10 - k)).clamp(0.05, 1.0);
-        let steer = (0.5 * (heading(car) - h0) + 0.2 * tl.yaw_rate).clamp(-0.1, 0.1);
-        let mut c = Controls {
-            throttle: thr,
-            steer,
-            ..Default::default()
-        };
-        if tl.rpm > shift_rpm && car.gear() >= 1 && car.gear() < top && t - last > 0.5 && idle(car)
-        {
-            c.shift_up = true;
-            shifts.push((car.gear(), tl.rpm, tl.speed * 3.6));
-            last = t;
-        }
-        car.step(DT, &c);
-        t += DT;
-        if each(car, t) {
-            break;
-        }
-    }
-    shifts
-}
-
 #[test]
 fn acceleration_top_speed_and_gears() {
-    let mut car = car();
+    let mut car = Car::new(with_change(car().params(), sprint::CHANGE));
     let lim = car.params().engine.limiter_rpm;
     // Changes up at 4200 rpm: past the power peak (4000), short of the fade (4600).
     let shift = 4200.0;
     let (mut t50, mut t80, mut t400, mut v400) = (None, None, None, 0.0);
     let x0 = car.cg_position();
-    let shifts = drive_flat_out(&mut car, 90.0, 4, shift, |c, t| {
+    let shifts = flat_out(&mut car, shift, 4, 90.0, |c, t| {
         let v = c.telemetry().speed;
         if t50.is_none() && v >= 50.0 / 3.6 {
             t50 = Some(t);
@@ -803,7 +759,7 @@ fn acceleration_top_speed_and_gears() {
     let mut best: (f64, f64, i32) = (0.0, 0.0, 0);
     for top in [3, 4] {
         let mut c = rolling_in(p.clone(), top, 18.0);
-        drive_flat_out(&mut c, 150.0, top, 1e9, |_, _| false);
+        flat_out(&mut c, 1e9, top, 150.0, |_, _| false);
         let v = c.telemetry().speed * 3.6;
         println!(
             "  top speed in {top}: {v:.1} km/h at {:.0} rpm",
@@ -841,7 +797,7 @@ fn acceleration_top_speed_and_gears() {
         wk::TOP_SPEED_KMH,
         miss(best.0, wk::TOP_SPEED_KMH, 0.05)
     );
-    println!("0-50 km/h {t50:.1} s, 0-80 km/h {t80:.1} s, standing quarter mile {t400:.1} s at {v400:.0} km/h (no period figure found for this engine)");
+    println!("0-50 km/h {t50:.1} s, 0-80 km/h {t80:.2} s, standing quarter mile {t400:.1} s at {v400:.0} km/h (no period figure found for this engine); 0-80: {}", sprint::range(&p, shift, 4, 80.0 / 3.6));
     // Bands set before running. Top speed: hand calculation (32.4 kW × 0.85 against the
     // drag area 1.31 m² and rolling resistance 0.015) about 110 km/h, power-limited; band
     // 100-115 km/h (manual 105). 0-80 km/h: hand calculation about 20 s (kinetic energy
