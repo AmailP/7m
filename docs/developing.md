@@ -474,6 +474,10 @@ know is a fault.
   has all three. An anti-roll bar on a De Dion axle is the axle's `anti_roll_bar:` with `bar_nodes: (mounts, second)` in
   `DeDion(..)`: two pairs of the chassis' nodes, named without their side, that take its reaction, the bar's mounts and a pair off
   their line. A bar without them is a fault.
+  A valve in the rear brake line is `rear_valve: (line: .., cut_in: .., share: .., cut_in_per_travel: ..)` in `brakes`: the pressure at
+  full pedal, the pressure at which it cuts in, what it lets on of the rise beyond (0 a limiter, 1 no valve), and, for one that feels
+  the load, how the cut-in rises with the rear wheels' travel. Pressures in Pa; `rear_max` is then the torque without the valve.
+  A share above 1 is a fault, and so is a fixed cut-in the line's pressure never passes.
 - `game:` (`cars::game::Game`): the rest.
 
 | In `game:` | What it says |

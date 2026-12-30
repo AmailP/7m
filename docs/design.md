@@ -753,6 +753,9 @@ spring on a lever (`CoilOver::lever`), a bar inside a twist beam (`axle::InnerBa
   Gear ratios are a list (its length is the number of gears), with an optional direct
   gear; the handbrake axle, the rim contact (`Rim`) and the body contact limits are data
   too. `Car::new` checks the driven and handbrake axle indices (0 or 1).
+- A pressure-reducing valve in the rear brake line (`BrakeParams::rear_valve`): the whole line pressure up to a cut-in and a share
+  of the rise beyond it; the cut-in is fixed, or goes with the rear wheels' mean travel, which is how a part with a lever on the axle
+  feels the load. `rear_max` is then the torque at the full line pressure.
 - The handbrake (`BrakeParams::handbrake_max`, per wheel of `handbrake_axle`, the rear on
   every car) adds to the foot brake's capacity on those wheels in proportion to the
   lever. On the five cars with rear drums the torque comes from an estimated

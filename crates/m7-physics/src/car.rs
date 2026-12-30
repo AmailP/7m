@@ -1270,7 +1270,7 @@ impl Model {
         let br = &p.brakes;
         let bcap: [f64; 4] = std::array::from_fn(|w| {
             let axle = w / 2;
-            let pedal = inp.brake * if axle == 0 { br.front_max } else { br.rear_max };
+            let pedal = if axle == 0 { inp.brake * br.front_max } else { br.rear_torque(inp.brake, 0.5 * (x[S + 2] + x[S + 3])) };
             if axle == br.handbrake_axle {
                 pedal + inp.handbrake * br.handbrake_max + rr_cap[w]
             } else {

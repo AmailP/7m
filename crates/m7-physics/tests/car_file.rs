@@ -156,6 +156,19 @@ fn a_bar_that_nothing_takes_is_told() {
     assert!(e.contains("XX"), "{e}");
 }
 
+/// A valve in the rear brake line that lets on more than the line has, whose line has no pressure, or that never cuts in, is a fault.
+#[test]
+fn a_wrong_brake_valve_is_told() {
+    let brakes = "brakes: (";
+    let with = |line: f64, share: f64| said(brakes, &format!("{brakes}rear_valve: (line: {line:?}, cut_in: 2e6, share: {share:?}),"));
+    let e = with(1e7, 1.5);
+    assert!(e.contains("rear_valve: share is 1.5, and it is 1 at most"), "{e}");
+    let e = with(0.0, 0.4);
+    assert!(e.contains("rear_valve") && e.contains("line"), "{e}");
+    let e = with(2e6, 0.4);
+    assert!(e.contains("so it does nothing"), "{e}");
+}
+
 /// A car written out and read again is the same car to the bit.
 #[test]
 fn a_file_written_again_keeps_every_figure() {
