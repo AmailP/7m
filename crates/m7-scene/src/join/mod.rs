@@ -43,6 +43,7 @@ mod things;
 pub use houses::{left_open, Source, PLACE};
 pub use far::{coarse, header, merged, open_water, over_panorama, panorama, waters, Coarse, Lake};
 pub use gone::{houses_at, without};
+pub use land::height_of;
 pub use meets::Square;
 pub use near::MARGIN;
 pub use platforms::decks;

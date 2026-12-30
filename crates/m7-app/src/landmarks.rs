@@ -758,6 +758,39 @@ pub(crate) mod tests {
         [r0, r1].iter().for_each(|r| std::fs::remove_dir_all(r).unwrap());
     }
 
+    /// Where nothing was measured the near ground is the coarser model's, and from far a landmark stands on that same ground: a
+    /// foot without a height would leave nothing of it to be seen.
+    #[test]
+    fn a_landmark_in_a_hole_of_the_survey_is_seen_from_far() {
+        use crate::world_bricks::Bricks;
+        let (c, d) = (cell(), [150.0, 90.0]);
+        let m = middle(c);
+        let foot = [m[0] + d[0], m[1] + d[1]];
+        let (map, mut ground) = crate::made::country_records();
+        // (100 m round it nothing is measured, and the coarser model lies 5 m over the ground)
+        let n = &mut ground.nodes;
+        for at in 0..n.v.len() {
+            let p = [n.i0 + (at % n.ni) as i64, n.k0 + (at / n.ni) as i64].map(|v| v as f64 * m7_open_format::NODE);
+            if dist(p, foot) < 100.0 {
+                n.v[at] = m7_open_format::NONE;
+            }
+        }
+        ground.posts.v.iter_mut().filter(|v| **v != m7_open_format::NONE).for_each(|v| *v += 500);
+        let root = crate::world_folders::set_of("far-hole", crate::world_folders::with_villages(map), ground);
+        put_mill(&root, d, "Ground, shown: Always", &[]);
+        let b = Bricks::open_uncached(&root).unwrap();
+        let near = b.full(c).unwrap().landmarks[0].at.foot[1];
+        assert!((near - 35.0).abs() < 0.1, "near by it stands at {near:.2}");
+        let carried = b.carried(c).unwrap().unwrap();
+        let top = carried.parts[0].1.corners.iter().map(|p| p[1]).fold(f64::NAN, f64::max);
+        assert!((top - near - 9.0).abs() < 0.05, "its top is at {top:.2}, and near by at {:.2}", near + 9.0);
+        // (and the ground drawn under it from far is the same)
+        let own = patches(&b.distant(c).unwrap()).remove(&b.frame.cell(foot[0], foot[1], crate::world_bake::CHUNK_LEVEL).id()).unwrap();
+        let there = drawn_at(&own, [foot[0] + 6.0, foot[1] + 6.0]).unwrap();
+        assert!((there - near).abs() < 0.1, "the ground beside it is at {there:.2}");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     /// The brick that holds the foot has the part, on its own ground; the one beside it knows of it in plan alone.
     #[test]
     fn a_part_is_seated_by_the_brick_of_its_foot() {

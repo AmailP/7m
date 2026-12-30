@@ -636,7 +636,8 @@ impl Bricks {
         let region = self.two.landmarks()?;
         let own = all.iter().filter(|p| region.told[p.told].home == c);
         let parts = own.map(|p| {
-            let at = region.on(p, &|q| ground.at(q));
+            // (over open water, which has no height: at the sea's level, as nothing would be drawn of it otherwise)
+            let at = region.on(p, &|q| Some(ground.at(q)).filter(|y| !y.is_nan()).unwrap_or(0.0));
             (crate::landmarks::chunk_of(&self.frame, &at).id(), crate::placed::triangles(p.part(), &at, true))
         });
         let parts = parts.collect();

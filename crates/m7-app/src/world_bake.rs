@@ -1146,7 +1146,7 @@ mod tests {
         let c = f.cell(at[0], at[1], CHUNK_LEVEL);
         let bb = f.bbox(c).map(|v| (v / 2.0) as i64);
         let nodes = m7_open_format::Nodes::of([bb[0] - 20, bb[2] - 20, bb[1] + 20, bb[3] + 20], |i, k| Some(((hilly(i as f64 * 2.0, k as f64 * 2.0) + 30.0) * 100.0).round() as i32));
-        let all = Carried { ground: crate::world_folders::Measured::of(nodes), fine: [c.id()].into(), parts: Vec::new() };
+        let all = Carried { ground: crate::world_folders::Measured::of(m7_open_format::Ground { nodes, ..Default::default() }, f), fine: [c.id()].into(), parts: Vec::new() };
         let land = Land::new(&road, MID_CELL, true);
         let (mut coarse, mut finer) = (MeshBuilder::new(), MeshBuilder::new());
         let tris = |b: &MeshBuilder| -> Vec<[[f64; 3]; 3]> { b.pos.chunks_exact(3).map(|t| [0, 1, 2].map(|k| [wx(t[k][0]), t[k][1] as f64, wz(t[k][2])])).collect() };

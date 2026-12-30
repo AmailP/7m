@@ -127,23 +127,24 @@ fn by_cell(maps: &[(Cell, Arc<Map>)]) -> Vec<(Cell, &Map)> {
     maps.iter().map(|m| (m.0, &*m.1)).collect()
 }
 
-/// The measured heights of a brick, on its nodes.
-pub(crate) struct Measured(m7_open_format::Nodes);
+/// The heights of a brick, as it has them before anything is laid on its ground: the measured ones, and in the holes of the
+/// survey the coarser model's (`join::height_of`).
+pub(crate) struct Measured(Ground, m7_scene::s2frame::S2Frame);
 
 impl Measured {
-    #[cfg(test)]
-    pub fn of(nodes: m7_open_format::Nodes) -> Measured {
-        Measured(nodes)
+    pub fn of(g: Ground, frame: m7_scene::s2frame::S2Frame) -> Measured {
+        Measured(g, frame)
     }
 
-    /// The height at a place of the frame [m above the sea], between the four nodes round it; NaN where one is missing.
+    /// The height at a place of the frame [m above the sea], between the four nodes round it; NaN where one has none, which
+    /// is open water.
     pub fn at(&self, p: [f64; 2]) -> f64 {
         let q = p.map(|v| v / m7_open_format::NODE);
         let [i, k] = q.map(f64::floor);
         let (s, t) = (q[0] - i, q[1] - k);
         let four = [(0, 0, (1.0 - s) * (1.0 - t)), (1, 0, s * (1.0 - t)), (0, 1, (1.0 - s) * t), (1, 1, s * t)];
         // (a node that has no share need not be there)
-        let node = |(a, b, share): (i64, i64, f64)| if share == 0.0 { 0.0 } else { self.0.get(i as i64 + a, k as i64 + b).map_or(f64::NAN, |v| share * v as f64 / 100.0) };
+        let node = |(a, b, share): (i64, i64, f64)| if share == 0.0 { 0.0 } else { join::height_of(&self.0, &self.1, i as i64 + a, k as i64 + b).map_or(f64::NAN, |v| share * v) };
         four.map(node).iter().sum()
     }
 }
@@ -207,9 +208,9 @@ impl Folders {
         Ok(ground)
     }
 
-    /// The heights of brick `c` as they were measured; None where it has no ground. Read anew each time.
+    /// The heights of brick `c`; None where it has no ground. Read anew each time.
     pub(crate) fn measured(&self, c: Cell) -> Result<Option<Measured>, String> {
-        Ok(self.ground(c)?.map(|g| Measured(g.nodes)))
+        Ok(self.ground(c)?.map(|g| Measured::of(g, m7_open_format::frame_of(c))))
     }
 
     /// The level platforms that come near brick `c`, its own and those of the bricks beside it.
