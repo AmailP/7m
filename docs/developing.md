@@ -135,9 +135,10 @@ Packages:
     -p m7-app -- --ignored village`): every street within `VILLAGE_RADIUS` m, 800 by default,
     of the place of that name in the bricks at DIR, both ways; with `VILLAGE_ONLY=NAME` only
     the drives whose name contains NAME, with `VILLAGE_PROGRESS=1` each drive's start and end
-    on stderr, so that a watch can stop a run whose drive takes too long, with
-    `VILLAGE_WALL_S=N` a drive given up after N s of wall-clock time. The streets of the tests'
-    made-up town are driven on every push;
+    on stderr. The driver's search for a way on ends after a number of poses
+    (`LATTICE_POSES`, `STUCK_POSES` in `village.rs`), not after a time, so a drive ends the same
+    whatever else the machine does. A failing run names each drive that is not clean, with what was wrong and where:
+    latitude and longitude. The streets of the tests' made-up town are driven on every push;
   - what `low` draws in a real place (`M7_WORLD=DIR LOW_NEAR="PLACE;PLACE" cargo test --release
     -p m7-app -- --ignored --nocapture low_keeps_its_budget_round`): the most triangles from a car on any road
     within 500 m of each place, against the limit. The made-up places are counted on every push. And the other `#[ignore]` tests;

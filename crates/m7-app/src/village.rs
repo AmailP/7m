@@ -28,6 +28,17 @@ const R_BULB: f64 = 5.0;
 /// The rear axle's radius round a turning area's keyhole [m].
 const R_TURN: f64 = 4.6;
 
+/// The driver's search for a way on is limited in what it tries, never in time: the same drive ends the same
+/// whatever else the machine does. A pose tried is the car's outline and its wheels held against the walls and the paving at one
+/// place. (Both are choices, from the 329 drives round Cefalù on 30 December 2026.)
+///
+/// One search of the planner for tight spots. (With twice as many, twelve of the hard drives ended as with these: the same
+/// nine got through.)
+const LATTICE_POSES: u64 = 200_000;
+/// All searches since the car last came a metre further. The drives that got through took up to 17,300,000; as many as
+/// this are some minutes.
+const STUCK_POSES: u64 = 20_000_000;
+
 /// A path to follow: world points every metre with the heading there.
 struct Path {
     pts: Vec<[f64; 2]>,
@@ -86,11 +97,11 @@ struct Run {
     off: u64,
     under: u64,
     faults: u32,
-    /// Worst wheel surface met off the paving (for the report), where.
-    off_what: String,
+    /// What was wrong, each thing where it was first met, and where a drive that did not end stopped.
+    wrong: Vec<String>,
     finished: bool,
-    /// Given up at the wall-clock limit (`VILLAGE_WALL_S`).
-    gave_up: bool,
+    /// The most poses the driver tried without coming a metre further (`STUCK_POSES`).
+    tried: u64,
     v_mean: f64,
     v_min_set: f64,
     /// Reversing manoeuvres (multi-point turns).
@@ -180,8 +191,14 @@ struct Pose {
     y: f64,
 }
 
+/// How a place of the scene is written in the results.
+type Where<'a> = dyn Fn([f64; 2]) -> String + Sync + 'a;
+
 /// Drive `path` from its start to its end with the game's simulation (obstacles on).
-fn drive(road: &Arc<RoadScene>, layout: &Layout, sim: &mut Sim, name: &str, path: &Path) -> Run {
+fn drive(road: &Arc<RoadScene>, layout: &Layout, name: &str, path: &Path, place: &Where) -> Run {
+    // (a simulation of its own: nothing of another drive's is left in it)
+    let sim = &mut Sim::new();
+    sim.cones.clear();
     let t = &road.terrain;
     let ok = |s: Surface| {
         paved(s) || (path.gravel && s == Surface::Ground(m7_scene::format::Cover::Gravel))
@@ -209,7 +226,6 @@ fn drive(road: &Arc<RoadScene>, layout: &Layout, sim: &mut Sim, name: &str, path
     for _ in 0..400 {
         sim.tick(&hold);
     }
-    let faults0 = sim.cars[0].faults;
     let wb = sim.cars[0].car.params().wheelbase;
     // The body's outline in the car frame (x forward, z right), and its wheels.
     let (body, wheels, cg_up, rear_x) = {
@@ -287,10 +303,12 @@ fn drive(road: &Arc<RoadScene>, layout: &Layout, sim: &mut Sim, name: &str, path
         Pose { x, z, h: h1, y }
     };
     // (no plan found: a deeper, wider search)
-    static BIG: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    let big = std::cell::Cell::new(false);
     // (a car wedged with no move free: the tyres' contact 0.25 m inside the paving, no outer
     // margin; the body only kept 6 cm clear)
-    static RELAX: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    let relax = std::cell::Cell::new(false);
+    // (the poses tried so far, and how many the search under way may come to)
+    let (tried, limit) = (std::cell::Cell::new(0u64), std::cell::Cell::new(u64::MAX));
     let blocked_at = |p0: Pose, l: f64, kap: f64| -> bool {
         let place = |p: Pose| {
             move |q: [f64; 2]| {
@@ -312,7 +330,7 @@ fn drive(road: &Arc<RoadScene>, layout: &Layout, sim: &mut Sim, name: &str, path
         let yb = |p: Pose| [p.y + 0.02, p.y + 0.85];
         let now = place(p0);
         // (the contact centre 0.05 m out: a steered wheel's patch moves a little)
-        let inset = if RELAX.load(std::sync::atomic::Ordering::Relaxed) {
+        let inset = if relax.get() {
             0.25
         } else {
             0.10
@@ -325,17 +343,18 @@ fn drive(road: &Arc<RoadScene>, layout: &Layout, sim: &mut Sim, name: &str, path
             .collect();
         let steps = (l.abs() / 0.25).ceil().max(1.0) as usize;
         (1..=steps).any(|k| {
+            tried.set(tried.get() + 1);
             let p = arc(p0, l * k as f64 / steps as f64, kap);
             let at = place(p);
             let wh = wheels.iter().enumerate().find(|(j, &w)| {
                 !on(at(centre(w)), p.y)
-                    || (!RELAX.load(std::sync::atomic::Ordering::Relaxed)
+                    || (!relax.get()
                         && wheel_ok_now[*j]
                         && !on(at(w), p.y))
             });
             let bo = body.iter().enumerate().find(|(j, &b)| {
                 let c = clearance(layout, at(b), yb(p));
-                (!RELAX.load(std::sync::atomic::Ordering::Relaxed)
+                (!relax.get()
                     && c < 0.15
                     && c < body_now[*j] - 0.005)
                     || (c < 0.06 && c <= body_now[*j])
@@ -388,20 +407,6 @@ fn drive(road: &Arc<RoadScene>, layout: &Layout, sim: &mut Sim, name: &str, path
     // (the goal: a pose from which some steering drives 2 m on, free, along the path:
     // ending within 1.8 m of it, heading along it, further on)
     let strict = std::cell::Cell::new(true);
-    // (`VILLAGE_WALL_S=N`: a drive is given up, unfinished, after N s of wall-clock time,
-    // checked every tick and inside the manoeuvre's beam search; a lane too narrow for the
-    // car can keep the planner searching for an hour)
-    let deadline = match std::env::var("VILLAGE_WALL_S") {
-        Ok(v) => match v.parse::<f64>() {
-            Ok(w) if w.is_finite() && w > 0.0 => {
-                Some(std::time::Instant::now() + std::time::Duration::from_secs_f64(w))
-            }
-            _ => panic!("VILLAGE_WALL_S={v:?}: a number of seconds above 0"),
-        },
-        Err(_) => None,
-    };
-    let past = |d: Option<std::time::Instant>| d.is_some_and(|d| std::time::Instant::now() > d);
-
     let goal_at = |p: Pose, i: usize| {
         let (_, j, d, he) = pursue(p, i);
         // (near the path and headed along it, or closing in on both within 2 m ahead)
@@ -433,8 +438,7 @@ fn drive(road: &Arc<RoadScene>, layout: &Layout, sim: &mut Sim, name: &str, path
             he + 0.5 * d - 0.1 * (j as f64 - i as f64)
         };
         let mut beam: Vec<(Pose, Vec<(f64, f64, f64)>)> = vec![(p0, Vec::new())];
-        let big = BIG.load(std::sync::atomic::Ordering::Relaxed);
-        for depth in 0..if big { 18 } else { 10 } {
+        for depth in 0..if big.get() { 18 } else { 10 } {
             let dir = if depth % 2 == 0 {
                 first_dir
             } else {
@@ -442,7 +446,7 @@ fn drive(road: &Arc<RoadScene>, layout: &Layout, sim: &mut Sim, name: &str, path
             };
             let mut next: Vec<(f64, Pose, Vec<(f64, f64, f64)>)> = Vec::new();
             for (p, segs) in &beam {
-                if past(deadline) {
+                if tried.get() > limit.get() {
                     return None;
                 }
                 for st in [-1.0, -0.5, 0.0, 0.5, 1.0] {
@@ -469,7 +473,7 @@ fn drive(road: &Arc<RoadScene>, layout: &Layout, sim: &mut Sim, name: &str, path
                 return None;
             }
             next.sort_by(|a, b| a.0.total_cmp(&b.0));
-            next.truncate(if big { 200 } else { 60 });
+            next.truncate(if big.get() { 200 } else { 60 });
             beam = next.into_iter().map(|x| (x.1, x.2)).collect();
         }
         None
@@ -480,7 +484,7 @@ fn drive(road: &Arc<RoadScene>, layout: &Layout, sim: &mut Sim, name: &str, path
     // checked with the body's outline against walls, buildings and posts and the wheels
     // against the paving's edge (`blocked_at`); cost the length driven, 2 m per change of
     // direction and a little per change of steering; to the first pose from which the path
-    // is in reach (`goal_at`). Time-boxed (0.8 s); the arcs merged into legs.
+    // is in reach (`goal_at`), or none within `LATTICE_POSES`; the arcs merged into legs.
     let plan_hybrid = |p0: Pose, i: usize| -> Option<Vec<(f64, f64, f64)>> {
         use std::collections::{BinaryHeap, HashMap};
         #[derive(PartialEq)]
@@ -521,10 +525,10 @@ fn drive(road: &Arc<RoadScene>, layout: &Layout, sim: &mut Sim, name: &str, path
         let mut open = BinaryHeap::new();
         open.push(Open(heur(&p0), 0));
         best.insert(key(&p0), 0.0);
-        let t0 = std::time::Instant::now();
+        let most = limit.get().min(tried.get() + LATTICE_POSES);
         let mut found = None;
         while let Some(Open(_, k)) = open.pop() {
-            if t0.elapsed().as_secs_f64() > 0.8 {
+            if tried.get() > most {
                 break;
             }
             let (p, g, _, pd, ps) = nodes[k];
@@ -614,15 +618,18 @@ fn drive(road: &Arc<RoadScene>, layout: &Layout, sim: &mut Sim, name: &str, path
         );
     }
     let t0 = sim.cars[0].car.time();
+    // (the poses tried since the car last came a metre further)
+    let mut since = 0u64;
     // (each manoeuvre gives 20 s more, each leg of it 15 s)
     while sim.cars[0].car.time() - t0
         < (t_max + 20.0 * manoeuvres as f64 + 15.0 * legs as f64).min(1200.0)
     {
-        if past(deadline) {
-            run.gave_up = true;
+        let cg = sim.cars[0].car.cg_position();
+        // (a fault stops the car and its clock)
+        if let Some(why) = &sim.cars[0].fault {
+            run.wrong.push(format!("{why} at {} after {i} m", place([cg.x, cg.z])));
             break;
         }
-        let cg = sim.cars[0].car.cg_position();
         // Progress: the nearest path point a little ahead of the last.
         let mut best = (f64::INFINITY, i);
         for k in i..(i + 12).min(n) {
@@ -630,6 +637,9 @@ fn drive(road: &Arc<RoadScene>, layout: &Layout, sim: &mut Sim, name: &str, path
             if d < best.0 {
                 best = (d, k);
             }
+        }
+        if best.1 > i {
+            since = 0;
         }
         i = best.1;
         if i + 2 >= n {
@@ -809,6 +819,8 @@ fn drive(road: &Arc<RoadScene>, layout: &Layout, sim: &mut Sim, name: &str, path
                 steer = steer_hold;
                 if v.abs() < 0.02 {
                     let p = pose_of(sim);
+                    let before = tried.get();
+                    limit.set(before + (STUCK_POSES - since));
                     if (dir < 0.0 || dir2.abs() > 1.5) && goal_at(p, i).is_some() {
                         plan = vec![(1.0, steer_hold, 0.0)];
                     } else {
@@ -834,23 +846,14 @@ fn drive(road: &Arc<RoadScene>, layout: &Layout, sim: &mut Sim, name: &str, path
                                         let r = plan_turn(p, i, -dir)
                                             .or_else(|| plan_turn(p, i, dir))
                                             .or_else(|| {
-                                                BIG.store(
-                                                    true,
-                                                    std::sync::atomic::Ordering::Relaxed,
-                                                );
+                                                big.set(true);
                                                 let r = plan_turn(p, i, -dir)
                                                     .or_else(|| plan_turn(p, i, dir))
                                                     .or_else(|| {
-                                                        RELAX.store(
-                                                            true,
-                                                            std::sync::atomic::Ordering::Relaxed,
-                                                        );
+                                                        relax.set(true);
                                                         let r = plan_turn(p, i, -dir)
                                                             .or_else(|| plan_turn(p, i, dir));
-                                                        RELAX.store(
-                                                            false,
-                                                            std::sync::atomic::Ordering::Relaxed,
-                                                        );
+                                                        relax.set(false);
                                                         r
                                                     })
                                                     .or_else(|| {
@@ -862,10 +865,7 @@ fn drive(road: &Arc<RoadScene>, layout: &Layout, sim: &mut Sim, name: &str, path
                                                                 .or_else(|| plan_turn(p, ib, dir))
                                                         })
                                                     });
-                                                BIG.store(
-                                                    false,
-                                                    std::sync::atomic::Ordering::Relaxed,
-                                                );
+                                                big.set(false);
                                                 r
                                             });
                                         strict.set(true);
@@ -884,6 +884,9 @@ fn drive(road: &Arc<RoadScene>, layout: &Layout, sim: &mut Sim, name: &str, path
                             println!("  PLAN at ({:.2},{:.2}) i {i}: {plan:?}", p.x, p.z);
                         }
                     }
+                    since = (since + tried.get() - before).min(STUCK_POSES);
+                    run.tried = run.tried.max(since);
+                    limit.set(u64::MAX);
                     if plan.is_empty() {
                         stuck = true;
                     } else {
@@ -902,8 +905,6 @@ fn drive(road: &Arc<RoadScene>, layout: &Layout, sim: &mut Sim, name: &str, path
             }
         }
         if stuck {
-            // (the planner's search ended at the wall-clock limit: given up, not stuck)
-            run.gave_up |= past(deadline);
             break;
         }
         if trace && mode != last_mode {
@@ -1001,13 +1002,19 @@ fn drive(road: &Arc<RoadScene>, layout: &Layout, sim: &mut Sim, name: &str, path
                     }
                 }
             }
+            if run.contact == 0 {
+                run.wrong.push(format!("touches something solid at {} after {i} m", place([cg.x, cg.z])));
+            }
             run.contact += 1;
         }
         let tel = sim.cars[0].car.telemetry();
         if tel.underbody_force > 0.0 {
+            if run.under == 0 {
+                run.wrong.push(format!("its underside touches the ground at {} after {i} m", place([cg.x, cg.z])));
+            }
             run.under += 1;
         }
-        let mut off = false;
+        let (mut off, mut first) = (false, false);
         for w in &tel.wheels {
             if w.fz <= 0.0 {
                 continue;
@@ -1018,11 +1025,9 @@ fn drive(road: &Arc<RoadScene>, layout: &Layout, sim: &mut Sim, name: &str, path
                 if trace && run.off % 40 == 0 {
                     println!("  OFF {s:?} wheel ({:.2},{:.2}) cg ({:.2},{:.2}) i {i} mode {mode:?} steer {steer:+.2} v {v:.2} blocked-now {}", w.contact.x, w.contact.z, cg.x, cg.z, blocked(sim, 0.01, 0.0));
                 }
-                if run.off_what.is_empty() {
-                    run.off_what = format!(
-                        "{s:?} at ({:.1}, {:.1}) after {:.0} m",
-                        w.contact.x, w.contact.z, i as f64
-                    );
+                if run.off == 0 && !first {
+                    first = true;
+                    run.wrong.push(format!("a wheel on {s:?} at {} after {i} m", place([w.contact.x, w.contact.z])));
                 }
             }
         }
@@ -1030,17 +1035,17 @@ fn drive(road: &Arc<RoadScene>, layout: &Layout, sim: &mut Sim, name: &str, path
             run.off += 1;
         }
     }
-    run.faults = sim.cars[0].faults - faults0;
+    run.faults = sim.cars[0].faults;
     run.turns = manoeuvres;
     if !run.finished {
         let cg = sim.cars[0].car.cg_position();
-        run.off_what = format!(
-            "stopped at ({:.1}, {:.1}) after {i} m, {mode:?}{}; {}",
-            cg.x,
-            cg.z,
-            if stuck { ", no manoeuvre found" } else { "" },
-            run.off_what
-        );
+        let why = match (stuck, since >= STUCK_POSES) {
+            _ if run.faults > 0 => "the physics stopped it",
+            (true, true) => "no way on in as much as it may try",
+            (true, false) => "no manoeuvre found",
+            _ => "still under way at the end of its time",
+        };
+        run.wrong.push(format!("stops at {} after {i} m of {length:.0}: {why}", place([cg.x, cg.z])));
     }
     run.v_mean = vsum / run.ticks.max(1) as f64 / KMH;
     run
@@ -1232,7 +1237,7 @@ fn plans(road: &RoadScene) -> Vec<(String, Path)> {
 
 /// Every street drive of `road` whose path `keep` takes, run on as many threads as there are
 /// cores (up to 10). `VILLAGE_ONLY=NAME`: only those whose name contains NAME.
-fn run_all(road: &Arc<RoadScene>, keep: &(dyn Fn(&Path) -> bool + Sync)) -> Vec<Run> {
+fn run_all(road: &Arc<RoadScene>, keep: &(dyn Fn(&Path) -> bool + Sync), place: &Where) -> Vec<Run> {
     let only = std::env::var("VILLAGE_ONLY").ok();
     let layout = Layout::road_scene(road);
     let plans: Vec<(String, Path)> = plans(road)
@@ -1247,21 +1252,18 @@ fn run_all(road: &Arc<RoadScene>, keep: &(dyn Fn(&Path) -> bool + Sync)) -> Vec<
     std::thread::scope(|sc| {
         for _ in 0..threads {
             sc.spawn(|| {
-                let mut sim = Sim::new();
-                sim.cones.clear();
                 loop {
                     let k = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                     let Some((name, path)) = plans.get(k) else {
                         break;
                     };
-                    // (`VILLAGE_PROGRESS=1`: each drive's start and end on stderr, for a
-                    // watch that stops a run whose drive takes too long)
+                    // (`VILLAGE_PROGRESS=1`: each drive's start and end on stderr)
                     let progress = std::env::var_os("VILLAGE_PROGRESS").is_some();
                     let t0 = std::time::Instant::now();
                     if progress {
                         eprintln!("VILLAGE START {name}");
                     }
-                    let r = drive(road, &layout, &mut sim, name, path);
+                    let r = drive(road, &layout, name, path, place);
                     if progress {
                         eprintln!("VILLAGE DONE {name} in {:.0} s", t0.elapsed().as_secs_f64());
                     }
@@ -1275,14 +1277,11 @@ fn run_all(road: &Arc<RoadScene>, keep: &(dyn Fn(&Path) -> bool + Sync)) -> Vec<
     v.into_iter().map(|x| x.1).collect()
 }
 
-fn report(runs: &[Run]) -> usize {
-    let mut bad = 0;
+/// Every drive printed, then each that is not clean with what was wrong and where; those fail the test.
+fn report(runs: &[Run]) {
     for r in runs {
-        if !r.clean() {
-            bad += 1;
-        }
         println!(
-            "{} {:<52} {:>5.0} m  mean {:>4.1} km/h (target min {:>4.1})  reversing {:>2}  contact {:>5}  off-paving {:>5}  underbody {:>4}  faults {}  {}{}",
+            "{} {:<52} {:>5.0} m  mean {:>4.1} km/h (target min {:>4.1})  reversing {:>2}  contact {:>5}  off-paving {:>5}  underbody {:>4}  faults {}  at most {} poses tried on one metre",
             if r.clean() { "ok " } else { "BAD" },
             r.name,
             r.length,
@@ -1293,24 +1292,13 @@ fn report(runs: &[Run]) -> usize {
             r.off,
             r.under,
             r.faults,
-            if r.finished {
-                ""
-            } else if r.gave_up {
-                "GAVE UP (VILLAGE_WALL_S) "
-            } else {
-                "NOT FINISHED "
-            },
-            r.off_what
+            r.tried,
         );
     }
+    let bad: Vec<String> = runs.iter().filter(|r| !r.clean()).map(|r| format!("{}: {}", r.name, r.wrong.join("; "))).collect();
     let total: f64 = runs.iter().map(|r| r.length).sum();
-    println!(
-        "{} runs, {:.1} km, {} not clean",
-        runs.len(),
-        total / 1000.0,
-        bad
-    );
-    bad
+    println!("{} runs, {:.1} km, {} not clean", runs.len(), total / 1000.0, bad.len());
+    assert!(bad.is_empty(), "{} of {} street drives are not clean:\n{}", bad.len(), runs.len(), bad.join("\n"));
 }
 
 /// The car's turning circle and underbody clearance, from the model (the road setup):
@@ -1532,9 +1520,9 @@ fn keyhole(
 #[test]
 fn village_made_up_every_street_both_ways() {
     let road = Arc::new(RoadScene::made(crate::made::town()));
-    let runs = run_all(&road, &|_| true);
+    let runs = run_all(&road, &|_| true, &|p| format!("({:.1}, {:.1})", p[0], p[1]));
     assert!(std::env::var_os("VILLAGE_ONLY").is_some() || runs.len() >= 14, "{} drives", runs.len());
-    assert_eq!(report(&runs), 0, "street drives with contact, off the paving, underbody contact or faults");
+    report(&runs);
 }
 
 /// The game's own simulation step (`Sim::tick`: the car on the town's ground among its obstacles) with the brakes on, on
@@ -1587,7 +1575,11 @@ fn village_near_a_place_every_street_both_ways() {
     });
     let c = b.frame.local_of(m7_scene::s2cell::xyz_of_latlon(place.at[0], place.at[1]));
     let near = |p: &Path| p.pts.iter().any(|q| (q[0] - c[0]).hypot(q[1] - c[1]) < radius);
-    let runs = run_all(&road, &near);
+    let place = |p: [f64; 2]| {
+        let [lat, lon] = m7_scene::s2cell::latlon_of_xyz(b.frame.xyz(p[0], p[1]));
+        format!("{lat:.6}, {lon:.6}")
+    };
+    let runs = run_all(&road, &near, &place);
     assert!(!runs.is_empty(), "no streets within {radius} m of {name}");
-    assert_eq!(report(&runs), 0, "street drives with contact, off the paving, underbody contact or faults");
+    report(&runs);
 }

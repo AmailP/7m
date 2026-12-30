@@ -3630,7 +3630,7 @@ mod tests {
     /// read, a zip and a folder read. The first address asked for is the online bricks' index,
     /// once the switch is set to online; there is no other place a host is asked
     /// (`world_fetch`'s `call`, refused in the tests). In a process of its own: the list of
-    /// the hosts asked and the world opened last are the process's.
+    /// the hosts asked is the process's.
     #[test]
     fn no_host_is_asked_before_the_switch_is_set_to_online() {
         use bevy::ecs::system::RunSystemOnce;
