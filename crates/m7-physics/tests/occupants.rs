@@ -125,8 +125,8 @@ fn roll_stiffness(car: &Car) -> f64 {
         let k = i.wheel_rate[axle];
         let own = k * t * t / 2.0;
         let suspension = match &p.axle(axle).suspension {
-            Suspension::DoubleWishbone(_) | Suspension::MacPherson(_) | Suspension::TwinTrailingArm(_) => own + p.arb(axle) * t * t,
-            Suspension::SemiTrailing(_) | Suspension::SwingAxle(_) => own,
+            Suspension::DoubleWishbone(_) | Suspension::MacPherson(_) | Suspension::TwinTrailingArm(_) | Suspension::SemiTrailing(_) => own + p.arb(axle) * t * t,
+            Suspension::SwingAxle(_) => own,
             Suspension::TransverseLeaf(tl) => own + tl.leaf_coupling * (i.motion_ratio[2 * axle] * t).powi(2),
             Suspension::TwistBeam(tb) => {
                 let d = node(&tb.bush_node) - tb.wheel_centre;

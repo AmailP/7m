@@ -298,6 +298,10 @@ pub struct SemiTrailing {
     /// Damper: lower mount on the arm and top frame node (base name).
     pub damper_body: Vector3<f64>,
     pub damper_node: String,
+    /// Frame nodes (without side suffix) that take the moment of an anti-roll bar between the arms and the body: its mounts, and a
+    /// second pair off their line. None: no bar.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bar_nodes: Option<(String, String)>,
     /// Arm, hub, brake, wheel and tyre, outer half of the half shaft, shares of spring and
     /// damper.
     pub mass: f64,
@@ -535,8 +539,9 @@ impl Suspension {
                 lower(&la.eye_node, &la.shackle_node)
             }
             Suspension::DeDion(dd) => dd.bar_nodes.as_ref().and_then(|(mount, second)| lower(mount, second)),
+            Suspension::SemiTrailing(st) => st.bar_nodes.as_ref().and_then(|(mount, second)| lower(mount, second)),
             // The twist beam's torsion is internal to the axle (see `crate::twist`).
-            Suspension::LeafAxle(_) | Suspension::SteeredLeafAxle(_) | Suspension::SemiTrailing(_) | Suspension::TwistBeam(_) => None,
+            Suspension::LeafAxle(_) | Suspension::SteeredLeafAxle(_) | Suspension::TwistBeam(_) => None,
             // No rear bar on the four-link axle as built (a bar would need its own mounts).
             Suspension::FourLink(_) => None,
             // A bar between the lower arms: reacted at the torsion tubes' ends.
@@ -588,7 +593,11 @@ impl Suspension {
                 all
             }
             Suspension::TransverseLeaf(s) => vec![("clamp_node", s.clamp_node.as_str()), ("rail_node", s.rail_node.as_str()), ("upper_front_node", s.upper_front_node.as_str()), ("upper_rear_node", s.upper_rear_node.as_str()), ("rack_node", s.rack_node.as_str()), ("damper_node", s.damper_node.as_str())],
-            Suspension::SemiTrailing(s) => vec![("inner_node", s.inner_node.as_str()), ("outer_node", s.outer_node.as_str()), ("spring_node", s.spring_node.as_str()), ("damper_node", s.damper_node.as_str())],
+            Suspension::SemiTrailing(s) => {
+                let mut all = vec![("inner_node", s.inner_node.as_str()), ("outer_node", s.outer_node.as_str()), ("spring_node", s.spring_node.as_str()), ("damper_node", s.damper_node.as_str())];
+                all.extend(s.bar_nodes.iter().flat_map(|(mount, second)| [("bar_nodes", mount.as_str()), ("bar_nodes", second.as_str())]));
+                all
+            }
             Suspension::TwistBeam(s) => vec![("bush_node", s.bush_node.as_str()), ("spring_node", s.spring_node.as_str()), ("damper_node", s.damper_node.as_str())],
             Suspension::FourLink(s) => vec![("lower_node", s.lower_node.as_str()), ("upper_node", s.upper_node.as_str()), ("spring_node", s.spring_node.as_str()), ("damper_node", s.damper_node.as_str())],
             Suspension::TwinTrailingArm(s) => vec![("upper_pivot_node", s.upper_pivot_node.as_str()), ("lower_pivot_node", s.lower_pivot_node.as_str()), ("rack_node", s.rack_node.as_str()), ("damper_node", s.damper_node.as_str())],

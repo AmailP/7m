@@ -17,6 +17,7 @@
   paints of her own.
 - **Turbochargers.** An engine in a car's file can have one (`turbo:`): the rotor's speed and the boost follow from the exhaust, so the
   boost comes late at low revs and quickly at high ones. No car had one before; the others drive as they did.
+- Semi-trailing arms can carry an anti-roll bar.
 - A car's file can bring its own paints, by name and colour (`own_colours`).
 - `7m --headless [S]` lets the car drive itself without a window or a picture and prints how it went: where it left the
   asphalt, what it hit, where ground is missing. `--log FILE` keeps the recording.

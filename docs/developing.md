@@ -497,8 +497,8 @@ know is a fault.
   ahead of the axle or behind it) and whose `knuckles` may have a stop (`stop_deg`, the lock; `rack_travel` is then the way to
   it and the margin the axle's movement needs, for the steering input past the stop does nothing); a low range is `low_range: (ratio: .., efficiency: ..)` in the `transfer`; power
   assistance is `assist: (max: .., full_at: ..)` in the `steering`. `crates/m7-physics/tests/data/steered-axle.ron`
-  has all three. An anti-roll bar on a De Dion axle is the axle's `anti_roll_bar:` with `bar_nodes: (mounts, second)` in
-  `DeDion(..)`: two pairs of the chassis' nodes, named without their side, that take its reaction, the bar's mounts and a pair off
+  has all three. An anti-roll bar on a De Dion axle or on semi-trailing arms is the axle's `anti_roll_bar:` with
+  `bar_nodes: (mounts, second)` in `DeDion(..)` or `SemiTrailing(..)`: two pairs of the chassis' nodes, named without their side, that take its reaction, the bar's mounts and a pair off
   their line. A bar without them is a fault.
   A valve in the rear brake line is `rear_valve: (line: .., cut_in: .., share: .., cut_in_per_travel: ..)` in `brakes`: the pressure at
   full pedal, the pressure at which it cuts in, what it lets on of the rise beyond (0 a limiter, 1 no valve), and, for one that feels

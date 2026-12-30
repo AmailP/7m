@@ -2,6 +2,7 @@
 //! again keeps, and that a player's change is taken on every car.
 
 use m7_physics::car_file::{notation, CarFile};
+use m7_physics::nalgebra::Vector3;
 use m7_physics::Car;
 
 #[path = "common/folders.rs"]
@@ -167,6 +168,37 @@ fn a_wrong_brake_valve_is_told() {
     assert!(e.contains("rear_valve") && e.contains("line"), "{e}");
     let e = with(2e6, 0.4);
     assert!(e.contains("so it does nothing"), "{e}");
+}
+
+/// Semi-trailing arms take a bar as a De Dion axle does, where `bar_nodes` says.
+#[test]
+fn semi_trailing_arms_take_a_bar() {
+    let read = |bar: &str, nodes: &str| {
+        let text = text("piera");
+        let (front, rear) = text.split_once("        rear: (").expect("a rear axle");
+        let text = format!("{front}        rear: (\n            anti_roll_bar: {bar},{}", rear.replacen("damper_node: \"RD\",", &format!("damper_node: \"RD\", {nodes}"), 1));
+        CarFile::read("piera/car.ron", &text).map_err(|e| e.to_string())
+    };
+    let e = read("3000.0", "").map(|_| ()).unwrap_err();
+    assert!(e.contains("rear suspension: nothing takes its anti_roll_bar"), "{e}");
+    let e = read("3000.0", "bar_nodes: (\"PO\", \"XX\"),").map(|_| ()).unwrap_err();
+    assert!(e.contains("XX"), "{e}");
+    // Leaned on by a moment, she leans less with the bar than without.
+    let lean = |bar: &str| {
+        let mut car = Car::new(read(bar, "bar_nodes: (\"PO\", \"SP\"),").expect("taken").params());
+        for _ in 0..1500 {
+            let up = 600.0;
+            let cg = car.cg_position();
+            car.add_external_force(Vector3::new(0.0, up, 0.0), cg + Vector3::new(0.0, 0.0, 0.5));
+            car.add_external_force(Vector3::new(0.0, -up, 0.0), cg + Vector3::new(0.0, 0.0, -0.5));
+            car.step(1e-3, &Default::default());
+        }
+        let d = car.telemetry().coil_defl;
+        d[2] - d[3]
+    };
+    let (without, with) = (lean("0.0"), lean("6000.0"));
+    println!("difference of the rear springs' travel: {without:.4} without, {with:.4} with");
+    assert!(without > 1e-3 && with < 0.95 * without && with > 0.0, "{without} {with}");
 }
 
 /// A car written out and read again is the same car to the bit.
