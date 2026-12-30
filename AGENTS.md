@@ -280,7 +280,21 @@ follow them; "A car's folder" in `docs/developing.md` has the format.
    - `incidents.rs`: the comment listing the cars whose contact it has been checked on.
    - No car is named in the game's code, its help, the tuning server or the web page: they read the folders.
      `crates/m7-app/tests/no_car_names.rs` holds that.
-6. **Docs**: manual ("Choosing a car"), README, CHANGELOG "Unreleased",
+6. **Recorded values**: the tests hold every car to values a command writes, in a folder of its own,
+   `crates/m7-app/tests/recorded/<key>/`. Write the new car's, on a Mac with Apple silicon, and look at them in the diff; the other cars'
+   files stay as they are:
+
+   ```sh
+   M7_RECORD_CONTROLS=<key> scripts/slot.py small cargo test --profile quick -p m7-app --bin 7m -- todays_shaping_is_reproduced --nocapture
+   M7_RECORD_DRAWN=<key> scripts/slot.py small cargo test --profile quick -p m7-app --bin 7m -- what_each_car_draws --nocapture
+   M7_RECORD_SELFTEST=<key> scripts/slot.py small cargo test --profile quick -p m7-app --test selftest_lines -- the_self_test_prints_the_saved_lines --nocapture
+   ```
+
+   Each says which files it wrote anew. The tests that go through every car find it by its folder. Written by hand are its line in
+   `packaging/models.txt`, its place among the tests' parked kinds if it is parked too (`VehicleKind::ALL` in `vehicles/in_code.rs`), its own tests, its handbrake's
+   in `tests/handbrake.rs`, and its name where it does something else than the others (`BEACHED_ASTRIDE` in `course_tests.rs`, say): the test
+   that finds this fails and says so.
+7. **Docs**: manual ("Choosing a car"), README, CHANGELOG "Unreleased",
    `docs/design.md` for the model and its limits, `docs/developing.md` for new options.
 
 ## Adding a challenge

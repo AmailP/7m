@@ -1176,10 +1176,10 @@ a tolerance written beside them with its basis:
 |---|---|---|
 | `m7-physics`, `regression` (la Scheggia's trace) | her state after each second of 13 drives, `tests/data/scheggia-values.txt` | by quantity: place 6e-11 m, wheel speed 3.5e-11 rad/s |
 | `effects::`, `one_cars_marks_are_the_same_to_the_bit` | averages, in the test | 3e-12 |
-| `controls_parity` | averages, `controls_values.txt` | 1e-14, of a lock up to 4 last digits away (`LOCK_DIGITS`) |
+| `controls_parity` | averages, `controls_values.txt` of each car | 1e-14, of a lock up to 4 last digits away (`LOCK_DIGITS`) |
 | `lot_guard_tests`, `lot_brick` | averages, `NEAR` | 1e-12 |
-| `what_each_car_draws` | sums of averages, `car_view/drawn_values.txt` | 1e-5 |
-| `what_each_car_draws`, the body's triangles | sums of cosines, `car_view/drawn_triangles.txt` | 0.01 (`TRIANGLES_NEAR`) |
+| `what_each_car_draws` | sums of averages, `drawn_values.txt` of each car | 1e-5 |
+| `what_each_car_draws`, the body's triangles | sums of cosines, `drawn_triangles.txt` of each car | 0.01 (`TRIANGLES_NEAR`) |
 | `selftest_lines` | the saved lines themselves | one unit of a decimal's last digit |
 
 An average (`crates/m7-physics/tests/common/near.rs`) does not see a change smaller than its
@@ -1189,12 +1189,24 @@ figures one at a time, four by a hundred-millionth and a spring's perch by 1e-10
 drives whose hashes hold, with
 `M7_REGRESSION_VALUES=1 cargo test --release -p m7-physics --test regression roadster`.
 
+What is recorded of a car is in a folder of its own, `crates/m7-app/tests/recorded/<key>/`, written by the test that reads it when
+its variable names the car (`all`: every car):
+
+| Variable | Test | Files |
+|---|---|---|
+| `M7_RECORD_CONTROLS` | `todays_shaping_is_reproduced` | `controls_parity.json`, `controls_values.txt` |
+| `M7_RECORD_DRAWN` | `what_each_car_draws` | `drawn_digests.txt`, `drawn_values.txt`, `drawn_triangles.txt` |
+| `M7_RECORD_SELFTEST` | `selftest_lines` | `selftest_lines.txt`; the lines of no car are in `tests/data/selftest-lines.txt` |
+
+A run that writes says of each file whether it changed. A car without its files fails these tests, and `every_car_has_its_recorded_files`, with
+the command that writes them.
+
 ### The controls parity record
 
 `controls_parity` (`crates/m7-app/src/controls_parity.rs`) holds what the input shaping
 makes of scripted keys, stick, touch, wheel and pedals: per car and case, a hash of every
 tick's `Controls` (their bits), with a few values beside it to read when one differs. It has
-no physics in it, so it changes only with the shaping. The record,
+no physics in it, so it changes only with the shaping. The record, each car's
 `controls_parity.json`, is compared on a macOS build on Apple silicon, where it was made; every
 system compares the averages in `controls_values.txt`, written with it. A car's full lock comes
 from the system's own sines, so averages that differ are compared again with the lock moved by up
@@ -1202,7 +1214,7 @@ to 4 of its last digits, and hold if one of these gives them (`LOCK_DIGITS`).
 
 ```sh
 cargo test --release -p m7-app -- controls_parity                                  # compare
-M7_RECORD_CONTROLS_PARITY=1 cargo test --release -p m7-app -- controls_parity      # record
+M7_RECORD_CONTROLS=all cargo test --release -p m7-app -- todays_shaping           # record
 ```
 
 Record only from code whose shaping is unchanged (a new car or case is added to the
@@ -1220,15 +1232,13 @@ hidden, what casts a shadow), so it tells whether a change of the
 code changes a car's picture, which two runs of one build do not to the last pixel. A row changes
 with a deliberate change to what it is drawn from: that car's file, its physics at rest (where the
 wheels, the links and the body on them stand), or the lot's start point, where it is put down. Then
-put zeros in it, run the test, and copy the table it prints, then write the
-values with `M7_RECORD_DRAWN_VALUES=1`. The digests are compared on a macOS build on Apple silicon,
+write the car's rows anew with `M7_RECORD_DRAWN=<key>`. The digests are compared on a macOS build on Apple silicon,
 where they are recorded; the values on every system.
 
 The digests also change when a part of the body becomes a node of its own, though the picture is
 the same. So the test compares each car's body a third way, as one set of triangles with their
 places, normals, colours and materials, whichever node each is in (`drawn_triangles.txt`): when
-only the digests and the values differ, the same triangles are drawn from other pieces. When the
-picture is meant to change, `M7_RECORD_DRAWN_TRIANGLES=1` writes the triangles anew.
+only the digests and the values differ, the same triangles are drawn from other pieces.
 
 ```sh
 cargo test --release -p m7-app -- what_each_car_draws --nocapture

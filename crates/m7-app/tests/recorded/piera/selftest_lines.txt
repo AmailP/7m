@@ -1,0 +1,7 @@
+  la Piera launch: 3 s full throttle -> 22.2 km/h in gear 1, at x = -71.8 m
+  la Piera gearbox: 1 > 2 with the assist in 1.98 s (shown on the HUD for 1.98 s, dogs clashing at up to 0 /s), 2 > 1 at 32 km/h refused 1 time(s) (SHIFT REFUSED: that gear would over-rev the engine at this speed), gear 2 kept
+  la Piera slalom: 7 cones 10 m apart at 22 km/h in 26.3 s, peak lateral 0.46 g, off the line by up to 0.20 m, 0.01 m off the centre line after the last cone, rear camber up to 1.7 / 1.7 deg, cones touched 0
+  la Piera brake: 0-40 km/h in 8.6 s, stop in 9.5 m (1.6 s), heading at rest -1.1 deg (straight ahead: 0)
+  la Piera speed bump 30 km/h: 10.0 s, max 27.8 km/h, wheel ground max [0.060 0.060 0.060 0.060] m, peak Fz [2766 2533 3711 3472] N, underbody 0 N, end (2.0, 48.2) up 1.000, origin 0.001 m above ground
+  la Piera square 120 mm kerb at walking pace: 8.0 s, max 4.0 km/h, wheel ground max [0.120 0.120 0.000 0.000] m, peak Fz [2329 2113 3128 2879] N, underbody 0 N, end (88.0, 15.7) up 0.997, origin -0.056 m above ground
+  la Piera totals: 75.6 s simulated, max speed 40 km/h, max lat 0.46 g, lowest frame node 0.033 m, max beam strain 1.2e-4, NaN resets 0, physics faults 0

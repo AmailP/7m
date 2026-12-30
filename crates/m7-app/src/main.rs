@@ -48,6 +48,9 @@ mod folders;
 #[cfg(test)]
 #[path = "../../m7-physics/tests/common/near.rs"]
 mod near;
+#[cfg(test)]
+#[path = "../tests/common/recorded.rs"]
+mod recorded;
 mod courses;
 mod control;
 mod control_web;
