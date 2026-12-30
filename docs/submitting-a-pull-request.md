@@ -66,6 +66,7 @@ comes on top.
 
 ```sh
 export CARGO_BUILD_WARNINGS=deny
+cargo test --release -p m7-cells
 cargo test --release -p m7-physics --test regression
 cargo test --release -p m7-scene --test join without_rules_the_trees_are_those_of_before
 cargo test --release --config profile.release.package.m7-app.codegen-units=16 -p m7-app -- \
@@ -78,7 +79,8 @@ cargo test --release --config profile.release.package.m7-app.codegen-units=16 -p
 ```
 
 The list holds the long tests that GitHub skips, and those GitHub compares only roughly, because their
-exact values are of a Mac with Apple silicon.
+exact values are of a Mac with Apple silicon. `m7-cells` is there because its tests are quick (a second on a
+fast Mac) and read the code of every crate: which source, folder or licence may be named where.
 
 - **No Mac with Apple silicon?** Run the list all the same; it compares a little less exactly there. (On Windows
   nobody has tried it yet: if it does not run, leave it out.) Say in the pull request which computer it ran
