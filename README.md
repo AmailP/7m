@@ -23,7 +23,9 @@ stop lamps and turn signals.
 
 ![Slender cypresses in Arco, drawn from the model that goes over the scene bricks](docs/img/arco-cypress.png)
 
-![Arco's castle on its rock: the keep, the palace at the edge and the long wall up to the summit, drawn from a model that goes over the scene bricks](docs/img/arco-castle.png)
+![Arco's castle on its rock: the keep, the palace at the edge and the long wall up the hill, drawn from a model that goes over the scene bricks, among the cypresses and olives a survey found there](docs/img/arco-castle.png)
+
+![The same castle from 1.6 km, over the roofs of the town](docs/img/arco-castle-far.png)
 
 ![Sunset on the coast road, under the sky of the real day](docs/img/tusa-sunset.png)
 
@@ -244,6 +246,8 @@ clicked (here with `--control`, this computer only, and a made-up key):
   were made.
 - [Developing](docs/developing.md): building from source, packaging, command-line
   options, live tuning over MCP, tests, the web build.
+- [How to submit a pull request](docs/submitting-a-pull-request.md): the steps, and which
+  tests to run.
 - [Architecture](docs/architecture.md): the crates and how they fit together, as C4
   diagrams, with a review.
 - [Design notes](docs/design.md) and the [changelog](CHANGELOG.md).

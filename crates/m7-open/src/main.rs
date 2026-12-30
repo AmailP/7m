@@ -23,6 +23,9 @@ fn main() {
         for l in w.idle {
             println!("{rules}: {l}");
         }
+        for l in w.unused {
+            println!("{described}: {l}");
+        }
         for c in w.empty {
             println!("{}: no height measured in this brick, nothing written", c.token());
         }

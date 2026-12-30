@@ -64,8 +64,8 @@ pub(crate) fn in_world(root: &std::path::Path, area: Option<&str>) -> Sim {
     sim
 }
 
-/// `in_world` in the region of `M7_WORLD`'s bricks that holds the long race (the world the
-/// tests share may be open in another test's region or bricks). None: no such region.
+/// `in_world` in the region of `M7_WORLD`'s bricks that holds the long race.
+/// None: no such region.
 pub(crate) fn on_the_coast() -> Option<Sim> {
     let root = crate::world_store::folder()?;
     let first = crate::world_store::World::open(&root, None).ok()?;

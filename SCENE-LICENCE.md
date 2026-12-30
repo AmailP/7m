@@ -11,8 +11,8 @@ set of them has three folders, and may have a fourth, each with its own licence 
   so it is made available under the [Open Database License (ODbL)
   1.0](https://opendatacommons.org/licenses/odbl/1-0/). You may copy, share and adapt it as
   long as you keep its credit and offer any database you derive from it under the same licence.
-- **`open/`**, the ground as measured, what stands on it and outlines of houses from an open technical map, under its sources' own licences,
-  with nothing from the map in it.
+- **`open/`**, the ground, as measured or made from a map with heights, what stands on it and outlines of houses
+  from an open technical map, under its sources' own licences, with nothing from OpenStreetMap in it.
 - **`metadata/`**, what we chose for the game ourselves (where a car starts, where a ground of
   the game's own stands), under the licence of the game's code.
 - **`overrides/`**, what the game puts over the bricks when it draws them, in three parts with terms of their own:
@@ -32,7 +32,8 @@ or passed on.
 - **The ground of the coast road (lidar):** Ministero dell'Ambiente e della Sicurezza Energetica —
   Geoportale Nazionale, Piano Straordinario di Telerilevamento (lidar), CC BY 4.0.
   <https://gn.mase.gov.it> Modified: resampled onto a 2 m grid, small holes filled; the steps
-  in the ground, the heights over it and the flat surfaces found in it.
+  in the ground, the heights over it and the flat surfaces found in it; the made ground of the hill of Tusa
+  (below) starts at its heights.
 - **The ground of the Busa (lidar):** Provincia Autonoma di Trento, LiDAR PAT 2014 / 2018
   (terrain model and first-return surface model; Servizio Geologico), CC BY 4.0.
   <https://siat.provincia.tn.it/geonetwork/> Modified: averaged from 0.5 m onto a 2 m grid,
@@ -48,7 +49,12 @@ or passed on.
   Copernicus programme by law or by delegation do not incur any liability for any use of
   the Copernicus WorldDEM-30. Whoever passes the scene on passes on this notice and this
   sentence with it. Modified: means of two by two posts for the far ground, its posts in whole
-  centimetres in the holes.
+  centimetres in the holes; joined with the map below into the ground of the hill of Tusa.
+- **The ground of the hill of Tusa, where there is no lidar:** Carta Tecnica Regionale 1:10.000,
+  2012-2013: Regione Siciliana - SITR, CC BY 4.0. <https://www.sitr.regione.sicilia.it>
+  Modified: cut to a window; the heights of its contours, spot heights, roads, walls and streams, and the
+  places of its houses and bridges, joined with the Copernicus model into a ground on nodes
+  2 m apart, and the steps found in it.
 
 ## Used as a reference only (nothing copied into the scene)
 
@@ -64,7 +70,7 @@ are not surveys of the real objects.
 ## Bricks and scene files published before
 
 The bricks of format v11 (still online for the versions of the game that read them) and the
-scene files of earlier releases were made from the sources above and from two more:
+scene files of earlier releases were made from the sources above, but for the Carta Tecnica Regionale, and from two more:
 
 - **Etna:** TINITALY 1.1, 10 m elevation model of Italy, INGV, CC BY 4.0: Tarquini S.,
   Isola I., Favalli M., Battistini A., Dotta G. (2023), doi:10.13127/tinitaly/1.1.

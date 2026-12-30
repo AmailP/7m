@@ -689,6 +689,8 @@ impl Roads {
         }
         // The change of height and the tilt where roads meet, weighed by how near each one is.
         let mut met = vec![[0.0f64; 3]; n];
+        // (and the points where it is nearest to each road it meets, and to each leg of one that turns back)
+        let mut nearest = Vec::new();
         for lead in on.values() {
             for part in (0..n).collect::<Vec<_>>().chunk_by(|a, b| lead[*a].is_some() == lead[*b].is_some()) {
                 let of = || part.iter().filter_map(|i| lead[*i].map(|v| (*i, v)));
@@ -697,6 +699,9 @@ impl Roads {
                         let w = 1.05 - d.abs();
                         met[i] = [met[i][0] + w, met[i][1] + w * up, met[i][2] + w * tilt];
                     }
+                    for leg in of().filter(|(_, v)| v.0 <= 0.0).collect::<Vec<_>>().chunk_by(|a, b| b.0 == a.0 + 1) {
+                        nearest.extend(leg.iter().max_by(|a, b| a.1.0.total_cmp(&b.1.0)).map(|(i, _)| *i));
+                    }
                 }
             }
         }
@@ -704,6 +709,20 @@ impl Roads {
         let runs: Vec<(usize, usize)> = (0..n).collect::<Vec<_>>().chunk_by(|a, b| (met[*a][0] > 0.0) == (met[*b][0] > 0.0)).filter(|c| met[c[0]][0] > 0.0).map(|c| (c[0], c[c.len() - 1])).collect();
         if runs.is_empty() {
             return;
+        }
+        // Where the paving of one road ends as that of the next begins the height would jump from the one to the other. It
+        // stays at each where the line is nearest to it, and climbs between them: at a street's limit at most, whatever
+        // the road, but for two roads too close for their heights.
+        nearest.sort_unstable();
+        nearest.dedup();
+        let step = steepest(Class::Street) * ds;
+        for &(a, b) in &runs {
+            let mut h: Vec<f64> = (a..=b).map(|i| s[i].y + met[i][1] / met[i][0]).collect();
+            if h.windows(2).any(|w| (w[1] - w[0]).abs() > step) {
+                let held: Vec<_> = nearest.iter().filter(|i| (a..=b).contains(*i)).map(|i| (i - a, i - a)).collect();
+                between(&mut h, &held, step);
+                (a..=b).zip(h).for_each(|(i, h)| met[i][1] = (h - s[i].y) * met[i][0]);
+            }
         }
         let mean = |i: usize, k: usize| met[i][k] / met[i][0];
         for i in 0..n {

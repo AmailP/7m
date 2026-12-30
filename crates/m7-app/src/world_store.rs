@@ -87,6 +87,10 @@ pub struct Distant {
     pub object: Arc<MeshObject>,
     /// The look its ground was coloured with (`world_bricks::stamp`).
     look: u64,
+    /// What it carries that is seen from far (`Bricks::carries`); None while that has not been asked, where the set's text files
+    /// say that something may be (`carries_nothing`). No object waits for it:
+    /// the near ground is known by the middle objects, and a model may be long in coming.
+    carries: Option<u64>,
     /// The overrides it is known to be of (`overrides::generation`, taken before they were asked): where that has moved,
     /// whether its look still is the set's is to be found out (`World::renew`).
     of: u32,
@@ -102,8 +106,8 @@ enum Done {
 
 enum Found {
     Another(Distant),
-    /// The look it has, still the set's, and the overrides it was looked for in.
-    Same(u64, u32),
+    /// The look it has and what it carries, still the set's, and the overrides they were looked for in.
+    Same(u64, u64, u32),
 }
 
 /// What is known and asked for.
@@ -309,17 +313,25 @@ pub fn read_override(root: &Path, part: Part, file: &Listed) -> Result<Vec<u8>, 
     read_object(root, &rel)
 }
 
-/// The mid or far object of cell `c`, built from its coarse cells.
+/// The mid or far object of cell `c`, built from its coarse cells, without what is seen from far in it (`look_at_again`).
 fn read_distant(b: &Bricks, c: Cell) -> Result<Distant, String> {
     let of = crate::overrides::generation();
     let look = b.look();
-    Ok(Distant { object: Arc::new(b.distant_in(c, &look)?), look: crate::world_bricks::stamp(&look), of })
+    let carries = b.carries_nothing(c).then_some(0);
+    Ok(Distant { object: Arc::new(b.distant_in(c, &look, None)?), look: crate::world_bricks::stamp(&look), carries, of })
 }
 
-/// The object of cell `c` again, unless the set's look is still `had`, the one it was built with.
-fn look_at_again(b: &Bricks, c: Cell, had: u64) -> Result<Found, String> {
+/// The object of cell `c` again, unless the set's look and what is seen from far in it still are what it `had`. (One that
+/// nobody has asked for that yet has nothing.)
+fn look_at_again(b: &Bricks, c: Cell, had: (u64, Option<u64>)) -> Result<Found, String> {
     let of = crate::overrides::generation();
-    if crate::world_bricks::stamp(&b.look()) == had { Ok(Found::Same(had, of)) } else { read_distant(b, c).map(Found::Another) }
+    let (look, carries) = (b.look(), b.carries(c)?);
+    let stamp = crate::world_bricks::stamp(&look);
+    if (stamp, carries) == (had.0, had.1.unwrap_or(0)) {
+        return Ok(Found::Same(stamp, carries, of));
+    }
+    let object = Arc::new(b.distant_in(c, &look, b.carried(c)?.as_ref())?);
+    Ok(Found::Another(Distant { object, look: stamp, carries: Some(carries), of }))
 }
 
 /// Tile `c`, with its brick's exact ground and fixed obstacles (`lot_brick`) when it
@@ -769,13 +781,13 @@ impl World {
                             *d = o;
                         }
                     }),
-                    Done::Renewed(c, Ok(Found::Same(look, of))) => self.put_again(c, |d| {
-                        if d.look == look {
-                            d.of = of;
+                    Done::Renewed(c, Ok(Found::Same(look, carries, of))) => self.put_again(c, |d| {
+                        if (d.look, d.carries.unwrap_or(0)) == (look, carries) {
+                            (d.carries, d.of) = (Some(carries), of);
                         }
                     }),
                     Done::Renewed(c, Err(e)) => {
-                        bevy::log::warn!("world: {e}: the ground from far of cell {} keeps its colours for now", c.token());
+                        bevy::log::warn!("world: {e}: the ground from far of cell {} stays as it is for now", c.token());
                         idx.renew_from = now + RETRY_EVERY;
                     }
                     Done::Tile(c, r) => {
@@ -841,21 +853,25 @@ impl World {
         }
     }
 
-    /// Whether some of the distant ground in memory may be of overrides that are no longer the set's.
+    /// Whether some of the distant ground in memory may be of overrides that are no longer the set's, or lack what is seen
+    /// from far in it.
     pub fn renewing(&self) -> bool {
         let now = crate::overrides::generation();
-        self.mids.read().unwrap().values().any(|d| d.of != now) || self.fars.read().unwrap().iter().any(|d| d.of != now)
+        let old = |d: &Distant| d.of != now || d.carries.is_none();
+        self.mids.read().unwrap().values().any(old) || self.fars.read().unwrap().iter().any(old)
     }
 
-    /// After the overrides changed, the mid and far objects in memory are looked at again, the nearest first, by a thread of
-    /// their own, so that no tile waits for them; those whose ground has another look by now are built anew, and each takes
+    /// A new mid object that may have something in it to be seen from far, and after the overrides changed every mid and far
+    /// object in memory, is looked at again, the nearest
+    /// first, by a thread of their own, so that no tile waits for them; those that have another look by now, or something in
+    /// them that is seen from far, are built anew, and each takes
     /// the place of the one there when it comes (`pump_round`). Here nothing is asked but whether the overrides moved: to
     /// ask them can take as long as an address takes to answer. (Not reached in the browser, where no thread can be started:
     /// no world opens there; `browser_tests` lists it.)
     fn renew(&self, ps: &[[f64; 2]], now: f64) {
         let moved = crate::overrides::generation();
-        let old = |d: &Distant| (d.of != moved).then_some((d.object.cell, d.look));
-        let mut all: Vec<(Cell, u64)> = self.mids.read().unwrap().values().filter_map(old).collect();
+        let old = |d: &Distant| (d.of != moved || d.carries.is_none()).then_some((d.object.cell, (d.look, d.carries)));
+        let mut all: Vec<(Cell, (u64, Option<u64>))> = self.mids.read().unwrap().values().filter_map(old).collect();
         all.extend(self.fars.read().unwrap().iter().filter_map(old));
         if all.is_empty() || now < self.index.lock().unwrap().renew_from {
             return;
@@ -1125,7 +1141,7 @@ fn directories_of(folder: &Path) -> Result<(Vec<(String, Scene)>, Vec<AreaFrame>
 /// Every area of the world folder `root`, with its frame, without opening one (the open
 /// world's list, when that is of the same folder).
 pub fn areas_of(root: &Path) -> Result<Vec<AreaFrame>, String> {
-    if let Some(open) = OPEN.lock().unwrap_or_else(|e| e.into_inner()).as_ref().filter(|o| o.root == root) {
+    if let Some(open) = opened(root) {
         return Ok(open.areas.clone());
     }
     Ok(directories_of(root)?.1)
@@ -1135,18 +1151,35 @@ pub fn areas_of(root: &Path) -> Result<Vec<AreaFrame>, String> {
 pub static ROUGHNESS: std::sync::OnceLock<f64> = std::sync::OnceLock::new();
 
 /// The world opened last.
+#[cfg(not(test))]
 static OPEN: Mutex<Option<Arc<World>>> = Mutex::new(None);
+
+// (In the tests, the one the test's own thread opened: a world reads round one car and gives a brick's obstacles and the
+// lot's props to one layout, so tests side by side do not share one.)
+#[cfg(test)]
+thread_local! {
+    static OPEN: Mutex<Option<Arc<World>>> = const { Mutex::new(None) };
+}
+
+/// `f` with the world opened last.
+fn with_open<T>(f: impl FnOnce(&mut Option<Arc<World>>) -> T) -> T {
+    let f = |open: &Mutex<Option<Arc<World>>>| f(&mut open.lock().unwrap_or_else(|e| e.into_inner()));
+    #[cfg(test)]
+    return OPEN.with(f);
+    #[cfg(not(test))]
+    f(&OPEN)
+}
 
 /// Whether a world has been opened this run.
 pub fn is_open() -> bool {
-    OPEN.lock().unwrap_or_else(|e| e.into_inner()).is_some()
+    with_open(|w| w.is_some())
 }
 
 /// The world open last, whatever folder it is of; before any, the default area of this
 /// run's own.
 pub fn world() -> Result<Arc<World>, String> {
-    if let Some(open) = OPEN.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
-        return Ok(open.clone());
+    if let Some(open) = with_open(|w| w.clone()) {
+        return Ok(open);
     }
     let f = folder().ok_or_else(crate::world_fetch::no_world)?;
     open_at(&f, None)
@@ -1154,12 +1187,12 @@ pub fn world() -> Result<Arc<World>, String> {
 
 /// The world open last, if it is of the folder `root`.
 pub fn opened(root: &Path) -> Option<Arc<World>> {
-    OPEN.lock().unwrap_or_else(|e| e.into_inner()).clone().filter(|w| w.root == root)
+    with_open(|w| w.clone()).filter(|w| w.root == root)
 }
 
 /// `w`, opened beside the open world, is the one open from now on (`open_at` finds it).
 pub fn take_in(w: Arc<World>) {
-    *OPEN.lock().unwrap_or_else(|e| e.into_inner()) = Some(w);
+    with_open(|open| *open = Some(w));
 }
 
 /// Area `area` (None: the default one) of the world folder `root`. The last opened is kept:
@@ -1167,13 +1200,14 @@ pub fn take_in(w: Arc<World>) {
 /// let go once nothing holds it. An open world reads from its own `root` for as long as it
 /// is held, whatever is opened after it.
 pub fn open_at(root: &Path, area: Option<&str>) -> Result<Arc<World>, String> {
-    let mut w = OPEN.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(open) = w.as_ref().filter(|o| o.root == root && area.is_some_and(|a| a == o.area)) {
-        return Ok(open.clone());
-    }
-    let opened = Arc::new(World::open(root, area)?);
-    *w = Some(opened.clone());
-    Ok(opened)
+    with_open(|w| {
+        if let Some(open) = w.as_ref().filter(|o| o.root == root && area.is_some_and(|a| a == o.area)) {
+            return Ok(open.clone());
+        }
+        let opened = Arc::new(World::open(root, area)?);
+        *w = Some(opened.clone());
+        Ok(opened)
+    })
 }
 
 #[cfg(test)]
@@ -1874,6 +1908,35 @@ pub(crate) mod tests {
         }
         let q = sim.cars[0].car.cg_position();
         assert!((q.x - home[0]).hypot(q.z - home[1]) < 2.0 && stands(&w, [q.x, q.z], q.y), "the car at {q:?}, not at the named start on its ground");
+    }
+
+    /// The reset key on ground that is not read yet: the reset counts (`resets_in_place`) when the car is put down,
+    /// beside its `resets`; one dropped by a return to the start while the car waits never does, so a race does not
+    /// take the return for a reset and put the car back on its course.
+    #[test]
+    fn a_reset_counts_when_the_car_is_put_down() {
+        let &Far { root: ref dir, home, there, .. } = far_world();
+        for back in [false, true] {
+            let w = Arc::new(World::open(dir, None).unwrap());
+            let mut sim = world_sim(&w);
+            wait_for_place(&mut sim);
+            let pose = m7_physics::nalgebra::Vector3::new(there[0], 0.0, there[1]);
+            sim.cars[0].car.set_pose(pose, m7_physics::nalgebra::UnitQuaternion::identity());
+            let counts = |s: &crate::sim::Sim| (s.cars[0].resets, s.cars[0].resets_in_place);
+            let before = counts(&sim);
+            sim.reset_in_place(0);
+            assert!(sim.world_place.is_some(), "the ground there was read already");
+            assert_eq!(counts(&sim), before, "counted while it waits");
+            if back {
+                sim.reset_to_start(0);
+            }
+            wait_for_place(&mut sim);
+            assert!(sim.world_place.is_none(), "still waiting after {WAIT_S} s");
+            let q = sim.cars[0].car.cg_position();
+            let goal = if back { home } else { there };
+            assert!((q.x - goal[0]).hypot(q.z - goal[1]) < 5.0, "the car at {q:?}, not at {goal:?}");
+            assert_eq!(counts(&sim), (before.0 + 1, before.1 + u32::from(!back)), "back to the start: {back}");
+        }
     }
 
     /// Two areas in one folder, each in its own level-5 cell's frame. Each opens on its own

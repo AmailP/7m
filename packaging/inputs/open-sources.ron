@@ -1,11 +1,14 @@
 // The sources of the CC Baker, by their names in the list beside (open.txt). A key to a line.
 //   licence   as the list gives it
 //   credit    every notice its licence asks to be passed on; it goes out in the licence file of the bricks
-//   folders   of GeoTIFFs and of outlines as text, what each holds and where it is; the first part of a path is its region:
+//   folders   of GeoTIFFs, of outlines as text (outlines) and of shapefiles (surveyed), what each holds and where it is; the first part of a path is its region:
 //     ground    the ground of a region
 //     surface   what the same survey saw first, coming from above: trees, roofs, the ground
 //     coarse    a model of the ground far round and in the holes, its posts on whole arc seconds
 //     outlines  the outlines of a technical map's buildings (tools/house-outlines.py)
+//     surveyed  a surveyed map's lines and points with heights, from which ground is made where no
+//               region has a measured height: a region of its own. Shapefiles, each a .shp and its .dbf;
+//               their polygons, lines and points have a height at every corner
 //   says      what else there is to say of its files:
 //     copied_cells_m, copied_cells_on
 //               the pixels are copies of the nearest cell of another grid: how far apart its cells
@@ -20,6 +23,12 @@
 //     system    the EPSG code of its coordinates
 //     nodata    the number that stands for no height, or "none" where every pixel has one
 //     scale, offset, band
+//     and of a surveyed map (system, heights and nodata too, always):
+//     codes_in  the column of the tables that says what a shape is
+//     contours, spots, built, streams, houses, bridges
+//               the codes, spaces between, of its contours, of single heights, of what was built on
+//               the ground (roads, paths, walls), of streams, of houses, and of bridges, whose
+//               heights are not the ground's. Shapes of any other code are passed over
 // None of today's files says what its heights are measured in and from: that is said here.
 [
     (
@@ -70,10 +79,22 @@
         credit: "Carta Tecnica Regionale 1:10.000, 2012-2013: Regione Siciliana - SITR, CC BY 4.0.",
         folders: [
             ("outlines", "coast/outlines"),
+            ("surveyed", "hill/surveyed"),
         ],
         says: [
-            // B001: a building; B006: a hut.
+            // Of the outlines. B001: a building; B006: a hut.
             ("codes_of_houses", "B001 B006"),
+            // Of the map with heights.
+            ("system", "25833"),
+            ("heights", "metres above the sea"),
+            ("nodata", "0"),
+            ("codes_in", "codice"),
+            ("contours", "H001 H002"),
+            ("spots", "H003"),
+            ("built", "A001 A002 A005 A006 A007 A034 E003 E005 B020"),
+            ("streams", "C002 C003"),
+            ("houses", "B001 B002 B003"),
+            ("bridges", "A010 A011 A012 A014 A020"),
         ],
     ),
 ]

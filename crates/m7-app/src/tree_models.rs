@@ -20,19 +20,7 @@ pub(crate) const TREES: [&str; 10] = [
     "palm",
 ];
 
-/// The game's kinds of tree by name, each with its number (`m7_scene::format::Tree::kind`).
-pub(crate) const KINDS: [(&str, u8); 10] = [
-    ("round", 0),
-    ("umbrella-pine", 1),
-    ("cypress", 2),
-    ("scrub", 3),
-    ("orchard", 4),
-    ("reeds", 5),
-    ("olive", 6),
-    ("citrus", 7),
-    ("palm", 8),
-    ("broom", 9),
-];
+pub(crate) use m7_scene::format::TREE_KINDS as KINDS;
 
 /// The material of a tree's trunk. Its foliage's is `foliage_<key>`, and a tree has no other.
 const TRUNK: &str = "trunk";

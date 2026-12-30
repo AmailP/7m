@@ -202,7 +202,7 @@ fn code<'a>(file: &str, t: &'a str) -> Result<&'a str, String> {
     // Attributes by a list: one that names a path takes in a module from elsewhere, and there are
     // more ways to write it than to look for.
     for a in tight.split("#[").skip(1).chain(tight.split("#![").skip(1)) {
-        if !["derive(", "test]", "cfg(test)]", "inline]", "ignore=\"", "serde(deny_unknown_fields)]"].iter().any(|k| a.starts_with(k)) {
+        if !["derive(", "test]", "cfg(test)]", "inline]", "ignore=\"", "serde(deny_unknown_fields)]", "serde(default)]", "serde(default,deny_unknown_fields)]"].iter().any(|k| a.starts_with(k)) {
             return Err(format!("{file}: #[{}: an attribute this test does not know", a.chars().take(20).collect::<String>()));
         }
     }
@@ -290,7 +290,7 @@ fn no_source_file_or_place_stands_in_the_bakers_code() {
     }
     assert!(sources.len() >= 4 && places.len() > 700);
     // (what a folder is to a baker, which folders happen to be called too)
-    places.retain(|p| !["ground", "surface", "outlines"].contains(&p.as_str()));
+    places.retain(|p| !["ground", "surface", "outlines", "surveyed"].contains(&p.as_str()));
     // The coordinates in the rule files.
     let numbers: BTreeSet<String> = ["osm-edits.json", "open-rules.ron"]
         .iter()

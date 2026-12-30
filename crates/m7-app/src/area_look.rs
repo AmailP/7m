@@ -33,7 +33,7 @@ pub(crate) struct Areas {
 }
 
 /// What an outline goes round [m²]: worked out on the earth, so that every region has the areas in one order.
-fn size(ring: &[P2]) -> f64 {
+pub(crate) fn size(ring: &[P2]) -> f64 {
     let least = |k: usize| ring.iter().map(|p| p[k]).fold(f64::INFINITY, f64::min);
     let (lat, lon) = (least(0).to_radians().sin(), least(1));
     let at = |i: usize| {
@@ -182,23 +182,21 @@ fn sides(outline: &[P2]) -> impl Iterator<Item = (P2, P2)> + '_ {
     outline.iter().copied().zip(outline.iter().copied().cycle().skip(1))
 }
 
-impl Area {
-    /// Whether it may lie in level-5 cell `home` or in one beside it: a corner of it does, or it holds the middle of one.
-    fn near(&self, home: Cell) -> bool {
-        let cells: Vec<Cell> = home.neighbours().into_iter().flatten().chain([home]).collect();
-        if self.outline.iter().any(|p| cells.contains(&Cell::of_latlon(p[0], p[1], home.level))) {
-            return true;
-        }
-        let frame = m7_open_format::frame_of(home);
-        let ring = local(&self.outline, &frame);
-        cells.iter().any(|c| {
-            let k = frame.corners(*c);
-            stands(&ring, [0, 1].map(|a| k.iter().map(|p| p[a]).sum::<f64>() / 4.0)).0
-        })
+/// Whether an outline may lie in level-5 cell `home` or in one beside it: a corner of it does, or it holds the middle of one.
+pub(crate) fn near(outline: &[P2], home: Cell) -> bool {
+    let cells: Vec<Cell> = home.neighbours().into_iter().flatten().chain([home]).collect();
+    if outline.iter().any(|p| cells.contains(&Cell::of_latlon(p[0], p[1], home.level))) {
+        return true;
     }
+    let frame = m7_open_format::frame_of(home);
+    let ring = local(outline, &frame);
+    cells.iter().any(|c| {
+        let k = frame.corners(*c);
+        stands(&ring, [0, 1].map(|a| k.iter().map(|p| p[a]).sum::<f64>() / 4.0)).0
+    })
 }
 
-fn local(outline: &[P2], frame: &S2Frame) -> Vec<P2> {
+pub(crate) fn local(outline: &[P2], frame: &S2Frame) -> Vec<P2> {
     outline.iter().map(|p| frame.local_of(xyz_of_latlon(p[0], p[1]))).collect()
 }
 
@@ -233,7 +231,7 @@ impl Areas {
 
     /// The names of those that lie in none of these level-5 cells, nor beside one.
     pub fn outside(&self, cells: &[Cell]) -> Vec<String> {
-        self.all.iter().filter(|a| !cells.iter().any(|c| a.near(*c))).map(|a| a.name.clone()).collect()
+        self.all.iter().filter(|a| !cells.iter().any(|c| near(&a.outline, *c))).map(|a| a.name.clone()).collect()
     }
 }
 
@@ -265,7 +263,7 @@ impl AreaLook {
             let bounds = outline.iter().fold([f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY], |b, p| [b[0].min(p[0]), b[1].max(p[0]), b[2].min(p[1]), b[3].max(p[1])]);
             Here { colours: a.colours, fade: a.fade, grid: Grid::of(&outline, a.fade, bounds), outline, bounds }
         };
-        AreaLook { all: areas.all.iter().filter(|a| a.near(home)).map(here).collect(), stamp: areas.stamp, ..Default::default() }
+        AreaLook { all: areas.all.iter().filter(|a| near(&a.outline, home)).map(here).collect(), stamp: areas.stamp, ..Default::default() }
     }
 
     pub fn is_empty(&self) -> bool {
