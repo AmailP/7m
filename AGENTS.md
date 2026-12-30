@@ -121,10 +121,10 @@ scripts/slot.py small cargo test --profile quick -p m7-app --bin 7m course_tests
 scripts/slot.py small cargo build --release --config profile.release.package.m7-app.codegen-units=16 -p m7-app
 scripts/slot.py small ./target/release/7m --selftest      # ends with SELFTEST PASSED
 
-# The full round, once and last: the workspace's build and its tests, the self-test (ends with
-# SELFTEST PASSED) and the web build, no warnings allowed. Its last line is CHECK PASSED.
+# The full round, once a day on main and before a release: the workspace's build and its tests, the
+# self-test (ends with SELFTEST PASSED) and the web build, no warnings allowed. Its last line is CHECK PASSED.
 scripts/check.sh
-M7_WORLD=<bricks> VILLAGE_NEAR=<place> scripts/check.sh    # the street drives too: slow; after scene or road-view changes
+M7_WORLD=<bricks> VILLAGE_NEAR=<place> scripts/check.sh    # the street drives too: slow; when scene or road-view changes came in
 ```
 
 - **Every build, test, render and bake goes through `scripts/slot.py`**, also those of the
@@ -147,9 +147,7 @@ M7_WORLD=<bricks> VILLAGE_NEAR=<place> scripts/check.sh    # the street drives t
   checkout's, never share one and never copy one in: cargo goes by the files' times, takes
   the other's code for this one's without a word, and the tests then say nothing of the
   change.
-- **One full round per change, last.** It took 19 minutes on 28 December 2026; it heats the
-  machine for everyone, and the same checks on GitHub are paid, so neither is a way to find
-  out whether a change works. The order is:
+- **A short check before the push; GitHub runs the rest.** The order is:
   1. While working, build and run only what the change touches: the test files or
      modules it affects, as above, and the self-test or a render when the change shows there.
   2. Run first the tests you think may fail: the ones the change touches, the checks with
@@ -157,49 +155,48 @@ M7_WORLD=<bricks> VILLAGE_NEAR=<place> scripts/check.sh    # the street drives t
      they are green.
   3. Then the separate reviewer reads the change. Its findings are fixed with targeted
      runs again, until the reviewer has nothing left that must or should be fixed.
-  4. Only then, with the latest main merged, run the full round once, on the final code.
-     A change to docs alone does not need it.
-  5. When main moves after a round that passed and before the pull request is merged, merge
-     it in. If nothing but docs and the CHANGELOG had a conflict, the round stands, and two
-     things are run on the merge instead: the change's targeted tests, and this list. It
-     holds the long tests GitHub's jobs skip and the ones they compare only roughly, because
-     the exact values are of a Mac with Apple silicon. It is built in release, not `quick`,
-     and its tests take about 3 minutes:
+  4. Then, with the latest main merged, run on the final code the change's targeted tests and
+     this list. It holds the long tests GitHub's jobs skip and the ones they compare only
+     roughly, because the exact values are of a Mac with Apple silicon. It is built in
+     release, not `quick`, and its tests take about 3 minutes. A change to docs alone does
+     not need it.
 
      ```sh
      export CARGO_BUILD_WARNINGS=deny
      scripts/slot.py small cargo test --release -p m7-physics --test regression
+     scripts/slot.py small cargo test --release -p m7-scene --test join without_rules_the_trees_are_those_of_before
      scripts/slot.py small cargo test --release --config profile.release.package.m7-app.codegen-units=16 -p m7-app -- \
          cutting_across_the_land the_trial_beside_the_carousel the_bowls_berm_gives_a_car_back \
          road_setup_beats_default_on_the_road the_self_test_prints_the_saved_lines \
          the_cypress_is_drawn_as_before what_each_car_draws todays_shaping_is_reproduced \
          one_cars_marks_are_the_same_to_the_bit the_lot_is_the_lot_of_today_to_the_bit \
-         the_files_are_the_export the_controls_are_calibrated_on_la_scheggias_lock old_jobs_are_forgotten
+         the_files_are_the_export the_controls_are_calibrated_on_la_scheggias_lock old_jobs_are_forgotten \
+         without_a_look_the_ground_is_as_it_was a_changed_colour_is_drawn_without_a_new_start
      ```
 
-     - GitHub's jobs run the other tests on the same merge. The pull request is merged only
-       when they and this list have passed.
-     - Run the list before the push. After "Update branch" on GitHub the merge is there
-       first: fetch it, run the list on it, and say in the pull request that it is still to
-       pass, then that it did.
-     - Left to the next full round, knowingly: that the web build links (GitHub only checks
-       that it compiles).
-     - The full round is run again when anything but docs and the CHANGELOG had a conflict,
-       when the change itself was altered after the round in more than docs or comments, or
-       when a check here or on GitHub fails; and, with `M7_WORLD` and `VILLAGE_NEAR`, when
-       the change and what main brought both touch the scene or the road view: the tests
-       that read real bricks pass on GitHub without running.
-  A failure in the full round is fixed with targeted runs, then the full round is run
-  once more. Do not run it earlier "to see", do not run it again after a fix that only
-  touched docs or comments, and do not leave it to GitHub's jobs, but for step 5. A timing
-  comparison is made once, in an `alone` slot, not repeated in alternation.
+     The tests that read real bricks pass on GitHub without running: when the change touches
+     the scene or the road view, those it affects are among its targeted tests, with
+     `M7_WORLD` set.
+  5. Push. GitHub's jobs run the other tests and the self-test on the change merged with main,
+     and check that the web build compiles. The pull request is merged only when they and the
+     list have passed.
+  6. When main moves before the merge, merge it in, run step 4 again on the merge and push
+     it. After "Update branch" on GitHub the merge is there first: fetch it, run step 4 on
+     it, and say in the pull request that it is still to pass, then that it did.
+
+  GitHub's jobs are paid: a push is not a way to find out whether a change works.
+- **The full round runs once a day on main**, when main has moved, and before every release;
+  with `M7_WORLD` and `VILLAGE_NEAR` when a change to the scene or the road view came in. The
+  coordinating session starts it, and two days without one are the most. It finds what the
+  short check knowingly leaves out: that the web build links, and the slow street drives. A
+  failure is looked into before other work, and its fix goes up as a change of its own. A
+  change that reaches everything, such as a new version of the engine, has a full round of
+  its own before the push.
+- **A timing comparison is made once**, in an `alone` slot, not repeated in alternation.
 - **A change is what goes up for review**, not each step of the work. A plan whose steps
   land in one pull request ends each step with the targeted runs above (the step's own
-  tests, the self-test against its saved copy when the step shows there) and runs the
-  full round once, after the last step. Only a stage that merges on its own (its own pull
-  request) is a change and gets its own full round. A plan says so: "each step ends with
-  targeted checks; the full round runs once before review", not "each step ends with the
-  project's checks".
+  tests, the self-test against its saved copy when the step shows there) and has the short
+  check of step 4 once, after the last step.
 - The self-test and the tests' scripted drivers drive on the frozen figures in
   `assets/controls/fixtures/`, whose values never change: a feel is tuned in the game's own
   files (`docs/developing.md`, "The devices' figures").
@@ -461,10 +458,9 @@ collector's box is ticked when the stage merges.
 
 What you push must already be finished work: an agent is responsible for what it sends.
 
-- **Tested and working.** The full set of checks above has been run on exactly the code
-  being pushed, and passed. Not an earlier version, not "should still pass". The one
-  exception is a merge of main after the round (step 5 above): say then which commit had
-  the round, what main brought, and what was run on the merge.
+- **Tested and working.** The short check above (step 4: the change's targeted tests and the
+  list) has been run on exactly the code being pushed, and passed. Not an earlier version,
+  not "should still pass".
 - **Reviewed.** A separate reviewer has read the change, and its findings are fixed or
   listed as open. Report those findings in plain words, without code.
 - **Well made.** No leftovers, no half-finished paths, docs and pictures updated with the

@@ -107,14 +107,18 @@ Packages:
   is then started by hand on main (Actions, ci, Run workflow), about $0.25. GitHub keeps
   10 GB of caches; one set of main's is up to 1.6 GB, and past the limit the ones read
   longest ago are removed first.
-  What it does not cover, and stays a local run before a push:
+  What it does not cover. The first three are run on a Mac before every push; the street drives and the web
+  build's link are in the daily full round; the rest is run by hand where a change touches it
+  (`AGENTS.md`, "Running and checking"):
   - the tests whose exact values are of a Mac with Apple silicon. On Linux they compare within
     a tolerance, or one of them nothing, and pass: `the_self_test_prints_the_saved_lines`,
     `the_cypress_is_drawn_as_before`, `what_each_car_draws`, `todays_shaping_is_reproduced`,
     `one_cars_marks_are_the_same_to_the_bit`, `the_lot_is_the_lot_of_today_to_the_bit`,
-    `the_files_are_the_export` and `the_controls_are_calibrated_on_la_scheggias_lock`; and
+    `the_files_are_the_export`, `the_controls_are_calibrated_on_la_scheggias_lock`,
+    `without_a_look_the_ground_is_as_it_was`, `a_changed_colour_is_drawn_without_a_new_start` and, of
+    `m7-scene`, `without_rules_the_trees_are_those_of_before`; and
     `old_jobs_are_forgotten`, which needs a Mac's graphics unit and is not compiled there. A new
-    test of this kind is added here and to the list of `AGENTS.md`, "Running and checking", step 5;
+    test of this kind is added here and to the list of `AGENTS.md`, "Running and checking", step 4;
   - la Scheggia's regression trace, skipped by name in the workflow. Any system can run it
     ("Records and maths libraries" below); its hashes, to the last bit, need a Mac with
     Apple silicon;
@@ -122,7 +126,7 @@ Packages:
     they are 45% of the working time of the game's tests on GitHub's four cores (24
     December 2026; working time is all cores added up), each of them many drives over the
     same ground. They are plain tests, so the full round on the Mac runs them, and so
-    does the list for a merge of main (`AGENTS.md`, "Running and checking", step 5).
+    does the list before a push (`AGENTS.md`, "Running and checking", step 4).
     A test renamed here is renamed there and in the workflow too, or it runs on GitHub again:
 
     | Test | What it holds | Working time |
@@ -829,7 +833,8 @@ cargo test --release --workspace      # unit, physics and drivability tests
 CAR=scheggia cargo run -p m7-physics --release --example report     # handling metrics
 ```
 
-`scripts/check.sh` is the round every change passes before it goes up for review. It builds
+`scripts/check.sh` is the full round, run once a day on main and before a release; what a change
+passes before it goes up is shorter (`AGENTS.md`, "Running and checking"). It builds
 the workspace, then runs all tests with the web build beside them, then the self-test; with
 `VILLAGE_NEAR` (and `M7_WORLD`) set, the slow street drives of that place too. `M7_WORLD`
 holds for the whole round, so the tests that skip without bricks run as well. A compiler
@@ -859,8 +864,8 @@ For a targeted test of the game use `--profile quick` with `--bin 7m` (`cargo te
 a test with `--release`, but not for one that measures time. The profile (`Cargo.toml`)
 is release without optimising across crates, with `m7-app` lightly optimised and
 compiled incrementally; like release it has no debug assertions and no overflow checks.
-A test that passes with it has not passed on the build that ships: the full round, in
-release, says that.
+A test that passes with it has not passed on the build that ships: GitHub's jobs and the
+full round, in release, say that.
 
 It builds into `target/quick` (about 4 GB; the first build there compiles Bevy once
 more, about 3 minutes). A changed dependency or profile builds beside the old one, which
