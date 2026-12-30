@@ -27,6 +27,7 @@ mod far;
 mod gone;
 mod held;
 mod houses;
+mod kinds;
 mod laid;
 mod land;
 mod meets;
@@ -43,6 +44,7 @@ mod things;
 pub use houses::{left_open, Source, PLACE};
 pub use far::{coarse, header, merged, open_water, over_panorama, panorama, waters, Coarse, Lake};
 pub use gone::{houses_at, without};
+pub use kinds::KindArea;
 pub use land::height_of;
 pub use meets::Square;
 pub use near::MARGIN;
@@ -179,6 +181,9 @@ pub struct Records<'r> {
     /// Outlines something of ours stands on, near the brick: no tree grows there and no house is made of what the
     /// lidar shows there, as on a house of the map.
     pub clear: &'r [Vec<[f64; 2]>],
+    /// Areas of ours of a kind of ground, the largest first: of those that lie over each other the last has the word.
+    /// The brick's neighbours are to be given the same.
+    pub kinds: &'r [KindArea],
 }
 
 /// What of ours says which trees grow in and round a brick, in its frame ([`Base::with_trees`]). Without it they are the
@@ -260,6 +265,8 @@ pub struct Base {
     kept: (Vec<Wall>, held::Mapped),
     /// [`Records::clear`].
     clear: Vec<Vec<[f64; 2]>>,
+    /// How many of the last pieces of the map's land are [`Records::kinds`].
+    laid: usize,
     trees: Trees,
 }
 
@@ -277,6 +284,7 @@ impl Base {
         let maps = houses::in_use(c, r.maps, r.ground, r.rims, &r.past, source);
         let maps: Vec<(Cell, &Brick)> = maps.iter().map(|m| (m.0, &*m.1)).collect();
         let mut map = round::map(c, &maps);
+        kinds::lay(&mut map, r.kinds);
         let mut land = Land::new(c, &map, round::ground(c, r.ground, r.rims), r.past, &r.bricks);
         let plan = Plan::new(c, &maps, r.bricks);
         houses::off_the_paving(&mut map, &plan.roads);
@@ -293,7 +301,7 @@ impl Base {
         let town = things::town(&map, plan.houses(), &land);
         let kept = things::walls(&map, &standing, &mut land, &roads, town);
         seat::found(&mut houses, &land);
-        Base { c, map, plan, land, roads, houses, mouths, kept, clear: r.clear.to_vec(), trees: Trees::default() }
+        Base { c, map, plan, land, roads, houses, mouths, kept, clear: r.clear.to_vec(), laid: r.kinds.len(), trees: Trees::default() }
     }
 
     /// With what of ours says which trees grow there. Only the brick's own scene has trees, so whoever asks for its
@@ -361,7 +369,7 @@ impl Base {
         s.walls = clear.walls(holding, false);
         s.walls.extend(clear.walls(mapped, true));
         s.cover = things::cover(map, &land);
-        s.trees = things::trees(&m7_osm_format::frame_of(c), map, &land.ground.tops, &land, &roads, &s.cover, &s.buildings, &s.walls, &self.clear, &self.trees);
+        s.trees = things::trees(&m7_osm_format::frame_of(c), map, &land.ground.tops, &land, &roads, &s.cover, &s.buildings, &s.walls, &self.clear, &self.trees, self.laid);
         s.walls.extend(clear.walls(roads.walls(), false));
         s.walls.extend(clear.walls(things::bollards(map, &land, &roads, &plan), false));
         (s.railway, s.minor, s.scenery) = things::lines(map, &land, &roads, &self.mouths);

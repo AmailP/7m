@@ -88,7 +88,7 @@ pub fn tags(v: &[(u8, i32)]) -> Tags {
 }
 
 pub fn joined(map: &Brick, g: &Ground) -> Scene {
-    let b = join::Base::new(cell(), Records { maps: &[(cell(), map)], ground: g, rims: &[], past: Vec::new(), bricks: [cell()].into(), clear: &[] });
+    let b = join::Base::new(cell(), Records { maps: &[(cell(), map)], ground: g, rims: &[], past: Vec::new(), bricks: [cell()].into(), clear: &[], kinds: &[] });
     let edge = b.edge();
     let inner = b.inner();
     b.scene(inner, &[&edge])

@@ -102,6 +102,7 @@ the join (`m7_scene::join`), in this order for one brick:
 | Module | From | Makes |
 | --- | --- | --- |
 | `houses` | both folders, of the brick and of those beside it | the houses in use: the map's, or the open technical map's where a cell of level 14 has none of the map's; every later step takes them as the map's. Once the streets are laid out, an open house is cut along the edge of the paving it reaches onto |
+| `kinds` | the areas of ours that give the ground a kind (`Records::kinds`) | one more piece of the map's land each, after all the map has there; an orchard of ours has its own rows alone |
 | `land` | both folders | the finished ground, the sea |
 | `laid` | the map of the brick and of those beside it | the roads in plan: smooth lines, widths, pavements |
 | `meets` | the roads in plan | the junctions in squares of 32 m, each made by the one brick whose cell holds its middle, and their paint |

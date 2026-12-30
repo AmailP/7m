@@ -64,7 +64,7 @@ impl Bricks {
             Ok(other) => panic!("M7_HOUSES={other}: map or open"),
             Err(_) => Source::Common,
         };
-        f(Base::with_houses(c, Records { maps: &maps, ground: &self.grounds[&c], rims: &rims, past, bricks, clear: &[] }, &|_| source))
+        f(Base::with_houses(c, Records { maps: &maps, ground: &self.grounds[&c], rims: &rims, past, bricks, clear: &[], kinds: &[] }, &|_| source))
     }
 
     fn scene(&self, c: Cell) -> Scene {
