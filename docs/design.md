@@ -5712,7 +5712,8 @@ A place's file in a set's `overrides/` may give the ground its colours in an are
 
 A set's `overrides/` may say that a building of ours stands in a place (`landmarks.rs`, `landmarks_view.rs`; the files' form is in
 [developing.md](developing.md#what-stands-in-a-place)). The first is [Arco's castle](../models/landmarks/arco-castle/README.md): keep, summit
-tower, ring wall, long wall and palace, 1,476 triangles. It is drawn within the reach of the near ground (900 m on `high`, 350 m on `low`) and not from farther.
+tower, ring wall, long wall and palace, 1,476 triangles. It is seen as far as the middle view
+reaches, 5,120 m.
 
 - *What a car hits* is the upright shapes of its file: the sides that are the part's outside, and not what lies wholly under the
   ground. Of the castle's 209 pieces 181 stand (the walls' feet reach 2 m and more down). Where the ground is not known, more than 64 m
@@ -5743,6 +5744,33 @@ tower, ring wall, long wall and palace, 1,476 triangles. It is drawn within the 
   The castle does not show in the frame rate. Of the 16.7 ms a frame may take at 60 a second the slowest left 9.5 on `low` and 5.8 on `high`. But each part is a
   mesh of its own, and its four more draws take `low` past its budget of 150 in this view, which is over the limit of triangles
   with or without it (890,000 of 450,000, this set's own).
+  Since then the parts whose feet lie in one chunk are one mesh: two for the castle, not five. Counted from the same 30 places every 8 m down that road, without a window, a
+  view has 1 to 3 draws fewer with the castle in sight, on `low` and on `high`, and none fewer without; at one place on `low` and two on `high` it had 1 or 2 more. The most of a view
+  stays as it was (144 and 211): the busiest has no part of the castle in sight. So this does not bring `low` under its budget by itself.
+- *From far* (beyond the near ground: 350 m on `low`, 900 on `high`; `world_bake::Carried`) the parts are drawn in their lighter version, 312 triangles, as part of the
+  middle view's ground, shaded flat. On that ground's 64 m cells the crag is a smooth hill some 40 m too low, and the castle hung in the air. So the patches within 64 m of a part, one
+  such cell, are on 8 m cells of the brick's measured heights. Their last 28 m beside a coarse patch go over into its ground, and the first 11 of those lie on it, so that no
+  edge shows. With 30 m round the parts a coarse patch showed as a cone of smeared crag at the cliff's foot.
+  Chosen by the contributor from pictures at 510 to 2,900 m, beside 16 m cells, where part of the palace hung over the cliff, and a surveyed sheet under the castle, whose
+  edge showed as a step.
+- *What that costs* (29 December 2026, Apple M5 Max, other programs running): Arco's middle object has 50,122 triangles in the place of 36,770. It is made in 20 to 40 ms after 57 to 71 ms
+  of reading the heights, on a thread of its own; its mesh is made again on the main thread, when a chunk over it comes or goes, in 0.9 ms (median) both ways. The heaviest view on `low` within
+  500 m of Arco does not have it in sight and stays as it was, 1,168,268 triangles in this set.
+- *Frame rate with the castle from far and its near parts joined* (30 December 2026, the same drive, main bff1e3a0 against this change with that main in it, one run each, load average 28 at the
+  start and 11 at the end):
+
+  | | `low` main | `low` this | `high` main | `high` this |
+  |---|---:|---:|---:|---:|
+  | mean [frames/s] | 120.0 | 119.9 | 76.0 | 76.2 |
+  | slowest 1 % [frames/s] | 85 | 83 | 56 | 55 |
+  | slowest frame [ms] | 18.4 | 17.2 | 20.7 | 24.8 |
+  | main thread, mean [ms] | 3.5 | 3.5 | 6.2 | 5.8 |
+  | mesh draws, the most in a frame, with shadows | 150 | 151 | 463 | 456 |
+
+  No difference between the two shows. But both ran at about a third of the rates of the day before, and why was not found: `low` stood at 120 a second, which may be a limit of the screen's
+  and hide a difference, and `high` had its slowest frames under 60 a second, on main as with this change. These are figures to compare the two by, not of what the machine can do.
+- *The feet from far* stand on the measured ground: at Arco as near by to 2 cm, but for the long wall, which stands 14 cm lower. Where the survey has a hole they stand on the
+  coarser model's, by the near ground's own rule (`join::height_of`): the hill of the coast's steel pyramid has none measured within 10 m of it. Looked at there at 2, 3 and 4.5 km.
 - *Trees*: the castle keeps its shapes' outlines clear. A few low bushes stand inside the ring, no tree, so its file has no `plan`.
 
 ### Parked vehicles (`parking.rs`, `vehicles.rs`)

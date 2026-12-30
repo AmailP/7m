@@ -137,7 +137,8 @@
   `scripts/publish-world.sh`, and read again when a file changes. `--overrides DIR` reads a folder in its place. A kind of tree is drawn from the model
   the folder has of it. Each of the ten kinds has one, built by `models/build.sh`; the bricks published so far do not have the folder.
 - Arco's castle stands on its rock, with its keep, summit tower, ring wall, long wall and palace, all of them solid. The houses and walls the map
-  has there make room for it. It comes with a set of scene bricks that has the folder `overrides/`, and shows within the reach of the near ground.
+  has there make room for it. It comes with a set of scene bricks that has the folder `overrides/`, and shows from 5 km away, on
+  a crag with its true outline.
 - The rock under Arco's castle has its own trees, from the Province's lidar: olives over the slope, rows of cypresses below the keep, and round trees. The slope
   between it and the first houses has olives and cypresses too. It comes with a
   set of scene bricks that has the folder `overrides/`.
@@ -153,6 +154,9 @@
   of their own, solid. The map's plain buildings there make room for them: `assets/overrides/osm/tusa-castle.json`, `lampare.json`,
   `club-block.json` and `steel-pyramid.json` say which. The models come with the online bricks' next `overrides/`; until then
   `--overrides assets/overrides` shows them. The coast race's row of cones ends at the club's wall.
+- The steel pyramid on its hill shows from 5 km away, where the scene bricks carry it.
+- For developers: a landmark that its place's file calls `shown: Always` is seen from far, in its lighter version, on ground drawn from the bricks' own heights in 8 m
+  cells. The parts of landmarks that stand close together are one mesh draw.
 - For developers: a landmark of a set's `overrides/` is drawn, solid and in the place of what `overrides/osm/<place>.json` names on the map. A changed one is
   read at the next start.
 - For developers: `--shots` draws its pictures also where the scene is drawn smaller than the picture, as on `low` above 1280x720: they were black.

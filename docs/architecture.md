@@ -91,7 +91,7 @@ is baked: the game reads the source files themselves, and reads them again when 
 Each part has a `files.txt`, the list of its files with their sizes and checksums, because an address cannot be
 listed; the names, the lists and the checks are `m7_scene::overrides`. The game takes from it the models of the kinds of
 tree, one for each of the ten in `ours/models/`, and the landmarks: their models, the places' files that say where they stand,
-and in `osm/` what of the map goes for them. Of the same files it takes the trees given one by one and the ground's colours by area, and from `ours/trees.ron` the shares of the kinds of tree by area. A place's ground and faces, a kind of ground by area, and a part's `shown: Always`, are read and not used yet. A set without the folder is whole and is drawn from code. No baker names the folder and no
+and in `osm/` what of the map goes for them. Of the same files it takes the trees given one by one and the ground's colours by area, and from `ours/trees.ron` the shares of the kinds of tree by area. A place's ground and faces, and a kind of ground by area, are read and not used yet. A set without the folder is whole and is drawn from code. No baker names the folder and no
 program has a file of it compiled in (a test of `walls.rs` holds both).
 
 The game reads the four folders of format v12 and nothing else: a set of an older format is refused by name.
@@ -484,8 +484,11 @@ Points that hold the design together:
   as if it had never been there, and alike in the bricks beside it; the join then keeps the shapes' outlines and the place's `plan` clear of trees
   (`Records::clear`). A house of an open technical map that a landmark stands on is left out of the ground the same way (`Region::shapes`,
   `join::left_open`), and a place whose every house of the map went takes no open ones instead. `Region::stood` seats each part on the ground of the brick that holds its foot, and gives that brick its obstacles.
-  `world_store` adds them to the layout as it does a brick's, and holds the car until those near it are there. `landmarks_view` draws each part as
-  an entity while the chunk under its foot is shown: not in the bricks' pictures, which keep one normal a triangle. The two parts of the folder never name each
+  `world_store` adds them to the layout as it does a brick's, and holds the car until those near it are there. `landmarks_view` draws the parts
+  whose feet lie in one chunk as one mesh while that chunk is shown: not in the bricks' pictures, which keep one normal a triangle. A part its place's file calls `shown: Always` is
+  seen from far too: `Bricks::carried` puts its lighter triangles into the middle view's ground, in the patch of the same chunk, and that patch and those round it
+  on 8 m cells of the brick's measured heights (`world_bake::Carried`). The patch is left out exactly while the chunk is shown, so the part is drawn once at every distance, with no draw
+  of its own from far. No middle object waits for this, as the near ground is known by them: each is made without, and `World::renew`'s thread looks at it again. The two parts of the folder never name each
   other: what goes for which landmark is worked out from where they lie ([the plan](superpowers/plans/2026-12-29-landmarks-in-the-world.md)).
 - **A figure is a file held to a contract.** `figure_contract` is one table: a figure's
   pieces and the least and most of each measure. `figure` reads any file of `people/` against

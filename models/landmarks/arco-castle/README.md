@@ -62,7 +62,7 @@ sheet, so any future near or far ground comes from the ground data, not from thi
 ## From far away
 
 Each part names a node `lighter_<part>` (its custom property `m7_lighter`), which stands where the
-part stands and is to be drawn in its place in the far view, once the game draws landmarks from far: from
+part stands and is drawn in its place in the far view, shaded flat: from
 350 m on `low`, 700 on `medium`, 900 on `high` (`loaded` in `assets/quality.json`). At a lens of 60 degrees (assumed) a pixel there is 0.56,
 0.75 and, on 1,440 lines, 0.72 m.
 
@@ -139,7 +139,8 @@ and panes stand up to 6 cm proud) and between its foot and its top.
 
 Its files lie in [`assets/overrides/open/`](../../../assets/overrides/open/), in the form of the
 [design note](../../../docs/superpowers/specs/2026-12-28-overrides-design.md).
-The game reads the five parts' places and the trees through `m7_scene::placed`; the ground from far and the cliff it does not use yet.
+The game reads the five parts' places and the trees through `m7_scene::placed`; the cliff it does not use yet, nor the
+ground from far: it draws the crag from the bricks' own heights.
 What of the map the castle takes the place of is [`assets/overrides/osm/arco-castle.json`](../../../assets/overrides/osm/arco-castle.json).
 
 - `arco-castle.ron`: the five parts on their feet (the table above), turned with the grid's north;
