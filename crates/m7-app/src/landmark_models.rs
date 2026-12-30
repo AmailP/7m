@@ -55,7 +55,6 @@ pub(crate) struct LandmarkPart {
     pub name: String,
     pub near: Drawn,
     /// What is drawn in its place from far, where the model has it.
-    #[cfg_attr(not(test), allow(dead_code))] // (drawn from far by the change after this one)
     pub lighter: Option<Drawn>,
     pub solids: Vec<Solid>,
 }
@@ -79,7 +78,6 @@ pub(crate) struct Drawn {
 
 impl LandmarkPart {
     /// What is drawn of it: from far its lighter version, where it has one.
-    #[cfg_attr(not(test), allow(dead_code))] // (drawn from far by the change after this one)
     pub fn drawn(&self, far: bool) -> &Drawn {
         self.lighter.as_ref().filter(|_| far).unwrap_or(&self.near)
     }

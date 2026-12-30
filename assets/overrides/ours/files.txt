@@ -13,3 +13,4 @@ models/scrub.glb	3932	e1a947b7765bc7c3
 models/table.glb	12612	c347af52f9c3db89
 models/umbrella-pine.glb	7064	526d7fd7f206a34e
 open-canopy-and-tables.ron	2777	5286f04557760876
+trees.ron	1454	f459c4443cd2235a

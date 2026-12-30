@@ -23,7 +23,9 @@ stop lamps and turn signals.
 
 ![Slender cypresses in Arco, drawn from the model that goes over the scene bricks](docs/img/arco-cypress.png)
 
-![Arco's castle on its rock: the keep, the palace at the edge and the long wall up to the summit, drawn from a model that goes over the scene bricks](docs/img/arco-castle.png)
+![Arco's castle on its rock: the keep, the palace at the edge and the long wall up the hill, drawn from a model that goes over the scene bricks, among the cypresses and olives a survey found there](docs/img/arco-castle.png)
+
+![The same castle from 1.6 km, over the roofs of the town](docs/img/arco-castle-far.png)
 
 ![Sunset on the coast road, under the sky of the real day](docs/img/tusa-sunset.png)
 
