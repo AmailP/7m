@@ -60,17 +60,9 @@ pub fn lat_lng([lat, lng]: [f64; 2]) -> String {
 
 /// Where the point (x, z) of the scene's metres is on the earth: latitude, longitude [deg]. The lot
 /// built in is where this run's set of bricks has it, and with no such set where the game's own
-/// file puts it.
+/// file puts it (`about::own_lot`).
 pub fn on_earth(sim: &crate::sim::Sim, p: [f64; 2]) -> Option<[f64; 2]> {
-    crate::globe::on_earth(sim, p, || crate::about::lot().or_else(own_lot)).map(m7_scene::s2cell::latlon_of_xyz)
-}
-
-/// The lot's place in the file the bricks get it from.
-fn own_lot() -> Option<[f64; 2]> {
-    const GROUNDS: &str = include_str!("../../../assets/metadata/grounds/lot.json");
-    let all: serde_json::Value = serde_json::from_str(GROUNDS).ok()?;
-    let lot = all["grounds"].as_array()?.iter().find(|g| g["name"] == crate::lot_brick::LOT)?;
-    Some([lot["at"][0].as_f64()?, lot["at"][1].as_f64()?])
+    crate::globe::on_earth(sim, p, || crate::about::lot().or_else(crate::about::own_lot)).map(m7_scene::s2cell::latlon_of_xyz)
 }
 
 /// The compass heading of the yaw `yaw` [rad] at (x, z).
@@ -566,7 +558,7 @@ mod tests {
     /// lot too, with no set of bricks as well; none for a vehicle by itself.
     #[test]
     fn the_place_is_the_car_s_or_the_camera_s() {
-        let own = own_lot().unwrap();
+        let own = crate::about::own_lot().unwrap();
         let (at, to) = (Vec3::new(400.0, 9.0, 30.0), Vec3::new(400.0, 5.0, 60.0));
         let cam = |set: fn(&mut CamState)| {
             let mut c = CamState::default();

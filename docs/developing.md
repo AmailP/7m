@@ -78,6 +78,9 @@ Packages:
   two dependencies that build C (`blake3`, `tracing-oslog`); linking needs Xcode.
 - All four scripts put the cars' files into the package (`assets/cars/`): the game does not start
   without them.
+- All four scripts put `assets/metadata/grounds/` into the package: where the parking lot stands, read for the
+  latitude and longitude of its pictures when no set of bricks says it. Without it those pictures have none, and
+  the log says so once. The web version, which saves no pictures, has no such file.
 - All four scripts put the world's scene bricks into the package: `assets/world/v12/`, filled
   by `scripts/fetch-bricks.sh` from the pack listed in `packaging/bricks.txt`, or by hand
   while none is listed.

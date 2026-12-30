@@ -13,7 +13,7 @@
 use crate::lot_brick::LOT;
 use m7_scene::metadata;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
 
 use bevy::platform::time::Instant;
@@ -189,6 +189,35 @@ pub fn lot() -> Option<[f64; 2]> {
     sets().iter().find_map(|a| a.lot)
 }
 
+/// Where the lot stands by the file the sets get it from, which lies beside the game: for a run whose
+/// sets do not say it. Read the first time this is asked in a run; without it the log says so then.
+/// (The web version has no such file.)
+pub fn own_lot() -> Option<[f64; 2]> {
+    static OWN: OnceLock<Option<[f64; 2]>> = OnceLock::new();
+    *OWN.get_or_init(|| {
+        // (The tests take the checkout's, whatever folder they are started in.)
+        let folders = match cfg!(test) {
+            true => vec![PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/metadata"))],
+            false => crate::world_fetch::beside_the_game(metadata::FOLDER),
+        };
+        let lot = lot_in(&folders);
+        if let Err(e) = &lot {
+            bevy::log::warn!("where the parking lot stands is not known, so its pictures have no latitude and longitude: {e}");
+        }
+        lot.ok()
+    })
+}
+
+/// The lot's place in the first of `folders` that has its file.
+fn lot_in(folders: &[PathBuf]) -> Result<[f64; 2], String> {
+    let file = |f: &PathBuf| f.join("grounds").join("lot.json");
+    let read = |f: PathBuf| std::fs::read(&f).ok().map(|text| (f, text));
+    let (file, text) = folders.iter().map(file).find_map(read).ok_or("no metadata/grounds/lot.json beside the game")?;
+    let said = |e: &str| format!("{}: {e}", file.display());
+    let all = metadata::grounds_of(&text).map_err(|e| said(&e))?;
+    all.iter().find(|g| g.name == LOT).map(|g| g.at).ok_or_else(|| said("no ground of that name"))
+}
+
 /// The credits of the data this run can show, for the help card: the maps' on one line, the
 /// grounds' on the next, each source once; last, set or no set, where the game's own are ([`OWN`]).
 /// (While they are on screen a text that could not be read is asked for again, now and then.)
@@ -231,6 +260,25 @@ pub fn todays_credits() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Without a set the lot's place is that of the file beside the game, in the first folder that has
+    /// it; without the file, and with one that does not name the lot, what is wrong is said.
+    #[test]
+    fn the_lot_s_own_place_is_read_beside_the_game() {
+        let root = std::env::temp_dir().join(format!("7m-about-lot-{}", std::process::id()));
+        let (none, other, there) = (root.join("none"), root.join("other"), root.join("there"));
+        for (dir, name) in [(&other, "yard"), (&there, LOT)] {
+            std::fs::create_dir_all(dir.join("grounds")).unwrap();
+            let text = format!("{{\"grounds\": [{{\"name\": \"{name}\", \"at\": [47.5, -2.5]}}]}}");
+            std::fs::write(dir.join("grounds/lot.json"), text).unwrap();
+        }
+        assert_eq!(lot_in(&[none.clone(), there]), Ok([47.5, -2.5]));
+        assert!(lot_in(&[none]).unwrap_err().contains("metadata/grounds/lot.json"));
+        assert!(lot_in(&[other]).unwrap_err().contains("no ground of that name"));
+        std::fs::remove_dir_all(root).unwrap();
+        // The game's own file.
+        assert!(own_lot().is_some());
+    }
 
     /// The lot's place is the one its set's file gives, wherever that is; a folder without
     /// bricks says nothing.
