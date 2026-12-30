@@ -856,6 +856,9 @@ where its driver sits (`driver`: alone by default, on the side the car was model
 - With a passenger `Car::new` settles longer with the brakes off (six periods of the slower
   axle's ride frequency, about 3 to 6 s of simulated time), because the springs have to move by
   the whole sag.
+- A car still moving after its settling is given up to 3 s more to come to a stand (`CarInfo::stood_after`): wheels on trailing
+  arms move fore and aft with the springs' height, and their tyres, wound up under the brakes, spring back. One that stands already
+  is left as it is.
 - When someone gets in, the car is rebuilt with its mass centre over the same ground point,
   so the body shifts sideways by as much as the centre moves in it (about 3 cm in la
   Paciosa).

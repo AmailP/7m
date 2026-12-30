@@ -503,3 +503,16 @@ fn driver_centre_from_the_shares() {
         assert!(c.z < intent.z - 0.05, "{name}: {}", c.z);
     }
 }
+
+/// These cars stand when their settling ends, alone and with a passenger: the time given after it to a car that still moves
+/// changes nothing of theirs.
+#[test]
+fn the_cars_stand_without_more_time() {
+    for c in cases() {
+        for who in [c.default(), c.default().with_passenger()] {
+            let t = Car::new(c.with(who)).info().stood_after;
+            println!("{}: {t:.3} s", c.name);
+            assert!(t == 0.0, "{}: {t} s", c.name);
+        }
+    }
+}
