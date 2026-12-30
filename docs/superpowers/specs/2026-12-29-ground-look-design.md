@@ -95,7 +95,8 @@ entry has an outline and colours, a kind of ground, or both:
   the join's rules for what grows hold (rows in an orchard, no tree on sand).
 - **`ground` is one of** `Sand`, `Grass`, `Scrub`, `Trees`, `Rock`, `Orchard`, `Wetland`, `Gravel`,
   or `Paved(surface)` with `Asphalt`, `Stone` or `Gravel`, the three surfaces a road has. (`Gravel`
-  is a river's bed; `Paved(Gravel)` is a gravel yard that a street joins.)
+  is a river's bed; `Paved(Gravel)` is a gravel yard that a street joins. It is refused for now with a fault of its own, "not built
+  yet": of a paved square's surface the game knows asphalt and setts alone.)
 - **Paving is asphalt to the eye and to the tyre**, as a road's is (built so for an area's paving; the map's own squares and car
   parks keep the paler paving they are drawn with), and a street that runs into it
   joins it level, as it joins a car park of the map; from the street's edge it goes over to the ground within 5 m (a car park of the
@@ -160,6 +161,8 @@ every stage does.
   kind, an outline that is not closed or crosses itself**: the file is left out and named, as a
   place's file is.
 - **`ground: Paved` over a road's own paving**: the road's stays.
+- **Paving over open water**, by the map's lakes and coast: left out, all of it, and named. **Paving 250 m wide or more**: paved ground
+  and no square, and named.
 - **An area in which nothing of the set lies**: a line in the log.
 
 ## The proof

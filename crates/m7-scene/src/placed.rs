@@ -154,7 +154,9 @@ impl Tone {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 pub enum Paving {
     Asphalt,
+    /// Setts.
     Stone,
+    /// Read, and refused for now with a word of its own: a paved square has no gravel to the eye or the tyre yet.
     Gravel,
 }
 
@@ -318,6 +320,9 @@ impl WrittenLook {
                     faults.push(format!("{kind:?} twice"));
                 }
             }
+        }
+        if self.ground == Some(Ground::Paved(Paving::Gravel)) {
+            faults.push("Paved(Gravel): a gravel yard is not built yet (Paved(Asphalt) and Paved(Stone) are)".to_string());
         }
         if !(0.0..=FADE_MOST_M).contains(&self.fade_m) {
             faults.push(format!("a fade of {} m, not between 0 and {FADE_MOST_M}", self.fade_m));
@@ -661,6 +666,7 @@ mod tests {
         let rock = r#"colours: { "rock": "B9B4A8" }"#;
         for (entry, says) in [
             (format!(r#"colours: {{ "sea": "000000" }}, {ring}"#), "\"sea\" is no kind of ground"),
+            (format!("ground: Paved(Gravel), {ring}"), "a gravel yard is not built yet"),
             (format!(r#"colours: {{ "rock": "B9B4A" }}, {ring}"#), "\"B9B4A\" is no colour"),
             (format!(r#"colours: {{ "rock": "GGGGGG" }}, {ring}"#), "\"GGGGGG\" is no colour"),
             (format!(r#"colours: {{ "rock": "+9B4A8" }}, {ring}"#), "\"+9B4A8\" is no colour"),

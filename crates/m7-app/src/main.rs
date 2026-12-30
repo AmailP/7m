@@ -193,6 +193,7 @@ mod rail_tests;
 mod rails_view;
 mod esc;
 mod records_pane;
+mod region_ground;
 mod region_trees;
 mod rewind;
 mod place;
@@ -234,6 +235,8 @@ mod sim;
 mod setts_drive_tests;
 #[cfg(test)]
 mod setts_world_tests;
+#[cfg(test)]
+mod yard_tests;
 mod setts_view;
 mod sim_car;
 mod sight;

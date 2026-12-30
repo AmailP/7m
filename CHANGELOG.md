@@ -173,6 +173,8 @@
   "Which trees grow where", has the form.
 - For developers: a places' file of `overrides/` may give the ground its colours in an area (`look`): by the kind of ground, the green of slopes and the bare earth
   of steep ground, near and far, fading in from its outline. A saved colour shows while the game runs, and nothing shown goes before its successor is there, for a tree's model too.
+- For developers: a places' file of `overrides/` may say what kind of ground lies in an area (`look`, `ground`): sand, grass, rock, an orchard and others of the map's
+  kinds, or paving, asphalt or setts, that a street joins. `docs/developing.md`, "How the ground looks in an area", has the form.
 - On the coast the castle of Castel di Tusa, the restaurant on the Lampare beach with its canopy and tables, Torre Selichente with its
   yard, the sculpture in the riverbed, the steel pyramid on the hill and, in Cefalù, the block at the fork with the club stand as models
   of their own, solid. The map's plain buildings there make room for them: `assets/overrides/osm/tusa-castle.json`, `lampare.json`,

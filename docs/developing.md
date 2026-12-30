@@ -1873,8 +1873,8 @@ them (2.33 MB) and the reader, the release `.wasm` grew by 2.99 MB, from 79.16 t
 ### What stands in a place
 
 A place's file says what of ours stands there (`m7_scene::placed`;
-[the note](superpowers/specs/2026-12-28-overrides-design.md)). The game reads its `places`, its `trees` and the colours of its `look`; `ground`, `faces`
-and a look's kind of ground are checked and not used yet, which is one line in the log.
+[the note](superpowers/specs/2026-12-28-overrides-design.md)). The game reads its `places`, its `trees` and its `look`; `ground` and `faces`
+are checked and not used yet, which is one line in the log.
 The files lie in `assets/overrides/open/` and `assets/overrides/ours/`, by the licence group of what they were drawn from,
 and name models and lists of their own part alone. The example is Arco's,
 [`assets/overrides/open/arco-castle.ron`](../assets/overrides/open/arco-castle.ron):
@@ -1983,10 +1983,26 @@ The example is the Busa's, [`assets/overrides/ours/busa.ron`](../assets/override
 | `label` | for the reader and the log |
 | `colours` | six hex digits (sRGB) by name: a kind of ground (`sand`, `grass`, `scrub`, `trees`, `rock`, `paved`, `ballast`, `orchard`, `wetland`, `gravel`), `hill`, the green of slopes, or `steep`, the bare earth of steep ground. What is not named keeps its colour |
 | `fade_m` | how far inside the outline the colours are whole, 0 to 2,000 m; 40 where it is left out |
-| `ground` | a kind of ground to lie there, bare or `Paved(Asphalt)`, `Paved(Stone)`, `Paved(Gravel)`: checked, and not used yet |
+| `ground` | the kind of ground that lies there: `Sand`, `Grass`, `Scrub`, `Trees`, `Rock`, `Orchard`, `Wetland`, `Gravel` (a river's bed), `Paved(Asphalt)` or `Paved(Stone)` (setts). `Paved(Gravel)` is a fault for now: a gravel yard is not built yet |
 | `outline` | 3 to 4,096 corners in turn, latitude and longitude; not crossing itself, at most 60 degrees across |
 
 An entry has colours, a kind of ground, or both. Where areas lie over each other the smaller has the word. A name given twice is a fault.
+
+**A kind of ground** is laid over what the map has there, and everything follows by the join's own rules (`join::kinds`):
+
+- The colour, the grip and the soil are the kind's. No tree grows on sand, an orchard has rows, and ground steeper than 48 degrees is rock whatever an area says.
+- Paving is a paved square, as a car park of the map is, wherever it lies: asphalt or setts under the wheels, level with a street that runs into it, from whose
+  edge it goes over to the ground within 5 m, and on the ground as measured where none is near. Its asphalt is drawn as dark as a road's; the map's own squares and car parks keep their paler paving.
+- It takes nothing of the map away: houses, walls and roads on it stay. A car park of the map that lies wholly under an area is gone; one covered in part
+  stays, all of it.
+- No tree stands on paving or within 2.5 m of it, a listed one neither. Within 9 m of it a road has no holding wall of the game's own, as at a junction:
+  on a hillside keep it farther off.
+- A strip of ground less than 3 m wide left between it and other paving may be drawn as asphalt, as beside any junction (`SceneTerrain::paving_hole`); under a
+  wheel it stays the ground it is.
+- Paving 250 m wide or more is paved ground alone, pale and with less grip, and a line in the log says so. Paving that holds open water, by the map's
+  lakes and coast, is left out with a warning.
+- From far the ground has the kind at its nodes, 16 m apart.
+- It is read when the game starts: a changed one waits for the next start, and the log says which file.
 
 To try colours: `7m --scene world --overrides assets/overrides`, and save the file. The ground shown is built again near and far, and
 each part keeps the old colour until its new one is there. A file that does not read keeps what it gave before. An area that lies nowhere in the set, nor beside it, is named in the log once.

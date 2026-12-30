@@ -190,26 +190,30 @@ fn over_the_line(r: &Resolved) -> Vec<([f64; 2], [f64; 2])> {
     along(&pts, 1.0, 0.0)
 }
 
+/// What lies in a start box, its middle and its turn as given, that is no asphalt: how many of 169 places, by the surface
+/// there. The rule for start boxes is that there is none. (The ground round it is read.)
+pub(crate) fn off_asphalt(w: &crate::world_store::World, (m, yaw): ([f64; 2], f64)) -> BTreeMap<String, usize> {
+    let h = 0.5 * road_course::BOX_SIDE - 1e-6;
+    let mut wrong = BTreeMap::new();
+    for (i, j) in (0..=12).flat_map(|i| (0..=12).map(move |j| (i, j))) {
+        let [u, v] = [i, j].map(|k| -h + 2.0 * h * k as f64 / 12.0);
+        let p = [m[0] + u * yaw.cos() + v * yaw.sin(), m[1] - u * yaw.sin() + v * yaw.cos()];
+        let on = w.terrain.tile_at(p[0], p[1]).expect("a tile").terrain.surface(p[0], p[1]).0;
+        if on != m7_scene::Surface::Asphalt {
+            *wrong.entry(format!("{on:?}")).or_insert(0) += 1;
+        }
+    }
+    wrong
+}
+
 /// The start box is all on asphalt.
 #[test]
 #[ignore = "known issue: sand and grass on the new bricks, whose map has no forecourt there"]
 fn the_start_box_is_on_asphalt() {
-    use crate::road_course::BOX_SIDE;
-    use m7_scene::Surface;
     let Some(mut g) = bricks() else { return };
-    let (m, yaw) = g.course().box_at;
-    let w = g.sim.world.clone().unwrap();
-    let h = 0.5 * BOX_SIDE - 1e-6;
-    let mut wrong = std::collections::BTreeMap::new();
-    for (i, j) in (0..=12).flat_map(|i| (0..=12).map(move |j| (i, j))) {
-        let [u, v] = [i, j].map(|k| -h + 2.0 * h * k as f64 / 12.0);
-        let p = [m[0] + u * yaw.cos() + v * yaw.sin(), m[1] - u * yaw.sin() + v * yaw.cos()];
-        g.read(p);
-        let on = w.terrain.tile_at(p[0], p[1]).expect("a tile").terrain.surface(p[0], p[1]).0;
-        if on != Surface::Asphalt {
-            *wrong.entry(format!("{on:?}")).or_insert(0) += 1;
-        }
-    }
+    let at = g.course().box_at;
+    g.read(at.0);
+    let wrong = off_asphalt(&g.sim.world.clone().unwrap(), at);
     assert!(wrong.is_empty(), "of 169 points: {wrong:?}");
 }
 

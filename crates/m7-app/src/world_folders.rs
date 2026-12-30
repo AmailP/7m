@@ -4,7 +4,7 @@
 //! (`m7_scene::join`).
 
 use crate::landmarks::Region;
-use crate::region_trees;
+use crate::{region_ground, region_trees};
 use crate::lot_brick::{Standing, LOT, NO_PLATFORM};
 use crate::world_store::read_object;
 use m7_scene::decks::Deck;
@@ -42,6 +42,8 @@ pub struct Folders {
     landmarks: OnceLock<Region>,
     /// What of ours says which trees grow in it, worked out then too.
     trees: OnceLock<region_trees::Region>,
+    /// And what kind of ground lies where in it.
+    kinds: OnceLock<region_ground::Region>,
     rims: Held<Rim>,
     fars: Held<Far>,
     /// By the brick that makes them and the one they are for (itself: all of them).
@@ -173,7 +175,7 @@ impl Folders {
                 Err(e) => bevy::log::warn!("{}: the far ground in level-5 cell {} is left out: {e}", root.display(), n.token()),
             }
         }
-        Ok(Folders { root: root.into(), cell: c, osm, open, maps: Mutex::default(), bricks: Mutex::default(), thinned: Mutex::default(), landmarks: OnceLock::new(), trees: OnceLock::new(), rims: Mutex::default(), fars: Mutex::default(), edges: Mutex::default(), coarse: Mutex::default(), lakes: Mutex::default(), panoramas: Mutex::default() })
+        Ok(Folders { root: root.into(), cell: c, osm, open, maps: Mutex::default(), bricks: Mutex::default(), thinned: Mutex::default(), landmarks: OnceLock::new(), trees: OnceLock::new(), kinds: OnceLock::new(), rims: Mutex::default(), fars: Mutex::default(), edges: Mutex::default(), coarse: Mutex::default(), lakes: Mutex::default(), panoramas: Mutex::default() })
     }
 
     /// The set they are of.
@@ -254,6 +256,21 @@ impl Folders {
         self.trees.get().expect("just set").trees(c)
     }
 
+    /// The areas of ours of a kind of ground that come within `by` metres of cell `c`.
+    fn kinds(&self, c: Cell, by: f64) -> Result<Vec<join::KindArea>, String> {
+        let frame = m7_open_format::frame_of(self.cell);
+        if self.kinds.get().is_none() {
+            let _ = self.kinds.set(region_ground::Region::of(self.cell, frame, &*crate::overrides::places(&self.root)?));
+        }
+        // (by the maps of the bricks it lies in and of those near it, whose coast may be the nearest)
+        let wet = |outline: &[[f64; 2]]| {
+            let b = m7_scene::world::grow(crate::landmarks::bounds(outline), join::REACH);
+            let maps = frame.cells_in(b, object::LEVEL, 100.0).into_iter().map(|n| Ok((n, self.raw(n)?))).collect::<Result<Vec<_>, String>>()?;
+            Ok(join::on_water(&by_cell(&maps), outline))
+        };
+        self.kinds.get().expect("just set").kinds(c, by, &wet)
+    }
+
     /// The same once a brick has been joined, without reading anything.
     pub(crate) fn known(&self) -> Option<&Region> {
         self.landmarks.get()
@@ -319,7 +336,8 @@ impl Folders {
         let bricks = beside.into_iter().chain([c]).filter(|n| self.open.contains_key(&(n.id(), Open::Ground))).collect();
         let rims: Vec<&Rim> = rims.iter().map(|r| &**r).collect();
         let clear = self.landmarks()?.clear(c)?;
-        Ok(Some(join::Base::new(c, join::Records { maps: &maps, ground: &ground, rims: &rims, past, bricks, clear: &clear, kinds: &[] })))
+        let kinds = self.kinds(c, join::REACH)?;
+        Ok(Some(join::Base::new(c, join::Records { maps: &maps, ground: &ground, rims: &rims, past, bricks, clear: &clear, kinds: &kinds })))
     }
 
     /// The pieces of junctions brick `c` makes that others hold a part of, those for `on` at least. Where
@@ -395,8 +413,10 @@ impl Folders {
             let maps = of.into_iter().map(|n| Ok((n, self.far_map(n)?))).collect::<Result<Vec<_>, String>>()?;
             let grounds = self.far_grounds(c)?;
             let grounds: Vec<&Far> = grounds.iter().map(|g| &**g).collect();
+            // (its nodes go one past the cell)
+            let kinds = self.kinds(c, 2.0 * m7_open_format::FAR_NODE)?;
             let mut failed = None;
-            let made = join::coarse(&by_cell(&maps), grounds[0], &grounds[1..], &self.decks(c)?, &[], |id| {
+            let made = join::coarse(&by_cell(&maps), grounds[0], &grounds[1..], &self.decks(c)?, &kinds, |id| {
                 let nines = maps.iter().filter(|(_, m)| m.waters.iter().any(|w| w.id == id)).map(|m| m.0).collect();
                 self.lake(id, nines).map_err(|e| failed = Some(e)).ok().flatten()
             });
@@ -714,7 +734,7 @@ mod tests {
     #[test]
     fn a_brick_waits_for_the_junctions_of_one_being_joined() {
         let [a, b] = ["13173bc", "13173b4"].map(|t| Cell::from_token(t).unwrap());
-        let f = Folders { root: PathBuf::new(), cell: a.parent(object::LIST_LEVEL), osm: Rows::new(), open: Rows::new(), maps: Mutex::default(), bricks: Mutex::default(), thinned: Mutex::default(), landmarks: OnceLock::new(), trees: OnceLock::new(), rims: Mutex::default(), fars: Mutex::default(), edges: Mutex::default(), coarse: Mutex::default(), lakes: Mutex::default(), panoramas: Mutex::default() };
+        let f = Folders { root: PathBuf::new(), cell: a.parent(object::LIST_LEVEL), osm: Rows::new(), open: Rows::new(), maps: Mutex::default(), bricks: Mutex::default(), thinned: Mutex::default(), landmarks: OnceLock::new(), trees: OnceLock::new(), kinds: OnceLock::new(), rims: Mutex::default(), fars: Mutex::default(), edges: Mutex::default(), coarse: Mutex::default(), lakes: Mutex::default(), panoramas: Mutex::default() };
         let (tell, told) = std::sync::mpsc::channel();
         std::thread::scope(|s| {
             let own = s.spawn(|| {
