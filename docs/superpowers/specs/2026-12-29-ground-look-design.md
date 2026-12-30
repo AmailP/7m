@@ -96,14 +96,19 @@ entry has an outline and colours, a kind of ground, or both:
 - **`ground` is one of** `Sand`, `Grass`, `Scrub`, `Trees`, `Rock`, `Orchard`, `Wetland`, `Gravel`,
   or `Paved(surface)` with `Asphalt`, `Stone` or `Gravel`, the three surfaces a road has. (`Gravel`
   is a river's bed; `Paved(Gravel)` is a gravel yard that a street joins.)
-- **Paving is asphalt to the eye and to the tyre**, as a road's is, and a street that runs into it
-  joins it level, as it joins a car park of the map. The map's own squares are made so only where a
+- **Paving is asphalt to the eye and to the tyre**, as a road's is (built so for an area's paving; the map's own squares and car
+  parks keep the paler paving they are drawn with), and a street that runs into it
+  joins it level, as it joins a car park of the map; from the street's edge it goes over to the ground within 5 m (a car park of the
+  map stays at the street's level for 6 m and has a ledge there: up to 25 cm at the coast run's start). The map's own squares are made so only where a
   road runs into them; an area's paving is made so wherever it lies, since it was written on purpose
   (my call; how is the builder's to find in `meets.rs`).
 - **No tree stands on an area's paving** (my call: today a tall top of the lidar still gets a tree
   on paved cells).
 - **It takes nothing away.** A house or a wall of the map on it stays; taking away is the map's part
-  of a place (stage 2).
+  of a place (stage 2). What it lies on is no longer there: a car park of the map wholly under an area is that area's ground;
+  one covered in part stays as it is, all of it.
+- **What it costs beside it** (found while building): within 9 m of an area's paving a road has no holding wall of the join's,
+  as at a junction, and no tree stands within 2.5 m of it, a listed one neither.
 - **Roads are not touched**, as in the whole plan. A street that runs into an area's paving ends in
   it as it would in a car park: that is the paving's doing, and wanted.
 - **Felt.** It changes what a car drives on, so it has driving tests of its own.
@@ -180,8 +185,8 @@ Pictures at Arco, with and without, go to the user before the look is called don
 
 ## Not checked
 
-- How a paved square without a road running into it is drawn and felt today: read only as far as
-  `meets.rs` makes them.
+- ~~How a paved square without a road running into it is drawn and felt today.~~ Read and tested in 4b: at the ground's own height,
+  asphalt under a wheel; the map has none, an area's paving is one wherever it lies.
 - ~~Which of the fourteen places that ask for a ground colour are reached from the far view.~~ Read in 4a: the middle and the far
   objects' nodes (`world_bake::node`, `stream::far_base`); the others are the near ground's and the islands' between ribbons.
 - ~~What a look-up by position costs for each corner of the ground.~~ Measured in 4a: some 2 to 3 % of a brick's pictures, once a grid lies over

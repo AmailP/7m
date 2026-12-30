@@ -1315,8 +1315,9 @@ fn hatch_polygon(bld: &mut MeshBuilder, y: &dyn Fn(P2) -> f64, p: &Paint) {
     }
 }
 
-/// Paving of squares and car parks (lighter, weathered asphalt and setts).
-const SQUARE_PAVING: [f32; 4] = [0.46, 0.44, 0.41, 1.0];
+/// Paving of the map's squares and car parks (lighter, weathered asphalt and setts). An area of ours paved in asphalt is no such
+/// square (`m7_scene::join`): it has the streets' `ASPHALT`.
+pub(crate) const SQUARE_PAVING: [f32; 4] = [0.46, 0.44, 0.41, 1.0];
 
 /// Whether (x, z) is inside the polygon (even-odd).
 fn point_in(poly: &[P2], x: f64, z: f64) -> bool {

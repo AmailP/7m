@@ -516,7 +516,8 @@ pub mod paint {
     /// the road). The surface query reports the bars as `Surface::Paint`.
     pub const ZEBRA: u8 = 4;
     /// A paved square or car park inside a junction patch: the closed polygon `pts`, drawn
-    /// in lighter paving where no street's asphalt runs (not paint: the outline only).
+    /// in lighter paving where no street's asphalt runs (not paint: the outline only). Asphalt of
+    /// ours (`join::KindArea`) has no such outline: it is drawn as a street's.
     pub const SQUARE: u8 = 5;
     /// A paved footway inside a junction patch, drawn like `SQUARE` in the village
     /// pavements' paler grey.

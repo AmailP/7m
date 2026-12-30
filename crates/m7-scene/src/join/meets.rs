@@ -3,7 +3,7 @@
 //!
 //! - **The zone** is where a junction's own surface takes the roads' place: a rectangle round
 //!   each meeting, as far as its roads lie beside each other, and round each paved square a
-//!   road runs into. Rectangles that overlap are not made into one.
+//!   road runs into, or one of ours. Rectangles that overlap are not made into one.
 //! - **It is made in squares** of the frame's own net, [`SIDE`] along: a square that the zone
 //!   touches is one piece ([`Square`]), and follows from the roads near it alone. Its owner
 //!   is the brick whose cell holds its middle ([`Plan::owner`]). That brick makes it, once, and
@@ -12,6 +12,7 @@
 //!   between two of them rounded ([`FILLET`]): the distance to the nearest edge on a net of
 //!   points ([`NET`]). Unpaved ground it goes round is an island.
 
+use super::kinds::{self, KindArea};
 use super::laid::{meet, paving, Boxes, Class, Laid, Meeting, Outlines};
 use super::plan::{bounds, dist, inside, metres, to_piece, P2};
 use super::round::Maps;
@@ -42,7 +43,7 @@ const OFF_BRIDGE: f64 = 8.0;
 /// How far two roads that part slowly are followed [m].
 const FOLLOW: f64 = 150.0;
 /// A paved square wider than this is land beside its roads [m].
-const WIDEST: f64 = 250.0;
+pub(super) const WIDEST: f64 = 250.0;
 /// Unpaved ground the paving goes round is an island from the first of these areas to the
 /// last, painted below the second [m2]; less is paved over, more is a block of the town.
 const ISLAND: [f64; 3] = [3.0, 12.0, 700.0];
@@ -66,13 +67,15 @@ pub fn box_of(q: Square) -> [f64; 4] {
     [q.0 as f64 * SIDE, (q.0 + 1) as f64 * SIDE, q.1 as f64 * SIDE, (q.1 + 1) as f64 * SIDE]
 }
 
-/// A paved square or a car park.
+/// A paved square or a car park, or paving of ours.
 pub struct Paved {
     pub ring: Vec<P2>,
     /// `surf::*`.
     pub surface: u8,
     /// A square for people on foot, no car park.
     pub on_foot: bool,
+    /// An area of ours ([`KindArea`]).
+    pub ours: bool,
 }
 
 /// What a piece's surface is made of: the paving's edge and what lies on it.
@@ -103,8 +106,9 @@ pub struct Plan {
 }
 
 impl Plan {
-    /// From the brick's own map and those round it. `bricks`: those there are, in its frame.
-    pub fn new(c: Cell, maps: &Maps, bricks: BTreeSet<Cell>) -> Plan {
+    /// From the brick's own map and those round it. `bricks`: those there are, in its frame. `ours`: the areas of ours round
+    /// it ([`super::Records::kinds`]).
+    pub fn new(c: Cell, maps: &Maps, bricks: BTreeSet<Cell>, ours: &[KindArea]) -> Plan {
         let frame = m7_osm_format::frame_of(c);
         let b = grow(frame.bbox(c), REACH);
         let houses = Outlines::new(maps, grow(b, 20.0));
@@ -118,13 +122,18 @@ impl Plan {
         for l in maps.iter().flat_map(|m| &m.1.land).filter(|l| matches!(l.kind, land::PARKING | land::SQUARE)) {
             let ring = metres(&l.rings[0]);
             let at = bounds(&ring);
-            if !meet(at, b) || at[1] - at[0] >= WIDEST || at[3] - at[2] >= WIDEST {
+            if !meet(at, b) || kinds::too_wide(&ring) || kinds::covered(ours, &ring) {
                 continue;
             }
             if near.find(at).iter().any(|r| roads[*r].pts.iter().zip(&roads[*r].off_ground).any(|(p, off)| !off && meet(bounds([p]), at) && inside(&ring, *p))) {
                 rects.push(on_net(grow(at, ROUND)));
-                paved.push(Paved { ring, surface: paving(l.tags.get(key::SURFACE), l.kind == land::SQUARE), on_foot: l.kind == land::SQUARE });
+                paved.push(Paved { ring, surface: paving(l.tags.get(key::SURFACE), l.kind == land::SQUARE), on_foot: l.kind == land::SQUARE, ours: false });
             }
+        }
+        // (paving of ours is there on purpose, whether a road runs into it or not: with none near, on the ground as it is)
+        for a in kinds::paved(ours).filter(|a| meet(bounds(&a.outline), b) && !kinds::too_wide(&a.outline)) {
+            rects.push(on_net(grow(bounds(&a.outline), ROUND)));
+            paved.push(Paved { ring: a.outline.clone(), surface: paving(a.surface, true), on_foot: true, ours: true });
         }
         // (whichever brick asks, the same one after the other)
         rects.sort_by(|a, b| a.iter().zip(b).fold(std::cmp::Ordering::Equal, |o, (x, y)| o.then(x.total_cmp(y))));
@@ -166,12 +175,21 @@ impl Plan {
     /// How far a place lies outside the nearest paved square [m] (inside: negative; [`MOST`] and
     /// more: that).
     pub fn paving(&self, p: P2) -> f64 {
-        let one = |n: &u32| {
-            let ring = &self.paved[*n as usize].ring;
+        self.outside(p, |_| true)
+    }
+
+    /// The same of paving of ours alone.
+    pub fn yard(&self, p: P2) -> f64 {
+        self.outside(p, |q| q.ours)
+    }
+
+    fn outside(&self, p: P2, of: impl Fn(&Paved) -> bool) -> f64 {
+        let one = |q: &Paved| {
+            let ring = &q.ring;
             let d = (0..ring.len()).map(|i| to_piece(p, ring[i], ring[(i + 1) % ring.len()])).fold(MOST, f64::min);
             if inside(ring, p) { -d } else { d }
         };
-        self.squares.get(&square_of(p)).into_iter().flatten().map(one).fold(MOST, f64::min)
+        self.squares.get(&square_of(p)).into_iter().flatten().map(|n| &self.paved[*n as usize]).filter(|q| of(q)).map(one).fold(MOST, f64::min)
     }
 
     /// Whether a place lies on a square for people on foot, up to `r` beyond its edge, or as near to a
@@ -849,9 +867,14 @@ fn simplified_ring(ring: &[P2], off: f64) -> Vec<P2> {
     out
 }
 
-/// Whether a square's paving is laid in setts.
-pub fn in_setts(p: &Paved) -> bool {
-    p.surface == surf::STONE
+/// How a square is told from the streets' asphalt round it (`paint::*`): in setts, or the paler paving of the map's squares
+/// and car parks. None: it is not. Asphalt of ours is drawn as a street's is.
+pub fn paint_of(p: &Paved) -> Option<u8> {
+    match p.surface {
+        surf::STONE => Some(paint::SETTS),
+        _ if p.ours => None,
+        _ => Some(paint::SQUARE),
+    }
 }
 
 #[cfg(test)]
@@ -892,7 +915,7 @@ mod tests {
 
     fn made(roads: Vec<Road>, houses: Vec<Line>) -> Made {
         let map = Brick { roads, houses, ..Default::default() };
-        let p = Plan::new(cell(), &[(cell(), &map)], BTreeSet::from([cell()]));
+        let p = Plan::new(cell(), &[(cell(), &map)], BTreeSet::from([cell()]), &[]);
         let all = p.touched([-1e9, 1e9, -1e9, 1e9]);
         let v = p.pieces(&all);
         Made(p, v)
