@@ -1,6 +1,6 @@
 blender 5.3.1
 in   9395fb68e7d0e2f9e2b83e88932cfe2c80e8bde6c8a3ccbb7c735aa0dbb99fcc  models/build.sh
-in   2d13d849e2cb8dbd984d9c2227bfbf6f8b4db461378567e21e0addf939e51d85  models/cars/berta/build/001-build.py
+in   5a41ac78f855344836552edb6a7c7721de5ef7f748fda51d697a9b084a0dbffa  models/cars/berta/build/001-build.py
 in   abc7e3514af06faad19c7f01b4a1655c37a94c965c8cb36ae04874a87a16f89d  models/cars/berta/build/002-people.py
 in   36872a2d1fbb94d3299702b5f601e4e945c26370dc180b0dd1c035cc2ce23cb6  models/cars/berta/start.glb
 in   0d71fff8bb24b4d976fe8fe2d18b128f3d706ab53a2fc58d127d8bb59c1d685c  models/shared/check.py
@@ -11,4 +11,4 @@ in   288477a99d443595915f9e7a68a1fa5e3b3cb1ddd78b5b21e7011565b1029310  models/sh
 in   9e733999d1eea928cf88a716d687987707b9300773ee1fa282095e28d7019232  models/shared/people.py
 in   7acadadc4abb6c64003f29c6b9582972ed014845487b0d048a5ea84b1f9ae8ea  models/shared/start.py
 card 4f95937135458d0b243d2600a39473caa4cc11f26dedde1213725da4d4e7c42f  models/cars/berta/README.md
-out  4cabc5ce8637fe06365e2b23cc24ccdf09433312007d000f64a7d26d35153572  assets/cars/berta/berta.glb
+out  f2e847eac061c4db1cbb1cce3e28fa9b6e700edd3751972eb50596d9f18af79b  assets/cars/berta/berta.glb

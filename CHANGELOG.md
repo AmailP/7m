@@ -13,6 +13,8 @@
 - La Piera's floor no longer reaches out through her front wheels.
 - La Peperina has five doors, as the car her weight is taken from, and the lining over her windscreen no longer shows outside. She
   touches things a little differently and drives as before.
+- La Berta has the doors and the louvres she was missing: a cab door each side, two side doors on the right, louvres high on the
+  rear quarters.
 - The HUD's dials number what fits: a gap stays between the numbers whatever the scale. La Zeppa's speedometer to 240 km/h is numbered every 40, as la Scheggia's is.
 - **The valve in the rear brake line** works as the part does: full pressure up to a cut-in, a share of the rise beyond it, and on la Lepre
   a cut-in that follows the load on the rear axle. La Lepre, la Scatoletta, la Zeppa, la Codamozza and la Gipippa have it. On a light

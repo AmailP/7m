@@ -114,7 +114,7 @@ Eleven cars, switched with O (or start with `7m --car camoscio`,
   gears, rear drive through an open differential on a rigid axle. Soft and roomy: it
   rolls, it understeers a little, and full throttle out of a tight corner spins the
   inside rear wheel. Sixteen paints.
-- **La Berta**: an early-1960s forward-control minibus with a row of side windows, a 44 PS
+- **La Berta**: a mid-1960s forward-control minibus with a row of side windows, a 44 PS
   air-cooled flat four behind the rear axle, swing axles and torsion bars. You sit over
   the front wheels with the road right under the split screen. Slow and tall: it leans
   a lot, the tail rises and steps out if you corner it hard, and 113 km/h is all it has.

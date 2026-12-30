@@ -3145,13 +3145,13 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
 `game:` in `assets/cars/berta/car.ron` is the minibus's game side; its limits:
 
 - It is drawn from its file alone (`assets/cars/berta/berta.glb`):
-  4.28 m long as the physics, 1.75 m wide over the panels and bumpers (the published
-  width) and 1.925 m high, on the physics' wheelbase and tracks. It is an original shape
+  4.28 m long as the physics, 1.75 m wide over the bumpers (the published
+  width; 1.72 m across the panels) and 1.925 m high, on the physics' wheelbase and tracks. It is an original shape
   on published outside dimensions, its proportions measured on a dimension drawing
   (which ones: `models/cars/berta/build/001-build.py`). Its sills
   are at the physics' 0.300 m. The parked vans are il Bus's own file (1477 triangles
-  with the wheels, 1.72 m wide, 1.94 m high, sills at 0.24 m).
-- It is 2460 triangles: 1146 the body, 22 the glass, 392 the four wheels and 900 the
+  with the wheels, the same shell drawn separately: 1.71 m across the panels, 1.94 m high, sills at 0.24 m).
+- It is 2630 triangles: 1316 the body, 22 the glass, 392 the four wheels and 900 the
   cabin with its steering wheel, lever and needle.
 - The lowest point of the minibus is the front axle's lower tube (0.22 m, the published 225
   mm), which is drawn only as the physics' links, as dark rods, like every car's

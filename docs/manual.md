@@ -35,7 +35,7 @@ Eleven cars can be driven:
   double wishbones in front, unassisted steering with 4 turns lock to lock, 185/70 R13
   tyres. Left-hand drive. It corners at about 0.8 g, rolls about 5.7 degrees per g and
   tops out at about 176 km/h.
-- **la Berta**: a forward-control minibus of the early 1960s with a row of side windows, 4.28 m
+- **la Berta**: a forward-control minibus of the mid 1960s with a row of side windows, 4.28 m
   long and 1.94 m high, about 1150 kg with its driver, an air-cooled 1.5 litre flat four
   of 44 PS behind the rear axle, four gears, swing half-axles with reduction gears in the
   hubs, torsion bars all round, drum brakes, 7.00-14 cross-ply tyres, 2.8 turns lock to
@@ -334,7 +334,7 @@ edge that would catch the axle's housing between the wheels is not felt.
 
 ### The minibus
 
-La Berta, a minibus of the early 1960s: a tall box on a short wheelbase, the driver in front of
+La Berta, a minibus of the mid 1960s: a tall box on a short wheelbase, the driver in front of
 everything, the engine under a lid at the very back. Two colours, the paint below and
 white above, with the white running down the front panel in a V between the round
 headlamps; a split windscreen with a pillar down its middle, four windows a side in
