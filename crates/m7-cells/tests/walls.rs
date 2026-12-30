@@ -290,7 +290,7 @@ fn no_source_file_or_place_stands_in_the_bakers_code() {
     }
     assert!(sources.len() >= 4 && places.len() > 700);
     // (what a folder is to a baker, which folders happen to be called too)
-    places.retain(|p| !["ground", "surface", "outlines"].contains(&p.as_str()));
+    places.retain(|p| !["ground", "surface", "outlines", "surveyed"].contains(&p.as_str()));
     // The coordinates in the rule files.
     let numbers: BTreeSet<String> = ["osm-edits.json", "open-rules.ron"]
         .iter()

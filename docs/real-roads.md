@@ -347,7 +347,14 @@ nothing else; `docs/developing.md` says how a file gets into one.
   | on roads | 1.21 / 4.45 / 15.2 m | 0.89 / 2.56 / 7.7 m |
   | among dense houses (0.06 km²) | 2.18 / 5.19 / 8.9 m | 0.92 / 2.98 / 10.8 m |
 
-  No list names such a map yet.
+- *The hill of Tusa.* The village lies south of the lidar's edge (about 38.002° N on the road up from the coast): its
+  ground is made in this way, from the Region of Sicily's map 1:10,000 (shapefiles, one set per theme, from the
+  [download page of its map service](https://www.sitr.regione.sicilia.it/download/download-carta-tecnica-regionale-10000/ata1213-shape/), CC BY 4.0; the
+  part from 428.3 to 438.2 km east and 4199.1 to 4206.6 km north, EPSG:25833). Its streets
+  come from OpenStreetMap and its houses from both maps, as elsewhere (below); the outlines of the technical map reach south to 4204.0 km
+  north, some 300 m past the village's start, and beyond that the houses are OpenStreetMap's alone. The village of Pettineo,
+  5 km south-east, lies on the same ground, some 400 m inside the map's east edge, and is a place for G and `--at` too. Trees stand at the tops a lidar shows, so on the made ground there are none but
+  the rows of the orchards the map has.
 
 **Houses from an open technical map.** The CC Baker writes every house of such a map into the brick that holds its middle: its
 outline and the middle (median) height of what the lidar shows in it. An outline in which less than 1 m stands is left out (chosen: the
