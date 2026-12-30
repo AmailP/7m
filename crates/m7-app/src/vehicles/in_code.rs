@@ -256,9 +256,59 @@ pub fn build_driven_peperina(colour: usize) -> (VehicleMesh, MeshBuilder) {
 }
 
 fn assemble_in_code(kind: VehicleKind, colour: usize, wheels: bool) -> VehicleMesh {
+    if spec(kind) == super::spec(kind) {
+        return as_drawn(kind, colour, wheels);
+    }
+    let mut vm = as_drawn(kind, colour, false);
+    for p in vm.body.pos.iter_mut().chain(&mut vm.glass.pos) {
+        p[0] = fitted_x(kind, p[0]);
+    }
+    vm.wheels = wheels;
+    for c in super::spec(kind).wheel_centres().into_iter().filter(|_| wheels) {
+        let w = wheel_part(kind, PALETTE[colour % PALETTE.len()].1, c.z.signum());
+        vm.body.pos.extend(w.pos.iter().map(|p| (Vec3::from(*p) + c).to_array()));
+        vm.body.nor.extend(w.nor);
+        vm.body.col.extend(w.col);
+    }
+    vm
+}
+
+/// The body as its rows below draw it, which the hashes hold.
+fn as_drawn(kind: VehicleKind, colour: usize, wheels: bool) -> VehicleMesh {
     let mut vm = VehicleMesh { wheels, ..new_mesh() };
     fill(&mut vm, kind, colour);
     vm
+}
+
+/// The figures the bodies here were drawn to: the kind's, but for the saloon and the 4x4, whose files
+/// have had other lengths and overhangs since (30 December 2026). Only these two figures are the old ones; the
+/// 4x4's width and height are his file's, 1.5 and 0.9 cm less than the body here.
+fn spec(kind: VehicleKind) -> VehicleSpec {
+    let now = super::spec(kind);
+    let (length, front) = match kind {
+        VehicleKind::Paciosa => (4.27, 0.76),
+        VehicleKind::Camoscio => (3.43, 0.64),
+        _ => return now,
+    };
+    VehicleSpec { length, overhang: [front, length - front - now.wheelbase], ..now }
+}
+
+/// Where a point `x` along a body drawn to `spec` is on the vehicle of the kind's figures: moved with the
+/// wheels, and beyond them (from 0.4 m off an axle) stretched to the length.
+pub(crate) fn fitted_x(kind: VehicleKind, x: f32) -> f32 {
+    let (was, now) = (spec(kind), super::spec(kind));
+    if was == now {
+        return x;
+    }
+    let ([wf, wr], [nf, nr]) = (was.axle_x(), now.axle_x());
+    let beyond = |x: f32, from: f32, to: f32, end: f32| to + (x - from) * (0.5 * now.length - to) / (end - from);
+    if x > wf + 0.4 {
+        beyond(x, wf + 0.4, nf + 0.4, 0.5 * was.length)
+    } else if x < wr - 0.4 {
+        -beyond(-x, 0.4 - wr, 0.4 - nr, 0.5 * was.length)
+    } else {
+        x + nf - wf
+    }
 }
 
 fn fill(vm: &mut VehicleMesh, kind: VehicleKind, colour: usize) {
@@ -5774,11 +5824,11 @@ mod tests {
         match kind {
             VehicleKind::Piera => (1.84, [1.12, 1.13], 0.50, 0.125, [0.50, 0.63], 0.13),
             VehicleKind::Bus => (2.40, [1.37, 1.36], 0.67, 0.15, [1.00, 0.88], 0.24),
-            VehicleKind::Paciosa => (2.58, [1.42, 1.42], 0.59, 0.165, [0.76, 0.93], 0.14),
+            VehicleKind::Paciosa => (2.58, [1.42, 1.42], 0.59, 0.165, [0.77, 0.99], 0.14),
             VehicleKind::Codamozza => (2.16, [1.28, 1.28], 0.55, 0.135, [0.66, 0.57], 0.14),
             VehicleKind::Lepre => (2.45, [1.31, 1.31], 0.56, 0.145, [0.62, 0.79], 0.14),
             VehicleKind::Camoscio => {
-                (2.17, [1.254, 1.258], 0.56, 0.145, [0.64, 0.62], 0.18)
+                (2.17, [1.254, 1.258], 0.56, 0.145, [0.585, 0.635], 0.18)
             }
             VehicleKind::Peperina => {
                 (2.446, [1.429, 1.384], 0.50, 0.185, [0.77, 0.612], 0.17)
@@ -6215,7 +6265,7 @@ mod tests {
             ((1484, 0x3a22e613d99d35ac), (1132, 0x1e3bf0491986b305)),
         ];
         for (colour, (parked, driven)) in was.into_iter().enumerate() {
-            let vm = build(VehicleKind::Camoscio, colour);
+            let vm = as_drawn(VehicleKind::Camoscio, colour, true);
             assert_eq!(
                 (vm.triangles(), fnv(&[&vm.body, &vm.glass])),
                 parked,
@@ -6361,7 +6411,7 @@ mod tests {
             (1402, 0xc88d6404b72b5a76),
         ];
         for (colour, (triangles, hash)) in was.into_iter().enumerate() {
-            let vm = build(VehicleKind::Paciosa, colour);
+            let vm = as_drawn(VehicleKind::Paciosa, colour, true);
             let mut h = 0xcbf29ce484222325u64;
             for m in [&vm.body, &vm.glass] {
                 for (p, (n, c)) in m.pos.iter().zip(m.nor.iter().zip(m.col.iter())) {
@@ -6555,7 +6605,7 @@ mod tests {
         let sp = super::spec(VehicleKind::Paciosa);
         for colour in [0usize, 7] {
             let vm = build_driven_paciosa(colour);
-            let prop = build(VehicleKind::Paciosa, colour);
+            let prop = as_drawn(VehicleKind::Paciosa, colour, true);
             assert!(!vm.wheels);
             let tris = vm.triangles();
             println!("la Paciosa, driven, colour {colour}: {tris} triangles (parked, with its wheels: {})", prop.triangles());

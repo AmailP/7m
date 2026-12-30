@@ -245,8 +245,8 @@ pub struct ParkedCar {
 }
 
 /// Half extents of a parked car's collider in the lot (across the bay, along it) [m]:
-/// the box the stand-in car had, kept so the obstacles (and the self-test and replays
-/// that drive into them) do not change. The kinds parked here fit it (`lot_vehicle`).
+/// the box the stand-in car had, kept so the obstacles do not change; how a car that is hit
+/// moves goes by its kind's own figures. The kinds parked here fit it (`lot_vehicle`).
 pub const PARKED_HALF: [f64; 2] = [0.92, 2.12];
 
 /// The kind and colour of the `n`-th parked car of the lot, from its own hash (the lot's random
@@ -254,9 +254,9 @@ pub const PARKED_HALF: [f64; 2] = [0.92, 2.12];
 ///
 /// Which kinds and how often is in their files (`cars::game::Parked::lot`): the game's are the
 /// real-road scenes' parked kinds whose footprint fits the collider box (`PARKED_HALF`, 1.84 x
-/// 4.24 m), the van (1.72 x 4.28 m) and the saloon (1.70 x 4.27 m) flush with the box's aisle end and
-/// 3 to 4 cm past its far end, the sports saloon (1.59 x 3.89 m) flush at the aisle end and 0.35 m
-/// short of the far end; the far end lies against the kerb or wall (0.24 m and more away from the
+/// 4.24 m), the van (1.72 x 4.28 m) and the saloon (1.70 x 4.34 m) flush with the box's aisle end and
+/// 4 and 10 cm past its far end, the sports saloon (1.59 x 3.89 m) flush at the aisle end and 0.35 m
+/// short of the far end; the far end lies against the kerb or wall (0.18 m and more away from the
 /// longest body), where nothing can drive. The hatchback and the city car are left out: 0.85 m and
 /// more short of the box. The box's sides stand 6 to 12 cm beyond the bodies (the mirrors). Their
 /// shares are the scenes' parked mix of these three kinds (`parking::Ctx::pick`: of all parked

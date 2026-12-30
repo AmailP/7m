@@ -2099,7 +2099,7 @@ pub(crate) mod tests {
                     s.nodes[i].translation[1] += 0.006;
                 },
                 &[
-                    "wheel_fl at x 1.360, the kind's is 1.375",
+                    "wheel_fl at x 1.385, the kind's is 1.400",
                     "wheel_fl at y 0.301, the kind's is 0.295",
                 ],
             ),
@@ -2110,7 +2110,7 @@ pub(crate) mod tests {
                         p.pos.iter_mut().for_each(|v| v[2] *= 1.02);
                     }
                 },
-                &["length 4.358, the kind's is 4.270"],
+                &["length 4.430, the kind's is 4.340"],
             ),
             (
                 "too many triangles",
@@ -2912,8 +2912,8 @@ pub(crate) mod tests {
         println!("{said}");
         for want in [
             "WARNING: not the size of the kind's figures",
-            "length 4.3",
-            "(4.270)",
+            "length 4.4",
+            "(4.340)",
             "the kind's budget is 1500",
         ] {
             assert!(said.contains(want), "no '{want}' in: {said}");
@@ -2946,7 +2946,7 @@ pub(crate) mod tests {
             refused(kind, &glb::write(&s))
         );
         assert!(
-            said.contains("length 4.3") && said.contains("budget is 1500"),
+            said.contains("length 4.4") && said.contains("budget is 1500"),
             "{said}"
         );
     }

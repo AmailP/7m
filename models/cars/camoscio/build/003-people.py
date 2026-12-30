@@ -25,4 +25,7 @@ apart("mudflap_rl", "none", (.610, 1.468, .320)); apart("mudflap_rr", "none", (-
 # A tungsten bulb of two filaments, 45/40 W, as an owners' forum's list of bulbs for such cars says (weak): the
 # 1980s' derived beam.
 say_lamps("tungsten-1985")
+exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "shared", "frame.py")).read())
+# (3.39 m long, 0.585 m of it ahead of the front axle: the middle is 3.5 cm further back than the starting file's.)
+move_frame(.035)
 write(sys.argv[sys.argv.index("--") + 1:])
