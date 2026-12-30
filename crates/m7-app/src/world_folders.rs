@@ -608,7 +608,7 @@ fn check_set<K: Kind>(root: &Path, licence: &str, faults: &mut Vec<String>) -> L
 }
 
 #[cfg(test)]
-pub(crate) use tests::{area, bare, country, made_up, set_of, town, town_at, with_villages, write_areas, VILLAGES};
+pub(crate) use tests::{area, bare, country, flat, made_up, set_of, town, town_at, with_villages, write_areas, VILLAGES};
 
 #[cfg(test)]
 mod tests {
@@ -905,12 +905,17 @@ mod tests {
 
     /// Brick `c` with flat ground `up` metres up and nothing on it.
     pub(crate) fn bare(c: Cell, up: i32) -> Made {
+        flat(c, up, Map::default())
+    }
+
+    /// Brick `c` with flat ground `up` metres up and this map.
+    pub(crate) fn flat(c: Cell, up: i32, map: Map) -> Made {
         use m7_open_format::{Nodes, NODE};
         let f = m7_open_format::frame_of(c);
         let all = f.bbox(c).map(|v| (v / NODE) as i64);
         let nodes = Nodes::of([all[0] - 1, all[2] - 1, all[1] + 1, all[3] + 1], |i, k| (f.cell(i as f64 * NODE, k as f64 * NODE, c.level) == c).then_some(100 * up));
         let nine = c.parent(m7_osm_format::FAR_LEVEL);
-        (vec![Map::default().object(Osm::Map, c), Map::default().object(Osm::Far, nine)], vec![Ground { nodes, ..Default::default() }.object(c), far_of(c, up), far_of(nine, up)])
+        (vec![map.object(Osm::Map, c), Map::default().object(Osm::Far, nine)], vec![Ground { nodes, ..Default::default() }.object(c), far_of(c, up), far_of(nine, up)])
     }
 
     /// Those areas written as one set of two folders at `root`; of a cell two of them have, the

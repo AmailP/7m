@@ -7,8 +7,8 @@ use crate::region_ground::tests::{boxed, file};
 use crate::region_trees::tests::put;
 use crate::road_bricks_tests::{in_world, off_asphalt};
 use crate::world_bricks::BRICK_LEVEL;
-use crate::world_folders::{bare, set_of, write_areas};
-use m7_osm_format::{key, way, Brick, Kind, Stretch, Water};
+use crate::world_folders::{flat, set_of, write_areas};
+use m7_osm_format::{key, way, Brick, Stretch, Water};
 use m7_physics::nalgebra::Vector3;
 use m7_scene::s2cell::{xyz_of_latlon, Cell};
 use m7_scene::Surface;
@@ -133,8 +133,7 @@ fn a_start_box_stands_on_a_yard() {
     let corner = |x: f64, z: f64| m7_scene::s2cell::latlon_of_xyz(f.xyz(m[0] + x, m[1] + z)).map(|v| format!("{v:.9}")).join(", ");
     let ring = format!("[({}), ({}), ({}), ({})]", corner(-8.0, -8.0), corner(8.0, -8.0), corner(8.0, 12.0), corner(-8.0, 12.0));
     for yard in [true, false] {
-        let mut own = bare(c, 40);
-        own.0[0] = Brick { roads: vec![street.clone()], ..Default::default() }.object(Kind::Map, c);
+        let own = flat(c, 40, Brick { roads: vec![street.clone()], ..Default::default() });
         let root = std::env::temp_dir().join(format!("7m-yard-start-{yard}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         write_areas([own], &root);
