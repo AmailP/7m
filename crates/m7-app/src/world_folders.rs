@@ -288,7 +288,7 @@ impl Folders {
 
     /// The map of brick `c` as the bricks have it.
     pub(crate) fn raw(&self, c: Cell) -> Result<Arc<Map>, String> {
-        held(&self.bricks, NEAR_HELD, c, || Ok(read(&self.root, &self.osm, Osm::Map, c)?.map(|o| Map::read(&o)).transpose()?.unwrap_or_default()))
+        held(&self.bricks, NEAR_HELD, c, || self.read_map(c))
     }
 
     /// Reads the map of each brick whose cell meets the box `b` (x0, x1, z0, z1), one after another;
@@ -389,11 +389,26 @@ impl Folders {
 
     /// The map of level-9 cell `c` seen from far.
     fn far_map(&self, c: Cell) -> Result<Arc<Map>, String> {
-        held(&self.maps, FAR_HELD, c, || Ok(read(&self.root, &self.osm, Osm::Far, c)?.map(|o| Map::read(&o)).transpose()?.unwrap_or_default()))
+        held(&self.maps, FAR_HELD, c, || self.read_far_map(c))
+    }
+
+    /// The same read anew, kept by who asks (the globe's map).
+    pub(crate) fn read_far_map(&self, c: Cell) -> Result<Map, String> {
+        Ok(read(&self.root, &self.osm, Osm::Far, c)?.map(|o| Map::read(&o)).transpose()?.unwrap_or_default())
+    }
+
+    /// The map of brick `c` as the bricks have it, read anew.
+    pub(crate) fn read_map(&self, c: Cell) -> Result<Map, String> {
+        Ok(read(&self.root, &self.osm, Osm::Map, c)?.map(|o| Map::read(&o)).transpose()?.unwrap_or_default())
+    }
+
+    /// The far ground of `c`, read anew.
+    pub(crate) fn read_far(&self, c: Cell) -> Result<Far, String> {
+        Ok(read(&self.root, &self.open, Open::Far, c)?.map(|o| Far::of(&o)).transpose()?.unwrap_or_default())
     }
 
     fn far(&self, c: Cell) -> Result<Arc<Far>, String> {
-        held(&self.fars, COARSE_HELD, c, || Ok(read(&self.root, &self.open, Open::Far, c)?.map(|o| Far::of(&o)).transpose()?.unwrap_or_default()))
+        held(&self.fars, COARSE_HELD, c, || self.read_far(c))
     }
 
     /// The far ground of `c` and of the cells round it, its own first. (A level-9 cell's is on arc

@@ -1390,7 +1390,7 @@ fn screenshot_driver(
 ) {
     // The streamed scene around the car first (at most ~30 s of frames).
     // (With `--course-map`, the ground under the map's view.)
-    if !plan.taken && (!world_view::settled() || course_map::coming()) && plan.wait < 2000 {
+    if !plan.taken && (!world_view::settled() || course_map::coming() || globe::coming()) && plan.wait < 2000 {
         plan.wait += 1;
         return;
     }

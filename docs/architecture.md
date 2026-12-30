@@ -768,7 +768,9 @@ Points that hold the design together:
   (`world_store::read_object` → `world_fetch::fetched_at`).
   The globe lists a folder of scene bricks through the same door
   (`globe_world::list` → `world_bricks::regions` → `list_bricks`): every brick's tiles,
-  on this disk, as squares of one colour. `World` and `world_view` read such a folder
+  on this disk, as squares of one colour. Close in `globe::map` draws a map over them: it asks the regions' two folders for the far ground and the maps
+  (`world_folders::Folders::read_far`, `read_far_map`, `read_map`) on threads of its own, holds them apart from the game's, and joins them in memory alone, `map::picture` the ground and
+  `map::lines` the roads and houses; `map::stream` says each frame what the view needs and what is let go. `World` and `world_view` read such a folder
   through `world_bricks::of`, which builds the felt tiles, the pictures (the split chunk
   builder of `world_bake`) and the distant views from the bricks. A race on the roads is a file (`races`), its place in the table of timed places taken as it is read (`challenges::Place::race`); each record notes the scene it was set
   on. A player's scenes are the lot and the world (`SceneId::ALL`). The list of challenges (`challenge_list`) is read by three parts: the course's marks

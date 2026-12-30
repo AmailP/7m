@@ -9,8 +9,8 @@
 //! It is read through a [`Reader`]: a folder ([`Folder`]), or a source of `world_fetch`
 //! ([`Fetched`]: a folder, a zip, or a download with its cache).
 //!
-//! No geometry is read: a region's places and starts are its headers'
-//! (`world_bricks::Bricks::directory`), its tiles the cells of the bricks its lists
+//! A region's places and starts are its headers' (`world_bricks::Bricks::directory`, which
+//! reads its far ground and far maps for them), its tiles the cells of the bricks its lists
 //! name. A list that cannot be read is noted (`Listing::unread`).
 
 use m7_scene::s2cell::{self, Cell};

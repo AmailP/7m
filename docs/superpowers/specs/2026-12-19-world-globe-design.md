@@ -363,6 +363,8 @@ share out cloud and disk; tiles on disk are named by their cells.
 
 ## 11. The map: pictures from straight above
 
+(As it was until 28 December 2026. The bricks of today carry no such pictures; section 13 is the map in their place.)
+
 The owner: "can you do ortho pictures from above and use them in the map?" Taken to mean
 pictures of our own baked world, not aerial photographs (those would be a download and a
 licence to clear).
@@ -467,3 +469,33 @@ north-west; the file comes back and a parent is its children side by side.
 (`globe_top`): the level follows the zoom; with a baked world, every tile is pictured,
 the levels above are their children's, and a second bake writes the same bytes and
 removes an older picture.
+
+## 13. The map, drawn in the game (30 December 2026)
+
+Since the globe reads the bricks of format v12 it had no pictures: the two bakers write none, and a picture baked from both
+folders would mix the map's data with the heights' in one file. Now the game draws the map itself, in memory, from what the
+bricks hold. (Tried first and given up: the game's own far mesh on the sphere. Its 256 m cells are rough from above, and it has no roads.)
+
+**What is drawn.** A picture for each level-9 cell, from the coarse model's heights (every 2 arc seconds, about 60 by 43 m here), and for
+each brick, from its heights every 16 m, gone over into the coarse ones where they end. The light is that of section 11, from the
+north-west, 45 degrees up, on the small forms and the large ones together. Lakes are the far maps' outlines, the sea where the
+heights have it. The roads, streams, rails and houses are one mesh, made for the height, so that a road keeps its width on
+screen; in a tunnel it is paler.
+
+**Two looks**, chosen by a plate: dark, with the game's ground colours, and light, with the globe's own pale ones. The earth round
+the map changes with them. It starts dark. No key: decided by the one who asked for it.
+
+**When.** Only what is in view, nearest the middle first, on half the machine's threads (8 at most). A cell stays a square
+until its picture is there. The pictures are as large as the screen can show them; those out of view go
+when all take more than 128 MB.
+
+**Choices by eye**, with no source behind them: the palettes, the widths of the roads, the heights from which each thing is
+shown, how strong the relief is.
+
+*Measured in one sitting, on the build before the review (M5 Max, both regions, the camera flown from 900 km to 5 over Arco, along the lake, to the coast; no vsync): at 1600x900 on the way
+down the middle frame took 6.6 ms, 5.8 with the squares alone; at 3840x2160 10.8 and 9.5. Single longer frames, to 58 ms, came in both.
+At 23 km over Arco the map asks an online side for 3.1 MB beyond what the globe's lists read.*
+
+**Not there yet.** Woods the map does not have; roads outside the baked map, and short pieces of some at its edge. The areas' limestone ends
+in a straight line where the area does. No browser has shown it: the browser's version reads no
+bricks. If it ever does, a picture is drawn on its one thread, 75 to 240 ms each on the M5 Max, and holds the frame for so long.

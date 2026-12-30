@@ -214,7 +214,7 @@ each one on the earth whose run is in the world scene (see [the coast road](docs
 
 ![The records pane over the coast run's start: on the left every challenge with its type, length, place, best and Go; on the right Lampare - Cefalù's hall of fame by car, with set-up, and the best run's splits](docs/img/records-challenges.png)
 
-![The globe 4 km over the coast at Castel di Tusa: the gold rings of the two races at their start boxes, with their names, the car as a blue dot in the village, and the online bricks as squares](docs/img/globe-challenges.png)
+![The globe 4 km over the coast at Castel di Tusa, a dark map with the coast, the roads, the motorway in and out of its tunnels and the houses: the gold rings of the two races at their start boxes, with their names, and the car as a blue dot in the village](docs/img/globe-challenges.png)
 
 Cmd-F (Ctrl-F on Windows and Linux) or the setup drawer opens the course map: a camera that flies free over the scene with the run's course drawn
 on it, to look at any part of it and pin notes there (see

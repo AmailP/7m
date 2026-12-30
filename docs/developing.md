@@ -374,7 +374,7 @@ map" says what a player sees.
 The globe over the game
 (`docs/superpowers/specs/2026-12-19-world-globe-design.md`): the earth as a sphere, the
 grid of the cells (S2 levels 5, 9, 11 and 13) and the tiles that exist, in one
-colour where they are in the cloud and in another where they are on this machine's disk.
+colour where they are in the cloud and in another where they are on this machine's disk; close in, a map.
 
 - Its key (`globe`, `Mod+KeyG`) and the touch menu open it over the car, not during a timed run
   (`globe::Ask`); `7m --globe` opens it at the start. The game holds still under it. `7m --globe
@@ -411,11 +411,21 @@ colour where they are in the cloud and in another where they are on this machine
   was opened at for as long as it is held (`world_store::open_at`, `world_fetch::fetched_at`),
   so the two sources can hold areas of the same name. A folder's tiles are all on this disk; an
   address's are fetched, or read from its cache, when they are driven to. The
-  globe reads a side's index and lists (a few kilobytes: no geometry), shows every tile
+  globe reads a side's index and lists, and with the headers of its level-9 cells their far ground and far maps (6 MB for the coast
+  and the Busa together: `Bricks::directory`), shows every tile
   listed, in the disk's colour for a folder's or a zip's and the cloud's for an address's,
   names the places close in and rings each area's start; Home puts the camera over it. The
   start's log line says what was found. A folder without bricks lights nothing, and the
   globe says so.
+- **The map** (`globe::map`; under 420 km, whole from 260): a picture for each level-9 cell in view and, from 90 km, for each brick, drawn in memory
+  beside the game from the bricks' records: the far ground's heights (every 2 arc seconds, a brick's every 16 m), the lakes,
+  the land cover and, as one mesh, the roads, streams, rails and houses (from 45 km; above, the far maps' main roads). A cell's square stands until
+  its picture is there, or while it cannot be read (asked for again after 2, 5, 10 and then every 30 s, `world_store::retry_wait`). On the way down to a place (`globe::Shot`) nothing is asked for. The pictures are 256 to 1024 pixels wide, by the
+  height; those out of view go when all take more than 128 MB, and closing the globe lets go of all. With the map the game took some 250 MB more in all (M5 Max,
+  over Arco from 60 and from 6 km: the pictures, and the records held for them). The two looks are the constants `PALE` and `DARK`; the dark one has the
+  game's ground colours with the areas' (`road_view::with_area_look`). The choice is in `globe.json`; `M7_GLOBE_MAP=light`, `dark`
+  or `off` sets it for a picture, and a screenshot waits for the map. **Nothing of it is written to a file**, not to the cache either: a picture joins the
+  map's data and the heights', whose licences the two folders keep apart.
 - The earth's land and water are compiled in from `crates/m7-scene/globe/earth.m7globe`
   (1.5 MB), made from Natural Earth's 1:50 million land and lakes (public domain):
   `tools/fetch-data.sh globe` fetches the two files into `data/natural-earth/`, and
