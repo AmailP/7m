@@ -2853,6 +2853,13 @@ fn a_kind_grows_no_higher_than_its_area_says() {
     // A kind of the default's is not to come back above it either.
     let trees = of(&[(2, 0.5)], &[(2, 7.0)]);
     assert!(trees.iter().all(|t| t.2.kind != 2 || t.1.height < 7.5) && trees.iter().any(|t| t.2.kind == 2));
+    // But where no other kind is left it does, as every top has one: in the meadow the default is round alone.
+    let trees = of(&[(0, 1.0)], &[(0, 7.0)]);
+    let (woods, meadow): (Vec<&(P2, Tree, Tree)>, Vec<_>) = trees.iter().filter(|t| t.1.height > 7.5).partition(|t| t.0[0] < 0.0);
+    assert!(woods.len() > 20 && meadow.len() > 20);
+    assert!(meadow.iter().all(|t| t.2.kind == 0));
+    // (in woods up to 9 m that is cypress, over it umbrella pine too)
+    assert!(woods.iter().all(|t| t.2.kind == 2 || t.2.kind == 1 && t.1.height > 9.0));
 }
 
 /// Of areas that lie over each other the last has the word, whole: it is given the smallest last.

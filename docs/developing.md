@@ -1912,7 +1912,7 @@ over 9 m 45 % umbrella pines, the rest round; round outside woods; low tops scru
 |---|---|
 | `drawn_from` | what the areas were drawn from; always there |
 | `kinds` | percent of the tall tops by a kind's name, 100 together at the most. What is left keeps the code's kinds in their proportions, those the area names left out; where the area names them all, its shares are all there is. 0 says that a kind does not grow there. `scrub`, `orchard`, `reeds` and `broom` take no share: a share reaches tops of 3 to 22 m |
-| `to_m` | the greatest height of a kind that has a share, over 3 and at most 22 m, by its name; for one that stays small, as an olive. A higher top gets none of that kind, and its share goes to the kinds the code has there, not to the area's others |
+| `to_m` | the greatest height of a kind that has a share, over 3 and at most 22 m, by its name; for one that stays small, as an olive. A higher top gets none of that kind, and its share goes to the kinds the code has there, not to the area's others; where that leaves no kind at all, as with a limit on `round` outside woods, the code's own stand there all the same |
 | `on` | `Woods` (the default): the tall tops where the map has woods. `Any`: all of them |
 | `outline` | 3 to 4,096 corners in turn, latitude and longitude; not crossing itself, at most 60 degrees across. Its sides are straight in the region's metres: one some 40 km long along a parallel lies tens of metres off it |
 

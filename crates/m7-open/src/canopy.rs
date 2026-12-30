@@ -60,6 +60,7 @@ pub fn tops(dtm: &Dem, dsm: &Dem, at: (i64, i64)) -> Vec<Top> {
     for k in 0..nz {
         for i in 0..nx {
             let h = height(i, k);
+            // (the same figure as `m7_scene::tree_rules::TALL`)
             if !(h > 3.0) {
                 continue;
             }

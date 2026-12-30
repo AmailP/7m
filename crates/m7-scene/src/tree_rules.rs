@@ -54,7 +54,8 @@ pub const LIST_MOST: usize = 20_000;
 /// How high a listed tree may be [m]. (Our choice: the tallest tree there is is some 116 m; one over this is a digit too
 /// many, or feet.)
 const TALLEST: f64 = 120.0;
-/// A share reaches the tops over this [m]; lower ones are scrub.
+/// A share reaches the tops over this [m]; lower ones are scrub. (The same figure as in the baker's `m7_open::canopy`, which
+/// tells the two apart.)
 const TALL: f64 = 3.0;
 /// So many of a list's faults are told, with how many there are.
 const TOLD: usize = 20;
