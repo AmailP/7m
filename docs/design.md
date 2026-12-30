@@ -119,7 +119,11 @@ and the lower spring seat from the coil's free length.
   the axle, unassisted, no anti-roll bar. Rear: rigid axle on 715 mm longitudinal leaf
   springs with separate dampers behind the axle; its bump rubbers and droop limit act on
   the leaves' line over the seats (see Suspension). Front discs, rear drums with the rear
-  brake a fixed proportion of the front (no pressure limiting valve modelled), no ABS.
+  brake a fixed proportion of the front (no pressure limiting valve modelled: a parts
+  listing names a regulator for the family, no figure of it was found), no ABS. From
+  100 km/h a rear wheel locks first up to 0.7 of the pedal (50 m, 0.78 g on average), a
+  front one on a harder pedal; the shortest stop is 47.7 m (`tests/camoscio.rs`,
+  `braking_from_100`).
 - Body: unibody as a coarse equivalent beam frame (below), torsional stiffness 5500
   Nm/deg between the axle planes (inside a secondary source's 4500-6000; no primary
   figure was found).
