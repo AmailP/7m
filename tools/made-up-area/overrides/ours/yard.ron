@@ -1,0 +1,7 @@
+// What kind of ground lies in the made-up village (docs/superpowers/specs/2026-12-29-ground-look-design.md).
+(
+    drawn_from: "Made up for a test.",
+    look: [
+        (label: "the yard at the street's north end", ground: Paved(Asphalt), outline: [(47.2015112, -27.3552891), (47.2015112, -27.3548667), (47.2017271, -27.3548667), (47.2017271, -27.3552891)]),
+    ],
+)

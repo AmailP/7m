@@ -43,5 +43,5 @@ rm "$tmp/overrides/ours/hill.ron"
 export M7_MADE_UP=$tmp/told M7_MADE_UP_PLAIN=$tmp/plain M7_MADE_UP_UNCOLOURED=$tmp/uncoloured M7_HOME=$tmp/home
 for set in told plain uncoloured; do "$bin/7m" --check-bricks "$tmp/$set"; done
 cargo test --release -p m7-scene --test paving -- --ignored an_area_of_files_alone
-cargo test --release -p m7-app -- --ignored a_place_starts_where_its_file_says a_landmark_stands_in_the_made_up_village the_made_up_meadow_is_blue the_made_up_village_has_its_trees
+cargo test --release -p m7-app -- --ignored a_place_starts_where_its_file_says a_landmark_stands_in_the_made_up_village the_made_up_meadow_is_blue the_made_up_village_has_its_trees the_made_up_village_has_its_yard
 M7_WORLD=$tmp/told cargo test --release -p m7-app -- --ignored every_selector_of_a_set_finds_its_thing

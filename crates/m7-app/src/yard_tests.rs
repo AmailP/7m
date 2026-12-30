@@ -152,3 +152,28 @@ fn a_start_box_stands_on_a_yard() {
         let _ = std::fs::remove_dir_all(&root);
     }
 }
+
+/// The made-up area in the game (`tools/test-made-up-area.sh` bakes it): where its street north of the crossing ends lies the
+/// yard its file gives it, asphalt all over, and in the set without overrides it is no such thing.
+#[test]
+#[ignore = "reads the made-up area's bricks: M7_MADE_UP and M7_MADE_UP_PLAIN"]
+fn the_made_up_village_has_its_yard() {
+    let area = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tools/made-up-area/expected.json");
+    let want: serde_json::Value = serde_json::from_slice(&std::fs::read(area).unwrap()).unwrap();
+    let at = |k: &str| [0, 1].map(|n| want["yard"][k][n].as_f64().unwrap());
+    let (sw, ne) = (at("south_west"), at("north_east"));
+    for (set, there) in [("M7_MADE_UP", true), ("M7_MADE_UP_PLAIN", false)] {
+        let root = PathBuf::from(std::env::var(set).expect(set));
+        let mut asphalt = 0;
+        for (i, k) in (1..12).flat_map(|i| (1..12).map(move |k| (i, k))) {
+            let p = [sw[0] + (ne[0] - sw[0]) * k as f64 / 12.0, sw[1] + (ne[1] - sw[1]) * i as f64 / 12.0];
+            let c = Cell::of_latlon(p[0], p[1], BRICK_LEVEL);
+            let b = crate::world_bricks::of(&root, c).unwrap();
+            let q = b.frame.local_of(xyz_of_latlon(p[0], p[1]));
+            let t = m7_scene::SceneTerrain::new(&b.full(c).unwrap().scene);
+            asphalt += usize::from(matches!(t.surface(q[0], q[1]).0, Surface::Asphalt | Surface::Paint));
+        }
+        // (without it the street alone, 5 m of the 32)
+        assert!(if there { asphalt == 121 } else { asphalt < 40 }, "{set}: {asphalt} of 121 places are asphalt");
+    }
+}

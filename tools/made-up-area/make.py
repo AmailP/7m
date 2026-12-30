@@ -247,6 +247,9 @@ GROVE_TREES = [((-18, 120), 7.5, "palm"), ((-26, 146), 3.0, "citrus"), ((14, 120
 # of the crossing, its grass blue as no grass is, whole 40 m inside its outline. The rock's colour goes with it, of
 # which there is none there.
 MEADOW, MEADOW_FADE, MEADOW_COLOURS = box(-215, -60, 30, 170), 40, {"grass": "4060B0", "rock": "B04040"}
+# What kind of ground lies in another (the same note): a yard of asphalt where the street north of the crossing ends, which
+# the map says nothing of.
+YARD = box(-56, -24, 168, 192)
 
 text("expected.json", json.dumps({
     "houses": {str(k): {t: v for _, area, tags in AREAS if inside(middle(ring), area) for t, v in tags.items()} for k, ring in HOUSES.items()},
@@ -255,6 +258,7 @@ text("expected.json", json.dumps({
     "hamlet": {"place": "Casale Inventato", "at": latlon(HAMLET_START), "bearing": HAMLET_BEARING},
     "landmark": {"node": "walls", "at": latlon(TOWER_AT), "side": TOWER_SIDE, "high": TOWER_HIGH, "for": str(TOWER_FOR)},
     "meadow": {"south_west": latlon(MEADOW[0]), "north_east": latlon(MEADOW[2]), "fade": MEADOW_FADE, "grass": MEADOW_COLOURS["grass"]},
+    "yard": {"south_west": latlon(YARD[0]), "north_east": latlon(YARD[2])},
     "trees": {
         "olive": latlon(CROWN[:2]),
         "list": [{"at": latlon(p), "height": min(max(h, 0.8), 22.0), "kind": kind} for p, h, kind in GROVE_TREES],
@@ -335,6 +339,15 @@ text("overrides/ours/hill.ron", f"""// How the ground of the made-up village loo
 {corners},
             ],
         ),
+    ],
+)
+""")
+corners = ", ".join("({:.7f}, {:.7f})".format(*latlon(p)) for p in YARD)
+text("overrides/ours/yard.ron", f"""// What kind of ground lies in the made-up village (docs/superpowers/specs/2026-12-29-ground-look-design.md).
+(
+    drawn_from: "Made up for a test.",
+    look: [
+        (label: "the yard at the street's north end", ground: Paved(Asphalt), outline: [{corners}]),
     ],
 )
 """)
