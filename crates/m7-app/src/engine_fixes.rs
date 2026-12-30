@@ -1,7 +1,10 @@
-//! Two faults of Bevy 0.20.1 that write outside their buffers on the graphics unit, mended from
-//! outside until a release has the engine's own fixes (`docs/design.md`, "Two faults of the
-//! engine"). `tests::the_engine_still_has_both_faults` fails when an engine has them: then this
-//! module goes.
+//! What Bevy 0.20.1 gets wrong on the graphics unit, mended from outside.
+//!
+//! Two faults write outside their buffers (`docs/design.md`, "Two faults of the engine").
+//! `tests::the_engine_still_has_both_faults` fails when an engine has its own fixes: then theirs go.
+//!
+//! The third is a surface's transparency carried past its limits at a triangle's edge (`docs/design.md`,
+//! "Transparency past its limits"): `keep_transparency`.
 
 use bevy::pbr::{BinUnpackingBindGroups, UniformAllocationBindGroups};
 use bevy::prelude::*;
@@ -13,12 +16,13 @@ pub struct EngineFixesPlugin;
 
 impl Plugin for EngineFixesPlugin {
     fn build(&self, app: &mut App) {
-        // (The light meter is there with the real sky alone.)
+        // (The light meter, and a picture that holds what is past its limits, are there with the
+        // real sky alone.)
         if crate::sky::supported() {
             // (Before the engine takes the new shaders over, so that no picture is metered without.)
             app.add_systems(
                 PostUpdate,
-                guard_the_meter.before(bevy::asset::AssetEventSystems),
+                (guard_the_meter, keep_transparency).before(bevy::asset::AssetEventSystems),
             );
         }
     }
@@ -62,21 +66,46 @@ const ADD: &str = "atomicAdd(&histogram[local_invocation_index], histogram_value
 /// The light meter counts into 64 places, but 256 invocations add to them, 192 of them past the
 /// end: only the first 64 may. (Bevy's own fix, pull request 26484, is the same condition.)
 fn guard_the_meter(shaders: Option<ResMut<Assets<Shader>>>, mut frames: Local<u32>) {
+    match mend(shaders, &mut frames, guarded) {
+        Some(true) => info!("the light meter's writes are kept inside its table"),
+        Some(false) => error!("the light meter still writes outside its table: its shader is not found, or has changed"),
+        None => {}
+    }
+}
+
+/// Where the engine's shader for surfaces takes a mesh's own colour, and what stands there.
+const COLOUR: &str = "pbr_input.material.base_color = in.color;";
+const COLOUR_KEPT: &str = "pbr_input.material.base_color = vec4(in.color.rgb, clamp(in.color.a, 0.0, 1.0));";
+
+/// The transparency in a mesh's own colour stays between 0 and 1. With edges smoothed (MSAA) a triangle that
+/// covers only the edge of a pixel is still drawn with its values at the pixel's middle, outside the
+/// triangle: on a thin one far away they run past those of its corners. The picture under the real sky
+/// takes a see-through mark in shares below 0 or above 1 as they come, which leaves a black or a white
+/// dot. (The colour itself runs past its limits too, and leaves none: it stays as it is.)
+fn keep_transparency(shaders: Option<ResMut<Assets<Shader>>>, mut frames: Local<u32>) {
+    let kept = |t: &str| t.contains(COLOUR).then(|| t.replace(COLOUR, COLOUR_KEPT));
+    match mend(shaders, &mut frames, kept) {
+        Some(true) => info!("the surfaces' transparency is kept within its limits"),
+        Some(false) => error!("far marks on the ground may show dots: the engine's shader for surfaces is not found, or has changed"),
+        None => {}
+    }
+}
+
+/// Put `mended`'s text in place of the one shader it knows. `Some` once, in the frame it is settled:
+/// whether it was found.
+fn mend(shaders: Option<ResMut<Assets<Shader>>>, frames: &mut u32, mended: impl Fn(&str) -> Option<String>) -> Option<bool> {
     // (The engine's shaders are there within the first frames.)
     const LAST: u32 = 600;
     let (Some(mut shaders), true) = (shaders, *frames < LAST) else {
-        return;
+        return None;
     };
     *frames += 1;
     let found = shaders.iter().find_map(|(id, s)| match &s.source {
-        Source::Wesl(t) | Source::Wgsl(t) => guarded(t).map(|t| (id, t)),
+        Source::Wesl(t) | Source::Wgsl(t) => mended(t).map(|t| (id, t)),
         _ => None,
     });
     let Some((id, text)) = found else {
-        if *frames == LAST {
-            error!("the light meter still writes outside its table: its shader is not found, or has changed");
-        }
-        return;
+        return (*frames == LAST).then_some(false);
     };
     *frames = LAST;
     if let Some(mut s) = shaders.get_mut(id) {
@@ -85,7 +114,7 @@ fn guard_the_meter(shaders: Option<ResMut<Assets<Shader>>>, mut frames: Local<u3
             _ => Source::Wgsl(text.into()),
         };
     }
-    info!("the light meter's writes are kept inside its table");
+    Some(true)
 }
 
 /// The meter's shader with the condition round its two lines; `None` if `text` has not both.
@@ -155,9 +184,31 @@ pub(crate) mod tests {
         assert!(inside.contains(READ) && inside.contains(ADD), "{inside}");
     }
 
-    /// The plugin mends the shader in the frame it comes in, before the engine hears of it.
+    /// The engine's shader for surfaces, of the version the game is built with, takes a mesh's own
+    /// colour in one place, and keeps its transparency there; the others stay as they are.
     #[test]
-    fn the_meter_is_guarded_from_the_first_picture() {
+    fn a_surface_s_transparency_is_kept_within_its_limits() {
+        let surface = engine_file("bevy_pbr", "src/render/pbr_fragment.wesl");
+        assert_eq!(surface.matches("in.color").count(), 1);
+        let mut shaders = Assets::<Shader>::default();
+        let a = shaders.add(Shader::from_wesl(meter(), "auto_exposure.wesl"));
+        let b = shaders.add(Shader::from_wesl(surface.clone(), "pbr_fragment.wesl"));
+        let mut w = World::new();
+        w.insert_resource(shaders);
+        let system = w.register_system(keep_transparency);
+        for _ in 0..3 {
+            w.run_system(system).unwrap();
+        }
+        let all = w.resource::<Assets<Shader>>();
+        let text = |h: &Handle<Shader>| all.get(h).unwrap().source.as_str().to_string();
+        assert_eq!(text(&a), meter());
+        assert_eq!(text(&b), surface.replace(COLOUR, COLOUR_KEPT));
+        assert!(text(&b).contains(COLOUR_KEPT) && !text(&b).contains(COLOUR));
+    }
+
+    /// The plugin mends both shaders in the frame they come in, before the engine hears of them.
+    #[test]
+    fn the_shaders_are_mended_from_the_first_picture() {
         #[derive(Resource, Default)]
         struct Heard(Vec<bool>);
         let mut app = App::new();
@@ -171,9 +222,13 @@ pub(crate) mod tests {
         // (Where the engine's asset server brings its shaders in.)
         .add_systems(
             PreUpdate,
-            |mut all: ResMut<Assets<Shader>>, mut kept: Local<Option<Handle<Shader>>>| {
+            |mut all: ResMut<Assets<Shader>>, mut kept: Local<Option<[Handle<Shader>; 2]>>| {
                 kept.get_or_insert_with(|| {
-                    all.add(Shader::from_wesl(meter(), "auto_exposure.wesl"))
+                    let surface = engine_file("bevy_pbr", "src/render/pbr_fragment.wesl");
+                    [
+                        all.add(Shader::from_wesl(meter(), "auto_exposure.wesl")),
+                        all.add(Shader::from_wesl(surface, "pbr_fragment.wesl")),
+                    ]
                 });
             },
         )
@@ -187,18 +242,18 @@ pub(crate) mod tests {
                     _ => None,
                 }) {
                     let text = all.get(id).unwrap().source.as_str();
-                    heard.0.push(text.contains("< 64u {"));
+                    heard.0.push(text.contains("< 64u {") || text.contains(COLOUR_KEPT));
                 }
             },
         );
         app.update();
         app.update();
         let heard = &app.world().resource::<Heard>().0;
-        assert!(!heard.is_empty() && heard.iter().all(|g| *g), "{heard:?}");
+        assert!(heard.len() >= 2 && heard.iter().all(|g| *g), "{heard:?}");
     }
 
     /// The engine as it is locked still has both faults, in the words that are mended here.
-    /// When this fails, look at the engine: with its own fixes in, this module goes.
+    /// When this fails, look at the engine: with its own fixes in, the two here go.
     #[test]
     fn the_engine_still_has_both_faults() {
         let meter = meter();
