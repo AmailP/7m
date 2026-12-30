@@ -481,6 +481,7 @@ know is a fault.
 | `label`, `order` | its name, and its place among the cars (O, the drawer) |
 | `engine_labels` | its engines' names for the player, by the engine's `id` |
 | `camera`, `speedometer`, `voice` | where the cameras sit, the dial's top and step, the engine's sound |
+| `own_colours` | its own paints, `[("coral_red", (0.76, 0.22, 0.17)), ...]`: a name in small letters, digits and `_`, and red, green and blue from 0 to 1 as a colour picker shows them. Up to 16, in the order they are chosen in. They take the palette's place for its `Paint` option, its flag, `--show-vehicle` and its parked self. Without them the palette's sixteen serve, or the first `colours` of them |
 | `parked` | its parked self, if it is parked: size, wheels, how often at the roadside and in the lot, in which colours, which stands there instead where it does not fit, its triangles |
 | `standing` | only for a vehicle that is only parked: its mass, how much of it lies on the front axle, the height of its middle of mass, its yaw inertia, its handbrake and its tyre, for when it is hit. A car with `physics` has them there and is refused with this block |
 | `model` | the nodes its model must have |

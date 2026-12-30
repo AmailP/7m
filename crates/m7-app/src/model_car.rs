@@ -36,7 +36,6 @@ use crate::model_outline::{self, Tyre};
 use crate::models::{srgb, ModelError, ModelFile, Painted, Pieces, Triangles, WHEEL_OFF};
 use crate::opening_roof::{between, eased, Opens, When};
 use crate::sim_car::SimCar;
-use crate::vehicles::PALETTE;
 use bevy::light::NotShadowReceiver;
 use bevy::prelude::*;
 use m7_physics::CarParams;
@@ -1042,7 +1041,7 @@ impl DrivenCar {
         let pose = car.chassis_pose();
         let offset = self.own_frame;
 
-        let paint = self.paint.unwrap_or(PALETTE[colour % PALETTE.len()].1);
+        let paint = self.paint.unwrap_or_else(|| kind.paint_of(colour));
         let glass_tint = self.glass.tint;
         let build = |p: &Part| {
             let mut b = MeshBuilder::new();
@@ -1653,7 +1652,7 @@ mod tests {
         let _lock = lock();
         let own = CarKind::ALL.map(|k| (k, None));
         let painted = (CarKind::ALL.into_iter())
-            .filter_map(|k| Some((k, Some((k.palette_paint()? + 1) % PALETTE.len()))));
+            .filter_map(|k| Some((k, Some((k.palette_paint()? + 1) % k.colours().len()))));
         for (kind, paint) in own.into_iter().chain(painted) {
             let n = kind.key();
             let s = driven_scene(kind);
@@ -1694,7 +1693,7 @@ mod tests {
             // The colour of a material as drawn: the paint's share of the paint.
             let colour_of = |m: &glb::Material| match contract::material(&m.name) {
                 Ok(MaterialIs::Paint(k)) if kind.palette_paint().is_some() => {
-                    let paint = PALETTE[paint.unwrap_or(kind.paint()) % PALETTE.len()].1;
+                    let paint = kind.paint_of(paint.unwrap_or(kind.paint()));
                     [0, 1, 2].map(|i| paint[i] * k)
                 }
                 _ => {

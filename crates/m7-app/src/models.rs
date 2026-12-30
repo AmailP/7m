@@ -908,7 +908,7 @@ impl Parked {
             bad.push(format!("{tris} triangles, the kind's budget is {budget}"));
         }
         // (What lies on its surface does not give way: measured with the body, as in `unlike`.)
-        let mut measured = made.bare(0, true);
+        let mut measured = made.bare(PALETTE[0].1, true);
         joined(f, contract::measured).append_to(&mut measured.body, PALETTE[0].1);
         bad.extend(vehicles::size_faults(kind, &measured, !has_mirrors(f)));
         if bad.is_empty() {
@@ -923,16 +923,20 @@ impl Parked {
 
     /// The vehicle in palette colour `colour`, with its wheels or without
     /// (`vehicles::build`, `build_body`).
+    #[cfg(test)]
     pub fn vehicle(&self, colour: usize, wheels: bool) -> VehicleMesh {
-        let mut vm = self.bare(colour, wheels);
-        let paint = PALETTE[colour % PALETTE.len()].1;
+        self.painted(PALETTE[colour % PALETTE.len()].1, wheels)
+    }
+
+    /// The vehicle in this paint (sRGB), with its wheels or without.
+    fn painted(&self, paint: [f32; 4], wheels: bool) -> VehicleMesh {
+        let mut vm = self.bare(paint, wheels);
         self.attached.append_to(&mut vm.body, paint);
         vm
     }
 
     /// `vehicle` without what stands on its body.
-    fn bare(&self, colour: usize, wheels: bool) -> VehicleMesh {
-        let paint = PALETTE[colour % PALETTE.len()].1;
+    fn bare(&self, paint: [f32; 4], wheels: bool) -> VehicleMesh {
         let mut vm = vehicles::new_mesh();
         self.body.append_to(&mut vm.body, paint);
         #[cfg(test)]
@@ -1286,7 +1290,7 @@ impl Registry {
     /// The vehicle from its file, if there is one for the kind.
     pub fn vehicle(&self, kind: VehicleKind, colour: usize, wheels: bool) -> Option<VehicleMesh> {
         let (_, p) = self.parked.iter().find(|(k, _)| *k == kind)?;
-        Some(p.vehicle(colour, wheels))
+        Some(p.painted(kind.paint(colour), wheels))
     }
 
     /// Whether the car's file is one on trial (`--models`), not the game's own.
@@ -3065,7 +3069,7 @@ pub(crate) mod tests {
         let f = read("t.glb", &glb::write(&s), &contract::parked(kind)).unwrap();
         let p = Parked::new(kind, &f).unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(p.triangles(), plain + 2 * 12);
-        let (all, bare) = (p.vehicle(6, true), p.bare(6, true));
+        let (all, bare) = (p.vehicle(6, true), p.bare(PALETTE[6].1, true));
         let high = |vm: &VehicleMesh| vm.body.pos.iter().fold(0.0f32, |h, p| h.max(p[1]));
         assert!(high(&all) > 1.79 && high(&bare) < 1.5);
         let said = says(kind, &far);

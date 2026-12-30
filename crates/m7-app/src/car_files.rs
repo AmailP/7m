@@ -53,6 +53,8 @@ impl CarFolder {
 pub struct ParkedFolder {
     pub key: String,
     pub figures: Parked,
+    /// Its own colours (none: the palette's).
+    pub colours: Vec<crate::vehicles::Colour>,
     /// The car it is when driven, by its place among the cars read.
     pub car: Option<usize>,
     /// Its own model file, its name for messages first (none: the car's).
@@ -65,7 +67,7 @@ pub struct ParkedFolder {
 
 impl ParkedFolder {
     pub fn new(key: &str, game: OnlyParked, model: (String, Vec<u8>)) -> ParkedFolder {
-        ParkedFolder { key: key.into(), figures: game.parked, car: None, model: Some(model), extra: false, out: AtomicBool::new(false), body: OnceLock::new() }
+        ParkedFolder { key: key.into(), figures: game.parked, colours: game.own_colours, car: None, model: Some(model), extra: false, out: AtomicBool::new(false), body: OnceLock::new() }
     }
 
     /// It as a body that is hit: by its file, or by the physics of the car it is. Worked out when it is
@@ -121,7 +123,7 @@ impl Read {
         }
         parked.extend(self.cars.iter().enumerate().filter_map(|(i, c)| {
             let figures = c.game.parked.clone()?;
-            Some(ParkedFolder { key: c.key.clone(), figures, car: Some(i), model: None, extra: c.extra, out: AtomicBool::new(false), body: OnceLock::new() })
+            Some(ParkedFolder { key: c.key.clone(), figures, colours: c.game.own_colours.clone(), car: Some(i), model: None, extra: c.extra, out: AtomicBool::new(false), body: OnceLock::new() })
         }));
         parked.sort_by(|a, b| {
             let at = |p: &ParkedFolder| p.figures.order.unwrap_or(u32::MAX);
@@ -448,7 +450,7 @@ mod tests {
         std::fs::create_dir_all(own.join("Big Car")).unwrap();
         std::fs::create_dir_all(own.join("big_car")).unwrap();
         let Read { cars, faults, .. } = read_from(Some(&own), &[game()]);
-        assert_eq!(keys(&cars), ["scheggia", "camoscio", "peperina", "paciosa", "berta", "gipippa"]);
+        assert_eq!(keys(&cars), GAMES.into_iter().filter(|k| *k != "piera").collect::<Vec<_>>());
         assert_eq!(faults.len(), 4, "{faults:?}");
         assert!(faults[0].contains("Big Car") && faults[0].contains("small letters"), "{faults:?}");
         assert!(faults[1].contains("big_car") && faults[1].contains("small letters"), "{faults:?}");
@@ -497,7 +499,7 @@ mod tests {
         assert!(faults.is_empty(), "{faults:?}");
         assert_eq!(keys(&cars)[..3], ["scheggia", "rossa", "camoscio"]);
         let extra: Vec<bool> = cars.iter().map(|c| c.extra).collect();
-        assert_eq!(extra, [false, true, false, false, false, false, false, false]);
+        assert_eq!(extra, (0..=GAMES.len()).map(|i| i == 1).collect::<Vec<_>>());
         let _ = std::fs::remove_dir_all(&own);
     }
 
@@ -530,6 +532,42 @@ mod tests {
         assert_eq!(missing(), Vec::<&str>::new());
         let list = include_str!("../../../packaging/models.txt");
         assert_eq!(list.lines().filter(|l| l.contains("  cars/")).count(), GAMES.len() + PARKED.len());
+    }
+
+    /// A car's own colours take the palette's place: its paint option names them, its flag takes them,
+    /// and the parked ones wear them. What is wrong with them is told.
+    #[test]
+    fn a_car_brings_its_own_colours() {
+        use crate::vehicles::own_or_palette;
+        let text = std::fs::read_to_string(game().join("gipippa").join(NAME)).unwrap();
+        let with = |own: &str, first: &str| {
+            let s = text.replacen("        label: \"la Gipippa\",", &format!("        label: \"la Gipippa\", own_colours: [{own}],"), 1);
+            s.replacen("colour: \"orange\"", &format!("colour: \"{first}\""), 1)
+        };
+        let two = "(\"lime\", (0.4, 0.7, 0.2)), (\"snow_white\", (0.9, 0.9, 0.9))";
+        let car = parse("gipippa/car.ron", &with(two, "snow-white")).unwrap();
+        let paint = car.1.options.iter().find(|o| o.colour.is_some()).unwrap();
+        assert_eq!((paint.first, car.1.own_colours[1].1), (1, [0.9, 0.9, 0.9, 1.0]));
+        let one = "(\"lime\", (0.4, 0.7, 0.2))";
+        for (own, first, why) in [
+            (two.to_string(), "orange", "\"orange\" is none of own_colours: lime, snow_white"),
+            ([one, one].join(", "), "lime", "\"lime\" is there twice"),
+            (one.replace("0.7", "70"), "lime", "from 0 to 1"),
+            (one.replace("lime", "Lime"), "Lime", "small letters"),
+            (one.replace("lime", "12"), "12", "small letters"),
+            (vec![one; 17].join(", "), "lime", "at most 16"),
+        ] {
+            let e = parse("gipippa/car.ron", &with(&own, first)).map(|_| ()).unwrap_err();
+            assert!(e.contains(why) && e.contains(", line "), "{own}: {e}");
+        }
+        let bus = std::fs::read_to_string(game().join("bus").join(NAME)).unwrap();
+        let bus = bus.replacen("        label: \"il Bus\",", &format!("        label: \"il Bus\", own_colours: [{two}],"), 1);
+        assert_eq!(OnlyParked::read("bus", &bus.replacen("colours: 6,", "", 1)).unwrap().own_colours.len(), 2);
+        let e = OnlyParked::read("bus", &bus).map(|_| ()).unwrap_err();
+        assert!(e.contains("colours is of the palette"), "{e}");
+        // (None of its own: the palette, as it is.)
+        let palette = own_or_palette(&[]);
+        assert!(palette.iter().zip(crate::vehicles::PALETTE).all(|(a, b)| (a.0.as_str(), a.1) == b) && palette.len() == 16);
     }
 
     /// What is wrong in the game's part is told with its line, and what only a player's car can
@@ -592,9 +630,9 @@ mod tests {
         }
         assert!((bus.cg[0] - berta.cg[0]).abs() < 0.02, "{} against {}", bus.cg[0], berta.cg[0]);
         // One that is short of it is refused.
-        let lepre = std::fs::read_to_string(game().join("lepre").join(NAME)).unwrap();
-        for (from, to, why) in [("standing:", "sitting:", "sitting"), ("mass: 820.0", "mass: 0.0", "above 0"), ("front: 0.62", "front: 1.2", "share")] {
-            let e = OnlyParked::read("lepre", &lepre.replacen(from, to, 1)).map(|_| ()).unwrap_err();
+        let bus = std::fs::read_to_string(game().join("bus").join(NAME)).unwrap();
+        for (from, to, why) in [("standing:", "sitting:", "sitting"), ("mass: 1073.0", "mass: 0.0", "above 0"), ("front: 0.42", "front: 1.2", "share")] {
+            let e = OnlyParked::read("bus", &bus.replacen(from, to, 1)).map(|_| ()).unwrap_err();
             assert!(e.contains(why), "{e}");
         }
     }
@@ -618,20 +656,20 @@ mod tests {
     /// file has is refused by that word, `physics` misspelt too.
     #[test]
     fn a_wrong_name_in_a_parked_vehicles_file_is_said() {
-        let lepre = std::fs::read_to_string(game().join("lepre").join(NAME)).unwrap();
+        let bus = std::fs::read_to_string(game().join("bus").join(NAME)).unwrap();
         let read = |changed: String| {
             let mut read = Read::default();
-            read.add(OnlyParked::read("lepre", &changed).map(|o| {
-                let (key, figures) = ("lepre".to_string(), o.parked);
-                Folder::Parked(ParkedFolder { key, figures, car: None, model: None, extra: false, out: AtomicBool::new(false), body: OnceLock::new() })
+            read.add(OnlyParked::read("bus", &changed).map(|o| {
+                let (key, figures) = ("bus".to_string(), o.parked);
+                Folder::Parked(ParkedFolder { key, figures, colours: Vec::new(), car: None, model: None, extra: false, out: AtomicBool::new(false), body: OnceLock::new() })
             }));
             (read.faults.clone(), read.kept().no_such_names())
         };
-        let (faults, names) = read(lepre.replacen("\"piera\"", "\"pierra\"", 1));
+        let (faults, names) = read(bus.replacen("\"piera\"", "\"pierra\"", 1));
         assert!(faults.is_empty(), "{faults:?}");
-        // (Alone here, so la Codamozza is not there either.)
-        assert!(names.len() == 2 && names[1].contains("cars/lepre") && names[1].contains("'pierra'"), "{names:?}");
-        let (faults, _) = read(lepre.replacen("    game: (", "    phisics: (mass: 1.0),\n    game: (", 1));
+        // (Alone here, so the minibus, whose shell it is, is not there either.)
+        assert!(names.iter().any(|n| n.contains("cars/bus") && n.contains("'pierra'")), "{names:?}");
+        let (faults, _) = read(bus.replacen("    game: (", "    phisics: (mass: 1.0),\n    game: (", 1));
         assert!(faults.len() == 1 && faults[0].contains("phisics"), "{faults:?}");
         // The game's own folders name no one who is not there.
         assert_eq!(run().no_such_names(), Vec::<String>::new());

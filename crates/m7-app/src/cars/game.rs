@@ -6,7 +6,7 @@
 
 use super::{Axle, CarCamera, EngineVoice};
 use crate::tuning::{Group, Tunable};
-use crate::vehicles::{VehicleSpec, PALETTE};
+use crate::vehicles::{Colour, VehicleSpec, PALETTE};
 use m7_physics::car_file::CarFile;
 use m7_physics::params::Suspension;
 use m7_physics::standing::{Standing, StandingTyre};
@@ -50,6 +50,9 @@ pub struct Game {
     /// Its colour of the palette, for a car without a paint option (none: its model's).
     #[serde(default, deserialize_with = "colour")]
     pub paint: Option<usize>,
+    /// Its own colours, each a name and its sRGB from 0 to 1, driven and parked (none: the palette's, `vehicles::PALETTE`).
+    #[serde(default, deserialize_with = "own_colours")]
+    pub own_colours: Vec<Colour>,
     /// How it stands parked (none: nowhere).
     #[serde(default)]
     pub parked: Option<Parked>,
@@ -252,6 +255,9 @@ impl Parked {
 #[serde(deny_unknown_fields)]
 pub struct OnlyParked {
     pub label: String,
+    /// As `Game::own_colours`.
+    #[serde(default, deserialize_with = "own_colours")]
+    pub own_colours: Vec<Colour>,
     pub parked: Parked,
 }
 
@@ -285,6 +291,7 @@ impl OnlyParked {
             return Err(format!("{file}: format {}, and this build reads format {}", whole.format, m7_physics::car_file::FORMAT));
         }
         let mut faults = whole.game.parked.faults();
+        faults.extend(faults_of_colours(&whole.game.own_colours, Some(&whole.game.parked)));
         if whole.game.parked.standing.is_none() {
             faults.push(("parked".into(), "parked: a vehicle without physics says in `standing` what it weighs".into()));
         }
@@ -499,12 +506,15 @@ pub struct CarOption {
     /// The drawer's hover text over every choice of the others.
     #[serde(default)]
     pub hover: Option<String>,
-    /// `Paint`: how many of the palette's first colours it can have (none: all).
+    /// `Paint`: how many of the first of the car's colours it can have (none: all).
     #[serde(default)]
     pub colours: Option<usize>,
     /// `Paint`: the colour unless another is chosen (none: the first).
-    #[serde(default, deserialize_with = "colour")]
-    pub colour: Option<usize>,
+    #[serde(default)]
+    pub colour: Option<String>,
+    /// `colour`'s place among the car's colours (`Game::read`).
+    #[serde(skip)]
+    pub first: usize,
     /// `Tyres` and `Engine`: the car keeps the part from one choice of the car to the next; if
     /// not, the part is the setup's.
     #[serde(default)]
@@ -687,16 +697,49 @@ pub enum Watch {
     Tail,
 }
 
-/// A palette colour by its name (`-` reads as `_`).
-pub fn colour_named(name: &str) -> Option<usize> {
+/// A colour of these by its name (`-` reads as `_`).
+pub fn colour_named(colours: &[Colour], name: &str) -> Option<usize> {
     let name = name.trim().replace('-', "_");
-    PALETTE.iter().position(|(n, _)| *n == name)
+    colours.iter().position(|(n, _)| *n == name)
+}
+
+/// The most colours a car has of its own: the palette's number, as a parked one's colour is drawn from that many.
+const MOST_COLOURS: usize = PALETTE.len();
+
+fn own_colours<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<Colour>, D::Error> {
+    let all = Vec::<(String, (f32, f32, f32))>::deserialize(d)?;
+    Ok(all.into_iter().map(|(name, (r, g, b))| (name, [r, g, b, 1.0])).collect())
+}
+
+/// What is wrong with a car's own colours, each with a word of the file by which its line is found.
+fn faults_of_colours(own: &[Colour], parked: Option<&Parked>) -> Vec<(String, String)> {
+    let mut bad = Vec::new();
+    if own.len() > MOST_COLOURS {
+        bad.push(("own_colours".into(), format!("own_colours: at most {MOST_COLOURS}")));
+    }
+    for (i, (name, c)) in own.iter().enumerate() {
+        let plain = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_';
+        // (A word of digits alone would read as a number on the command line.)
+        if !name.bytes().all(plain) || !name.bytes().any(|b| b.is_ascii_lowercase()) {
+            bad.push((name.clone(), format!("own_colours: \"{name}\": a name is small letters, digits and _")));
+        }
+        if own[..i].iter().any(|(n, _)| n == name) {
+            bad.push((name.clone(), format!("own_colours: \"{name}\" is there twice")));
+        }
+        if !c.iter().all(|v| (0.0..=1.0).contains(v)) {
+            bad.push((name.clone(), format!("own_colours: \"{name}\": red, green and blue are from 0 to 1")));
+        }
+    }
+    if !own.is_empty() && parked.is_some_and(|p| p.colours.is_some()) {
+        bad.push(("colours".into(), "parked: colours is of the palette; this one has own_colours".into()));
+    }
+    bad
 }
 
 fn colour<'de, D: Deserializer<'de>>(d: D) -> Result<Option<usize>, D::Error> {
     let name = String::deserialize(d)?;
     let known = || PALETTE.map(|(n, _)| n).join(", ");
-    colour_named(&name)
+    colour_named(crate::vehicles::palette(), &name)
         .map(Some)
         .ok_or_else(|| D::Error::custom(format!("\"{name}\" is no colour of the palette: {}", known())))
 }
@@ -718,7 +761,14 @@ impl Game {
         let whole: Whole = m7_physics::car_file::notation()
             .from_str(text)
             .map_err(|e| format!("{file}, line {}: {}", e.span.start.line, e.code))?;
-        let game = whole.game.ok_or_else(|| format!("{file}: no game: part (its name, cameras, sound)"))?;
+        let mut game = whole.game.ok_or_else(|| format!("{file}: no game: part (its name, cameras, sound)"))?;
+        let own = game.own_colours.clone();
+        let colours = if own.is_empty() { crate::vehicles::palette() } else { &own };
+        for o in &mut game.options {
+            // (A name that is none of them is among the faults.)
+            let named = o.colour.as_ref().and_then(|name| colour_named(colours, name));
+            o.first = named.unwrap_or(0);
+        }
         told(file, text, game.faults(car)).map(|()| game)
     }
 
@@ -754,6 +804,12 @@ impl Game {
         for (word, what) in self.parked.iter().flat_map(Parked::faults) {
             say(&word, what);
         }
+        for (word, what) in faults_of_colours(&self.own_colours, self.parked.as_ref()) {
+            say(&word, what);
+        }
+        if self.paint.is_some() && !self.own_colours.is_empty() {
+            say("paint", "paint: it is of the palette, and this car has own_colours".into());
+        }
         if self.setups.len() > MOST_SETUPS {
             say("setups", format!("setups: {}, and a car has {MOST_SETUPS} at most", self.setups.len()));
         }
@@ -782,7 +838,7 @@ impl Game {
         }
         for (i, o) in self.options.iter().enumerate() {
             let before = &self.options[..i];
-            for why in o.faults(car) {
+            for why in o.faults(car, &self.own_colours) {
                 say(&o.label, format!("options: \"{}\": {why}", o.label));
             }
             if before.iter().any(|b| b.does == o.does) {
@@ -806,7 +862,8 @@ impl Game {
 }
 
 impl CarOption {
-    fn faults(&self, car: &CarFile) -> Vec<String> {
+    /// `own`: the car's own colours.
+    fn faults(&self, car: &CarFile, own: &[Colour]) -> Vec<String> {
         let mut bad = Vec::new();
         let two = matches!(self.does, Role::ShiftAssist | Role::Roof);
         let part = matches!(self.does, Role::Tyres | Role::Engine);
@@ -816,10 +873,16 @@ impl CarOption {
         if self.does != Role::Paint && (self.colours.is_some() || self.colour.is_some()) {
             bad.push("colours and colour are a Paint's".into());
         }
-        if self.colours.is_some_and(|n| n == 0 || n > PALETTE.len()) {
-            bad.push(format!("colours: 1 to {}", PALETTE.len()));
-        } else if self.colour.is_some_and(|c| c >= self.colours.unwrap_or(PALETTE.len())) {
-            bad.push("colour: it is none of its colours".into());
+        let (all, whose) = if own.is_empty() { (crate::vehicles::palette(), "no colour of the palette") } else { (own, "none of own_colours") };
+        if self.colours.is_some_and(|n| n == 0 || n > all.len()) {
+            bad.push(format!("colours: 1 to {}", all.len()));
+        } else if let Some(name) = &self.colour {
+            let known = || all.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>().join(", ");
+            match colour_named(all, name) {
+                None => bad.push(format!("\"{name}\" is {whose}: {}", known())),
+                Some(c) if c >= self.colours.unwrap_or(all.len()) => bad.push("colour: it is none of its colours".into()),
+                Some(_) => {}
+            }
         }
         if self.kept && !part {
             bad.push("kept: Tyres' and Engine's".into());

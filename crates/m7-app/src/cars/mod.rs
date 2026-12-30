@@ -411,7 +411,18 @@ impl CarKind {
         (!self.is_original()).then(|| self.key())
     }
 
-    /// Its paint for this run, a colour of the palette: its paint option's
+    /// The colours it can be painted in: its file's own, or the palette.
+    pub fn colours(self) -> &'static [crate::vehicles::Colour] {
+        crate::vehicles::own_or_palette(&self.game().own_colours)
+    }
+
+    /// The paint (sRGB) of its colour `colour`, which wraps.
+    pub fn paint_of(self, colour: usize) -> [f32; 4] {
+        let all = self.colours();
+        all[colour % all.len()].1
+    }
+
+    /// Its paint for this run, one of its `colours`: its paint option's
     /// (`options::Role::Paint`), else its own. None: the colour is its file's
     /// (`model_car::DrivenCar`).
     pub fn palette_paint(self) -> Option<usize> {
