@@ -2916,7 +2916,19 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   minutes; with a trial of the same two fixes one drive of 14 minutes did not, which is a
   sign, not a proof. *When they go:* Bevy has its own fixes on its main branch (pull
   requests 26484 and 26095), in no release yet; a test fails when the engine has them, and
-  then the module goes.
+  then these two go.
+- **Transparency past its limits (`engine_fixes.rs`).** The lot's far asphalt showed black and white
+  dots on `medium` and `high`. They were its oil stains, sealed cracks and tyre marks, whose
+  transparency changes across each triangle. With edges smoothed (MSAA) a triangle that covers only
+  the edge of a pixel is drawn with its values at the pixel's middle, outside the triangle, and on a
+  thin one far away they run past those of its corners. The real sky's picture takes such a
+  value as it is; the painted sky's cuts it off. The game puts the limits, 0 and 1, into the
+  engine's shader for surfaces as it starts, for every surface that has colours of its own, and
+  says in the log whether it did. *Shown* (30 December 2026, M5 Pro, the lot from its start): a
+  trial that painted every transparency past the limits pink had it where the dots were; without
+  the marks, with one transparency for all of them, without MSAA or under the painted sky there
+  was no dot. No mesh of the lot or of the coast at Lampare has a colour or a transparency past 0
+  and 1 of its own. The colour runs past them at edges too, and leaves no dot: it is not touched.
 - **The sun's glow.** The sun is Bevy's sun disc, half a degree (about 7 px across in a
   1600 px wide view; towards the picture's edges the wide view stretches it, about 1.3 to
   1 sideways 40 degrees off centre, as any flat picture of a 91-degree view does). Round
