@@ -683,13 +683,17 @@ the car with a 75 kg driver, every figure with the kind of its source beside it;
   the rear wheels alone.
 - **In a fast bend she spins when the throttle is closed or the brake touched, and the edge is sharp.** Everything here is with the
   steering wheel held, from a steady 0.5 g. On lifting off the body slips to 3.4 degrees at 72 km/h in third, 6.4 at 90 in fourth, and
-  she spins at 90 in third. With a light brake it is 5.9 degrees at 68 km/h, 14 at 72, and a spin from about 75. Il Camoscio
+  she spins at 90 in third. With a light brake it is 5.8 degrees at 68 km/h, 7.6 at 72, and a spin from about 75. Il Camoscio
   slips to 4.8 degrees at 90 in fourth; la Piera spins there. What makes it: the bend tightens as she slows, from 0.5 to
   0.75 g at 90 in fourth, which is the limit of her grip; the engine drags on the rear wheels alone (with the clutch down 4.2 degrees
   instead of 6.4), and the weight that moves forward leaves the rear axle less. How near the edge is hangs on estimates: without the front
   leaves' twist she spins at 90 in fourth, with three times it she slips to 3.9; and on the tyres' reference load, 5687 N, his 2400 N
-  scaled by the tyre's size (derived; the two sizes' load ratings agree): 5500 N turns the 14 degrees into 43. No measured
-  handling was found to compare any of it with (`tests/gipippa.rs`, `lift_off_in_a_bend`).
+  scaled by the tyre's size (derived; the two sizes' load ratings agree): 5500 N turns the 7.6 degrees into 8.8. No measured
+  handling was found to compare any of it with (`tests/gipippa.rs`, `lift_off_in_a_bend`). The rear brakes' valve makes the edge less sharp at
+  72 km/h (14.1 degrees with one fixed split, and 43 with 5500 N) and leaves it where it is: she spins at 76 with either.
+- **The valve costs no stopping distance while she is kept straight.** From 100 km/h, the shortest stop with no wheel locked is 43.0 m with it
+  and 43.3 with one fixed split. With the steering wheel held still it is 60.5 and 58.9 m: she turns a little, and the rear wheel that this
+  unloads locks at a lighter pedal: up to about 1 g the valve gives the rear brakes more than the split did (`stops_with_no_wheel_locked`).
 - Simplifications: the front hubs are taken as locked; the knuckles' inertia about their pins is lumped; no steering damper
   or play; the tyres' grip does not follow their pressure.
 - She is drawn from her file, `assets/cars/gipippa/gipippa.glb`: both axles on their wheels' centres, the leaves and the two propeller
@@ -755,7 +759,9 @@ spring on a lever (`CoilOver::lever`), a bar inside a twist beam (`axle::InnerBa
   too. `Car::new` checks the driven and handbrake axle indices (0 or 1).
 - A pressure-reducing valve in the rear brake line (`BrakeParams::rear_valve`): the whole line pressure up to a cut-in and a share
   of the rise beyond it; the cut-in is fixed, or goes with the rear wheels' mean travel, which is how a part with a lever on the axle
-  feels the load. `rear_max` is then the torque at the full line pressure.
+  feels the load. `rear_max` is then the torque at the full line pressure. La Gipippa's is fixed. No figures of it were found: the share, 0.4, is
+  assumed between two of other cars (0.36, from a workshop manual, and 0.46, relayed from one by an owners' forum), and the cut-in is worked out from one assumption, both axles at the grip together in a stop of 0.85 g, the driver alone
+  (`tests/brakes/mod.rs`).
 - The handbrake (`BrakeParams::handbrake_max`, per wheel of `handbrake_axle`, the rear on
   every car) adds to the foot brake's capacity on those wheels in proportion to the
   lever. On the five cars with rear drums the torque comes from an estimated

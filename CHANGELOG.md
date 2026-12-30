@@ -8,7 +8,8 @@
 - A car's file can bring its own paints, by name and colour (`own_colours`).
 - The HUD's dials number what fits: a gap stays between the numbers whatever the scale.
 - **The valve in the rear brake line** works as the part does: full pressure up to a cut-in, a share of the rise beyond it, with
-  a cut-in that is fixed or follows the load on the rear axle. A car's file says it with `rear_valve`.
+  a cut-in that is fixed or follows the load on the rear axle. La Gipippa has it: on a light
+  pedal her rear brakes do more than before, at full pedal less. A car's file says it with `rear_valve`.
 - A De Dion axle can have an anti-roll bar (`bar_nodes` in the car's file). A file with a bar that nothing takes hold of is now
   refused with the reason; before, the bar did nothing.
 - **La Gipippa**, a seventh car: an open 4x4 of the early 1980s with a 4.2 litre six, five gears, two live axles on leaf springs,

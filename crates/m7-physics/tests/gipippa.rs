@@ -12,6 +12,7 @@ use m7_physics::{Car, CarFile, Controls, Terrain, TransferPlace};
 use std::f64::consts::PI;
 use std::sync::Arc;
 
+mod brakes;
 mod built;
 use built::as_built;
 mod sprint;
@@ -131,7 +132,8 @@ fn the_files_figures_follow_from_their_workings() {
     let line = (500.0 * 4.0 + 0.9 * area(0.203) * 67_000.0) / area(0.0254);
     let front = 2.0 * 0.38 * line * area(0.066) * (0.297 / 2.0 - 0.0225);
     close(p.brakes.front_max, front, "front brake");
-    close(p.brakes.rear_max, front * 0.28 / 0.72, "rear brake");
+    close(p.brakes.rear_max, 5.0 * line * area(0.0222) * 0.127, "rear brake at the full line pressure");
+    close(p.brakes.rear_valve.as_ref().unwrap().line, line, "line pressure");
     close(p.brakes.handbrake_max, 3822.0 * 5.0 * 0.127, "hand brake");
     let size = ((0.235 * 0.7335) / (0.145 * 0.5622f64)).sqrt();
     close(p.tyre_front.k_radial, 118_324.607 * 28.0 * 0.068_947_6 / 1.8 * size, "tyre rate");
@@ -148,11 +150,7 @@ fn the_files_figures_follow_from_their_workings() {
     close(leaves(&p.front.suspension).leaf_rate, 144.0 * lb_in, "front leaf");
     close(leaves(&p.rear.suspension).leaf_rate, 214.33 * lb_in, "rear leaf");
     close(1e3 * p.aero.cda, 650.0 * 2.473, "drag area");
-    // The share of the load on the rear axle in a stop of 0.85 g, which the rear brakes were set by.
-    let i = car().info().clone();
-    let share = (WB / 2.0 - i.cg.x - 0.85 * i.cg.y) / WB;
-    println!("rear's share of the load at 0.85 g: {share:.3} (0.28)");
-    assert!((share - 0.28).abs() < 0.01);
+    brakes::the_valve_follows_from_its_assumption(&car(), false);
     // First gear in low.
     let low = p.drive.transfer.as_ref().unwrap().low_range.unwrap().ratio;
     close(p.driveline.overall_ratio(1).unwrap() * low, 34.7, "first gear in low, overall");
@@ -285,6 +283,22 @@ fn braking_from_100() {
     }
     assert_eq!(car.fault(), None);
     assert!((39.0..60.0).contains(&best), "{best}");
+}
+
+/// The valve is set for both axles at the grip together at 0.85 g: the front locks first at every grip tried.
+#[test]
+fn which_axle_locks_first() {
+    assert_eq!(brakes::first_axles(&params()), "FFFFFF");
+    brakes::a_light_pedal_is_let_through(&params());
+}
+
+/// The shortest stop from 100 km/h with no wheel locked, her heading held and the steering wheel still, beside the same with the one
+/// fixed split that stood in for the valve before, 993.6 Nm behind at the full pedal.
+#[test]
+fn stops_with_no_wheel_locked() {
+    let car = car();
+    let [heading_held, wheel_still] = brakes::stops_beside_one_split(car.params(), 993.6 / car.params().brakes.rear_max);
+    assert!((heading_held - 43.0).abs() < 0.5 && (wheel_still - 60.5).abs() < 1.0, "{heading_held} {wheel_still}");
 }
 
 /// On `steer` of lock with slowly rising speed: understeer at the road wheels, understeer at the steering wheel (what the drag
@@ -550,7 +564,7 @@ fn a_push_at_speed_dies_away() {
 /// Lifting off, and lifting off with a light brake, in a steady bend, the steering wheel held for twelve seconds after.
 ///
 /// At 0.5 g she holds at 43 km/h in 2nd, on lifting off at 72 in 3rd, and with the brake at 68. The edge is close and sharp: with
-/// the brake it is 14 degrees at 72 km/h and a spin at 76, on lifting off a spin at 90 in 3rd. Those are printed and not held to:
+/// the brake it is 8 degrees at 72 km/h and a spin at 76, on lifting off a spin at 90 in 3rd. Those are printed and not held to:
 /// no measured handling was found, and a small change of an estimate moves them far (`docs/design.md`).
 #[test]
 fn lift_off_in_a_bend() {

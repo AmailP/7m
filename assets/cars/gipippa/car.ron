@@ -395,10 +395,15 @@
             // 45 mm pad (assumed).
             front_max: 2554.9,
             // Drums 254 x 44 mm with 22.2 mm cylinders, two shoes joined by the adjuster below (manual), each pressing the next: a
-            // shoe factor of about 5 (assumed, textbook). A valve lowers the rear's pressure in a hard stop (manual), by a law
-            // that was not found: taken as what such a valve is for, front and rear reaching the grip together in a stop of 0.85 g
-            // with the driver alone, 28 % of the load on the rear (derived from the mass centre). That is 4.0 MPa in the drums.
-            rear_max: 993.6,
+            // shoe factor of about 5 (assumed, textbook): 5 x 7.80 MPa x pi / 4 x 0.0222^2 x 0.127 m at the full pressure.
+            rear_max: 1916.8,
+            // A valve block at the master cylinder lowers the rear's pressure in a hard stop and does nothing on a light pedal
+            // (manual), which gives no figures. Beyond the cut-in it lets on 0.4 of the rise: assumed, between two of
+            // other cars, 0.36 (workshop manual) and 0.46 (an owners' forum, relaying one). The cut-in is set by one assumption: front and rear reach the grip together in a stop of
+            // 0.85 g, the driver alone, a full tank. The front then needs 45.6 bar and the rear, with 0.279 of the load, 24.7: the
+            // cut-in is (24.7 - 0.4 x 45.6) / 0.6 = 10.8 bar. (A block a shop sells for other makes' cars
+            // cuts in at 24 bar.) The block also holds the front back until the rear shoes touch (manual): left out.
+            rear_valve: (line: 7800000.0, cut_in: 1080000.0, share: 0.4),
             // Pedal and cables on the rear drums: the linkage of the game's other cars, 3822 N a shoe (estimate), x 5 x 0.127 m.
             // It locks the wheels.
             handbrake_max: 2427.0,
@@ -436,7 +441,7 @@
         // Rigid axles: no camber to set, and toe only in front, by the track rod.
         hidden_rows: ["front.camber_deg", "rear.camber_deg", "rear.toe_in_deg"],
         // (Her drag area, 1.61 m2, is over the common range.)
-        ranges: [("aero.cda", 0.8, 2.4), ("tyre.front.nominal_load", 3000.0, 8000.0), ("tyre.rear.nominal_load", 3000.0, 8000.0), ("steering.rack_travel", 60.0, 110.0)],
+        ranges: [("aero.cda", 0.8, 2.4), ("brakes.max_torque", 1500, 12000), ("tyre.front.nominal_load", 3000.0, 8000.0), ("tyre.rear.nominal_load", 3000.0, 8000.0), ("steering.rack_travel", 60.0, 110.0)],
         // Her tyre pressures (which set the tyres' radial rates and, in her tyres, nothing else).
         rows: [
             (
