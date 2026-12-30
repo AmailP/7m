@@ -2962,8 +2962,7 @@ This is 0.2: the first release with a real road and a Windows build.
 - The macOS release 0.2.1 and those before it are ad-hoc signed, not notarised: allow
   one once with `xattr -dr com.apple.quarantine /Applications/7m.app`. Releases from 0.3.0
   are signed with a developer ID and notarised.
-- One car, one parking lot and one real road, no sound
-  settings beyond the V key.
+- The sound has no setting but the V key.
 - The iPad build is not released and has been driven on one iPad Air 11-inch only; it
   has not been tried on an iPhone. On the iPad there is no setup tuning (no setup
   drawer), no steering wheel or force feedback, and, as on the computer, no controller

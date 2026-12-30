@@ -130,11 +130,11 @@ and the lower spring seat from the coil's free length.
 
 ## Vehicle data (la Piera: `assets/cars/piera/car.ron`)
 
-A small, rounded, rear-engined two-door la Piera of the 1960s (the 1965-72 version).
+A small, rounded, rear-engined two-door city car of the 1960s (the 1965-72 version).
 Its file gives every figure with the kind of source it comes from beside it
 (specification database or encyclopaedia, parts catalogue, sale listing,
 later magazine review, enthusiasts' forum quoting a period road test, workshop figures
-relayed by a reviewer, derived, estimate, assumed); the app cannot select it yet. Few
+relayed by a reviewer, derived, estimate, assumed). Few
 hardware dimensions were found, so most rates come from assumed hardware sized by a
 stated rule; each input stands on its own basis and none is adjusted to a performance
 figure.

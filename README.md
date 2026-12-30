@@ -98,7 +98,7 @@ Eleven cars, switched with O (or start with `7m --car camoscio`,
 `7m --car piera`, `7m --car peperina`, `7m --car paciosa`, `7m --car berta`, `7m --car gipippa`,
 `7m --car lepre`, `7m --car scatoletta`, `7m --car zeppa` or `7m --car codamozza`):
 
-- **La Scheggia** (barchetta), the roadster: about 500 kg, rear drive, a limited-slip differential and two engines
+- **La Scheggia** (barchetta), the roadster: about 565 kg, rear drive, a limited-slip differential and two engines
   to choose from (L).
 - **Il Camoscio** (4x4), the hatchback 4x4: 48 CV, front drive with a lever that brings in the rear axle (X),
   on mud-and-snow tyres. Slow, tall and soft, and it climbs where the others spin.
