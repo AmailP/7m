@@ -1,5 +1,8 @@
 # Notes for coding agents
 
+How to submit a pull request, for everyone and for coding agents above all:
+[`docs/submitting-a-pull-request.md`](docs/submitting-a-pull-request.md).
+
 ## Keep the docs with the code
 
 A change a player can notice (controls, keyboard, gamepad or wheel bindings, the HUD,
@@ -105,6 +108,12 @@ that `view` line with a `--shots` line, and a `building` line when the ray passe
 house on its way to the ground. Never edit or delete the owner's notes. Comments may also
 be on GitHub (pull requests and issues of the repository).
 
+## Demos
+
+Before you open the game for a player to show a change, read
+[`docs/agents/rules-for-demos.md`](docs/agents/rules-for-demos.md): a quiet machine, the
+instructions on the game's screen, the feedback taken in the game, then free roam.
+
 ## Running and checking
 
 Tests and tool runs must not touch the owner's saved settings, and must not open windows
@@ -147,44 +156,11 @@ M7_WORLD=<bricks> VILLAGE_NEAR=<place> scripts/check.sh    # the street drives t
   checkout's, never share one and never copy one in: cargo goes by the files' times, takes
   the other's code for this one's without a word, and the tests then say nothing of the
   change.
-- **A short check before the push; GitHub runs the rest.** The order is:
-  1. While working, build and run only what the change touches: the test files or
-     modules it affects, as above, and the self-test or a render when the change shows there.
-  2. Run first the tests you think may fail: the ones the change touches, the checks with
-     little margin (budgets, bands, speed floors), anything that failed before. Fix until
-     they are green.
-  3. Then the separate reviewer reads the change. Its findings are fixed with targeted
-     runs again, until the reviewer has nothing left that must or should be fixed.
-  4. Then, with the latest main merged, run on the final code the change's targeted tests and
-     this list. It holds the long tests GitHub's jobs skip and the ones they compare only
-     roughly, because the exact values are of a Mac with Apple silicon. It is built in
-     release, not `quick`, and its tests take about 3 minutes. A change to docs alone does
-     not need it.
-
-     ```sh
-     export CARGO_BUILD_WARNINGS=deny
-     scripts/slot.py small cargo test --release -p m7-physics --test regression
-     scripts/slot.py small cargo test --release -p m7-scene --test join without_rules_the_trees_are_those_of_before
-     scripts/slot.py small cargo test --release --config profile.release.package.m7-app.codegen-units=16 -p m7-app -- \
-         cutting_across_the_land the_trial_beside_the_carousel the_bowls_berm_gives_a_car_back \
-         road_setup_beats_default_on_the_road the_self_test_prints_the_saved_lines \
-         the_cypress_is_drawn_as_before what_each_car_draws todays_shaping_is_reproduced \
-         one_cars_marks_are_the_same_to_the_bit the_lot_is_the_lot_of_today_to_the_bit \
-         the_files_are_the_export the_controls_are_calibrated_on_la_scheggias_lock old_jobs_are_forgotten \
-         without_a_look_the_ground_is_as_it_was a_changed_colour_is_drawn_without_a_new_start
-     ```
-
-     The tests that read real bricks pass on GitHub without running: when the change touches
-     the scene or the road view, those it affects are among its targeted tests, with
-     `M7_WORLD` set.
-  5. Push. GitHub's jobs run the other tests and the self-test on the change merged with main,
-     and check that the web build compiles. The pull request is merged only when they and the
-     list have passed.
-  6. When main moves before the merge, merge it in, run step 4 again on the merge and push
-     it. After "Update branch" on GitHub the merge is there first: fetch it, run step 4 on
-     it, and say in the pull request that it is still to pass, then that it did.
-
-  GitHub's jobs are paid: a push is not a way to find out whether a change works.
+- **A short check before the push; GitHub runs the rest.** Which tests to run and when, the fixed list
+  and everything else a pull request needs is on one page, for everyone and for coding agents above
+  all: [`docs/submitting-a-pull-request.md`](docs/submitting-a-pull-request.md). Read it before you run
+  tests for a change, and again before you push. Its commands go through `scripts/slot.py small` here
+  (macOS and Linux; on Windows run them without it), but for `scripts/check.sh`, which asks for its own slot.
 - **The full round runs once a day on main**, when main has moved, and before every release;
   with `M7_WORLD` and `VILLAGE_NEAR` when a change to the scene or the road view came in. The
   coordinating session starts it, and two days without one are the most. It finds what the
@@ -196,7 +172,7 @@ M7_WORLD=<bricks> VILLAGE_NEAR=<place> scripts/check.sh    # the street drives t
 - **A change is what goes up for review**, not each step of the work. A plan whose steps
   land in one pull request ends each step with the targeted runs above (the step's own
   tests, the self-test against its saved copy when the step shows there) and has the short
-  check of step 4 once, after the last step.
+  check before a push once, after the last step.
 - The self-test and the tests' scripted drivers drive on the frozen figures in
   `assets/controls/fixtures/`, whose values never change: a feel is tuned in the game's own
   files (`docs/developing.md`, "The devices' figures").
@@ -458,9 +434,10 @@ collector's box is ticked when the stage merges.
 
 What you push must already be finished work: an agent is responsible for what it sends.
 
-- **Tested and working.** The short check above (step 4: the change's targeted tests and the
-  list) has been run on exactly the code being pushed, and passed. Not an earlier version,
-  not "should still pass".
+- **By the page.** [`docs/submitting-a-pull-request.md`](docs/submitting-a-pull-request.md) has been
+  followed step by step. What stands here is what it asks of an agent beyond that.
+- **Tested and working.** The change's tests and the fixed list have been run on exactly the
+  code being pushed, and passed. Not an earlier version, not "should still pass".
 - **Reviewed.** A separate reviewer has read the change, and its findings are fixed or
   listed as open. Report those findings in plain words, without code.
 - **Well made.** No leftovers, no half-finished paths, docs and pictures updated with the
