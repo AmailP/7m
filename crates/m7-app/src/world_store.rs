@@ -1876,6 +1876,35 @@ pub(crate) mod tests {
         assert!((q.x - home[0]).hypot(q.z - home[1]) < 2.0 && stands(&w, [q.x, q.z], q.y), "the car at {q:?}, not at the named start on its ground");
     }
 
+    /// The reset key on ground that is not read yet: the reset counts (`resets_in_place`) when the car is put down,
+    /// beside its `resets`; one dropped by a return to the start while the car waits never does, so a race does not
+    /// take the return for a reset and put the car back on its course.
+    #[test]
+    fn a_reset_counts_when_the_car_is_put_down() {
+        let &Far { root: ref dir, home, there, .. } = far_world();
+        for back in [false, true] {
+            let w = Arc::new(World::open(dir, None).unwrap());
+            let mut sim = world_sim(&w);
+            wait_for_place(&mut sim);
+            let pose = m7_physics::nalgebra::Vector3::new(there[0], 0.0, there[1]);
+            sim.cars[0].car.set_pose(pose, m7_physics::nalgebra::UnitQuaternion::identity());
+            let counts = |s: &crate::sim::Sim| (s.cars[0].resets, s.cars[0].resets_in_place);
+            let before = counts(&sim);
+            sim.reset_in_place(0);
+            assert!(sim.world_place.is_some(), "the ground there was read already");
+            assert_eq!(counts(&sim), before, "counted while it waits");
+            if back {
+                sim.reset_to_start(0);
+            }
+            wait_for_place(&mut sim);
+            assert!(sim.world_place.is_none(), "still waiting after {WAIT_S} s");
+            let q = sim.cars[0].car.cg_position();
+            let goal = if back { home } else { there };
+            assert!((q.x - goal[0]).hypot(q.z - goal[1]) < 5.0, "the car at {q:?}, not at {goal:?}");
+            assert_eq!(counts(&sim), (before.0 + 1, before.1 + u32::from(!back)), "back to the start: {back}");
+        }
+    }
+
     /// Two areas in one folder, each in its own level-5 cell's frame. Each opens on its own
     /// frame, with its own far objects and the ground round its own start; the default is the
     /// folder's first; both frames are known to each (a jump between them opens the other:

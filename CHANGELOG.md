@@ -853,6 +853,8 @@
   with the reason, and the car where it was.
 - Dry land lower than a lake beside it is drawn: where it lay more than 3 m under the lake's level, the car stood on
   ground nobody saw.
+- Fixed: back to the start, pressed in a race while the car waited for its ground after a reset, put the car back on the course at a
+  penalty instead of in the start box.
 
 ## 0.3.0
 
