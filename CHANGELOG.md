@@ -11,6 +11,8 @@
   paints of her own.
 - A car's file can bring its own paints, by name and colour (`own_colours`).
 - La Piera's floor no longer reaches out through her front wheels.
+- La Peperina has five doors, as the car her weight is taken from, and the lining over her windscreen no longer shows outside. She
+  touches things a little differently and drives as before.
 - The HUD's dials number what fits: a gap stays between the numbers whatever the scale. La Zeppa's speedometer to 240 km/h is numbered every 40, as la Scheggia's is.
 - **The valve in the rear brake line** works as the part does: full pressure up to a cut-in, a share of the rise beyond it, and on la Lepre
   a cut-in that follows the load on the rear axle. La Lepre, la Scatoletta, la Zeppa, la Codamozza and la Gipippa have it. On a light

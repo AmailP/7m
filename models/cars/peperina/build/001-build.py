@@ -152,11 +152,13 @@ def body():
                 vp, vn = n.cross(dp), n.cross(dn); q = path[i]; v = (vp + vn) / (1 + vp.dot(vn))
             L.append(q + v * G / 2); Rr.append(q - v * G / 2)
         boolean(b, Part().prism(L + Rr[::-1], n, -G, .03, DARK))
-    yd0, yd1 = -.706, .485                                              # the door's shut lines (drawing)
+    yd0, yd1 = -.706, .255                                              # the front door's shut lines (drawing; the pillar behind it where the physics has it)
     for sg in (1, -1):
         f = (lambda q: V(q)) if sg > 0 else (lambda q: mx(V(q)))
         for y in (yd0, yd1):
             r = ring_at(R, y); groove([f(r[4]), f(r[3]), f(V((r[2].x, y, .30)))], (sg, 0, 0), ext=0)
+        # the rear door's back edge: down from the waist, forward round the arch (estimate)
+        r = ring_at(R, 1.06); groove([f(r[4]), f(r[3]), f(V((r[2].x, .93, .44))), f(V((r[2].x, .93, .30)))], (sg, 0, 0), ext=0)
     xb = .62; bz = lambda y: lerp(ring_at(R, y)[7].z, ring_at(R, y)[4].z, (xb - .38) / (ring_at(R, y)[4].x - .38))
     for sg in (1, -1): groove([(sg * xb, y, bz(y)) for y in (-1.60, -1.345, -.93)], (0, -.15, 1))      # the bonnet's sides
     xg, zg = .50, .60
@@ -174,7 +176,7 @@ def body():
     window("rear", [mx(tb), tb, tt, mx(tt)], [.05, .075, .05, .075], (0, 1, 1))
     for sg in (1, -1):
         f = (lambda q: V(q)) if sg > 0 else (lambda q: mx(V(q)))
-        ra, rb, rc = ring_at(R, .455), ring_at(R, .515), R.r[-1]
+        ra, rb, rc = ring_at(R, .225), ring_at(R, .285), R.r[-1]
         window("door%+d" % sg, [f(R.S2[4]), f(ra[4]), f(ra[5]), f(R.r[0][5])], [.02, 0, .025, PIL_D], (sg, 0, 0))
         window("quarter%+d" % sg, [f(rb[4]), f(rc[4]), f(rc[5]), f(rb[5])], [.025, .09, .025, 0], (sg, 0, 0))
         pil = [f(ra[4]), f(rb[4]), f(rb[5]), f(ra[5])]; pn = out_n(pil, (sg, 0, 0)); pil, _ = inset(pil, [.02, 0, .025, 0], (sg, 0, 0))
@@ -216,9 +218,9 @@ def body():
         f = (lambda q: V(q)) if sg > 0 else (lambda q: mx(V(q)))
         nx = f(V((1, 0, -.04)))
         d.slab(f(V((.798, .08, .505))), nx, (0, 1, 0), 1.76, .05, .012, .03, DARK)                            # the rubbing strip
-        r = ring_at(R, .36); hp = lerp(r[3], r[4], .78); d.slab(f(hp), f(V((1, 0, .09))), (0, 1, 0), .11, .035, .015, .012, DARK)   # handle
+        for y in (.14, .92): r = ring_at(R, y); hp = lerp(r[3], r[4], .78); d.slab(f(hp), f(V((1, 0, .09))), (0, 1, 0), .11, .035, .015, .012, DARK)   # handles
         d.slab((sg * .80, -.66, .93), (0, 1, 0), (1, 0, 0), .15, .09, .03, .03, DARK, "c_9EADBD"); d.unseen.discard(len(d.f) - 5)              # mirror, its glass to the rear
-        r = ring_at(R, -.10); dp = lerp(r[3], r[4], .45); d.slab(f(V((dp.x, -.10, dp.z))), f(V((1, 0, .09))), (0, 1, 0), .46, .34, .004, .012, "white")   # blank number panel
+        r = ring_at(R, -.20); dp = lerp(r[3], r[4], .45); d.slab(f(V((dp.x, -.20, dp.z))), f(V((1, 0, .09))), (0, 1, 0), .46, .34, .004, .012, "white")   # blank number panel
         for y, xo in ((YF, .832),):                                                               # arch lips over the slicks
             W = ring_at(R, y)[3].x; il = arc(y, RA - .004, LIP_N); ol = arc(y, RA + .05, LIP_N); x0 = W - .04; vs = []; fs = []
             for (iy, iz), (oy, oz) in zip(il, ol): vs += [(sg * x0, iy, iz), (sg * xo, iy, iz), (sg * xo, oy, oz)]
@@ -246,7 +248,9 @@ def furniture(R):
         c.slab((x, -.70, z), (0, 1, .5), (1, 0, 0), w, .08, .02, .0, seat); c.prism([(x - .01, -.80, z), (x + .01, -.80, z), (x + .01, -.80, z + .02), (x - .01, -.80, z + .02)], (0, 1, 0), 0, .11, hard)
     for x0, x1 in ((.60, .64), (-.64, -.60)): c.box((x0, .80, zf - .02), (x1, .84, 1.20), "c_4D4F54", top=False)                       # hoop behind the seat
     c.box((-.64, .80, 1.17), (.64, .84, 1.21), "c_4D4F54")
-    c.prism_x([(-.17, 1.275), (-.17, HDR_Z), (-.14, HDR_Z), (.06, 1.262)], -.60, .60, LINING)                                                                  # the rail over the screen: the roof's front edge as the seat sees it
+    # the rail over the screen: the roof's front edge as the seat sees it. Its ends lean in with the pillars, inside the skin.
+    rail = [(-.16, 1.258, .515), (-.17, HDR_Z, .575), (-.14, HDR_Z, .575), (.06, 1.258, .515)]
+    c.add([(-x, y, z) for y, z, x in rail] + [(x, y, z) for y, z, x in rail], [[3, 2, 1, 0], [4, 5, 6, 7]] + [[i, (i + 1) % 4, 4 + (i + 1) % 4, 4 + i] for i in range(4)], LINING)
     # the speedometer: a small housing on the dashboard beside the pod, seen past the wheel's rim, its face at the driver's eye.
     # Scale 0-240 km/h (the car's `speedo` in the game), a mark every 40 km/h = every 45 degrees of the 270.
     n, up, left = DIAL_AXES(); P = lambda sx, t, h=0.0: DIAL_C + left * sx + up * t + n * h
