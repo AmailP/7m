@@ -1189,7 +1189,12 @@ mod tests {
         let to = crate::world_bricks::tests::scratch("other-names");
         std::fs::create_dir_all(&to).unwrap();
         m7_osm_format::write(objects, &to).unwrap();
-        std::os::unix::fs::symlink(std::fs::canonicalize(root.join(m7_open_format::FOLDER)).unwrap(), to.join(m7_open_format::FOLDER)).unwrap();
+        // (the other folders as they are; a set has `overrides/` or not)
+        for folder in [m7_open_format::FOLDER, m7_scene::overrides::FOLDER] {
+            if let Ok(from) = std::fs::canonicalize(root.join(folder)) {
+                std::os::unix::fs::symlink(from, to.join(folder)).unwrap();
+            }
+        }
         let renamed = Bricks::regions_uncached(&to).unwrap();
         assert_eq!(regions.len(), renamed.len());
         // What a brick is made of, its names left out, and the names on its signs.
