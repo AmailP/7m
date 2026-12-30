@@ -395,6 +395,11 @@ impl Bricks {
         Some(of(c.parent(BRICK_LEVEL))).filter(|b| *b != 0).map_or(0, |b| identity(b, c.id()))
     }
 
+    /// Whether the set has ground in felt tile `c`, by its lists alone.
+    pub fn has_ground(&self, c: Cell) -> bool {
+        self.two.sums(c.parent(BRICK_LEVEL)).is_some()
+    }
+
     /// What is put over the set's bricks.
     pub fn overrides(&self) -> Arc<crate::overrides::Overrides> {
         crate::overrides::of(self.two.root())

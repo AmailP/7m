@@ -645,18 +645,10 @@ impl World {
         out
     }
 
-    /// The tile cells within `TILE_WANT` of `p` that a mid object in memory lists.
+    /// The tile cells within `TILE_WANT` of `p` that the set has.
     fn wanted_tiles(&self, p: [f64; 2]) -> Vec<Cell> {
-        let mids = self.mids.read().unwrap();
-        let mut out = Vec::new();
-        for c in self.terrain.cells_near(p[0], p[1], TILE_WANT) {
-            let m = c.parent(crate::world_bake::MID_LEVEL);
-            let Some(mid) = mids.get(&(m.i, m.j)) else { continue };
-            if mid.object.kids.get(child_index(m, c)).is_some_and(|&s| s != 0) {
-                out.push(c);
-            }
-        }
-        out
+        let near = self.terrain.cells_near(p[0], p[1], TILE_WANT).into_iter();
+        near.filter(|c| self.region.has_ground(*c)).collect()
     }
 
     /// The obstacles (with their bits) not yet in `layout`, added, to its grid too.
@@ -812,9 +804,6 @@ impl World {
         let mut new_obstacles = Vec::new();
         let mut new_placed = Vec::new();
         let mut changed = false;
-        // (a mid object read lists tiles not known before: they are asked for at once, or a
-        // car standing still where no mid was in memory would wait for them for ever)
-        let mut mid_read = false;
         // (asked before its answers are taken: when it has ended, all of them are there)
         let at_work = self.at_work.load(Ordering::Acquire);
         let done: Vec<Done> = self.done.lock().unwrap().try_iter().collect();
@@ -831,7 +820,6 @@ impl World {
                             Ok(o) => {
                                 self.keep_distant(c, o);
                                 idx.failed.remove(&(c.level, c.i, c.j));
-                                mid_read = true;
                             }
                             Err(e) => self.failed(&mut idx, c, e, now),
                         }
@@ -887,7 +875,7 @@ impl World {
             let idx = self.index.lock().unwrap();
             idx.last.len() != ps.len() || idx.last.iter().zip(ps).any(|(q, p)| (q[0] - p[0]).hypot(q[1] - p[1]) > 25.0)
         };
-        if moved || changed || mid_read || retry_due {
+        if moved || changed || retry_due {
             self.look_round(ps);
         }
         changed
@@ -1104,32 +1092,20 @@ impl World {
         self.work.1.notify_all();
     }
 
-    /// Whether the ground round `p` is there: every tile within `HOLD_REACH` is in memory,
-    /// or known not to exist (its mid object is in memory and lists none).
+    /// Whether the ground round `p` is there: every tile within `HOLD_REACH` that the set has
+    /// is in memory.
     pub fn ready_near(&self, p: [f64; 2]) -> bool {
         self.ready_within(p, HOLD_REACH)
     }
 
-    /// Whether every tile within `reach` of `p` is in memory or known not to exist (as
+    /// Whether every tile of the set within `reach` of `p` is in memory (as
     /// `ready_near`; the store asks for the tiles within `TILE_WANT`). And the tile under the foot of each landmark that
     /// may reach in from further off: a wall comes with the brick that seats it.
     pub fn ready_within(&self, p: [f64; 2], reach: f64) -> bool {
-        let mids = self.mids.read().unwrap();
         let feet = self.region.two.known().into_iter().flat_map(|r| &r.told).map(|t| t.foot());
         let feet = feet.filter(|f| (f[0] - p[0]).hypot(f[1] - p[1]) <= reach + crate::landmark_models::REACH);
         let under = feet.map(|f| self.frame.cell(f[0], f[1], TILE_LEVEL));
-        self.terrain.cells_near(p[0], p[1], reach).into_iter().chain(under).all(|c| {
-            if self.terrain.has(c) {
-                return true;
-            }
-            let m = c.parent(crate::world_bake::MID_LEVEL);
-            match mids.get(&(m.i, m.j)) {
-                Some(mid) => mid.object.kids.get(child_index(m, c)).is_none_or(|&s| s == 0),
-                // (no mid there: either beyond the world, or not read yet; a far object
-                // lists the mids that exist)
-                None => !self.fars.read().unwrap().iter().map(|d| &d.object).any(|f| f.cell.contains(m) && f.kids.get(child_index(f.cell, m)).is_some_and(|&s| s != 0)),
-            }
-        })
+        self.terrain.cells_near(p[0], p[1], reach).into_iter().chain(under).all(|c| self.terrain.has(c) || !self.region.has_ground(c))
     }
 
     /// Reads the ground within a road's reach of `p` and waits for it (a tool's or a test's:
@@ -1165,13 +1141,6 @@ impl World {
     pub fn tile_of(&self, c: Cell) -> Option<Arc<Tile>> {
         self.tile(c.parent(TILE_LEVEL))
     }
-}
-
-/// Index of `c` among `parent`'s descendants of its level, row by row.
-fn child_index(parent: Cell, c: Cell) -> usize {
-    let d = c.level - parent.level;
-    let (di, dj) = (c.i - (parent.i << d), c.j - (parent.j << d));
-    (dj as usize) << d | di as usize
 }
 
 /// Distance from `p` to cell `c`'s bounding box in the frame [m].
@@ -1281,17 +1250,6 @@ pub(crate) mod tests {
 
     /// How long a test waits for ground on a busy machine before it fails [s].
     const WAIT_S: u64 = 60;
-
-    #[test]
-    fn child_indexes_are_row_by_row() {
-        let p = Cell { face: 2, level: 11, i: 36, j: 774 };
-        assert_eq!(child_index(p, p.child(1, 0, 2)), 1);
-        assert_eq!(child_index(p, p.child(0, 1, 2)), 4);
-        assert_eq!(child_index(p, p.child(3, 3, 2)), 15);
-        for (k, c) in p.children(2).enumerate() {
-            assert_eq!(child_index(p, c), k);
-        }
-    }
 
     /// A landmark's obstacles come with the first tile of its brick, once, however many of its tiles are read; and they
     /// are at the landmark.
@@ -1610,16 +1568,15 @@ pub(crate) mod tests {
     }
 
     /// The far world opened at its start, then asked for the ground at the other end,
-    /// beyond `MID_WANT` of the start (`--at` far from the start, or a jump): no mid there
-    /// is in memory at the first look round, so the tiles must be asked for when the mid
-    /// arrives, though the car stands still.
+    /// beyond `MID_WANT` of the start (`--at` far from the start, or a jump): its tiles are known
+    /// from the set and asked for at the first look round, though the car stands still.
     #[test]
     fn a_far_jump_reads_the_ground_there() {
         let far = far_world();
         let w = World::open(&far.root, None).unwrap();
         assert!(w.far_objects().len() >= 2, "{}", w.far_objects().len());
         assert!(w.terrain.has(far.tiles[0]) && !w.terrain.has(far.tiles[1]));
-        assert!(w.wanted_tiles(far.there).is_empty(), "a mid object there is in memory");
+        assert!(w.wanted_tiles(far.there).contains(&far.tiles[1]), "the set's own lists tell of it");
         let mut layout = w.layout();
         // (the car stands at the far end)
         let t0 = std::time::Instant::now();
@@ -1800,7 +1757,7 @@ pub(crate) mod tests {
 
     /// A download that fails (the network down) holds the car while the ground is
     /// missing, says so for the screen, and is asked for again: after the
-    /// far end's mid and tile have failed three times each, the ground there is read and
+    /// far end's tile has failed three times, the ground there is read and
     /// the hold ends, the car standing still all along (the pauses shortened here).
     #[test]
     fn a_failed_download_is_asked_for_again() {
@@ -1808,12 +1765,11 @@ pub(crate) mod tests {
         let w = World::open_round(root, None, None, |_| 0.02).unwrap();
         let fails: Arc<Mutex<HashMap<Cell, u32>>> = Arc::default();
         let log = fails.clone();
-        let far_end = [tiles[1], tiles[1].parent(crate::world_bake::MID_LEVEL)];
         scripted(&w, move |job| {
             let (Job::Mid(c) | Job::Tile(c)) = job;
             let mut log = log.lock().unwrap();
             let n = log.entry(*c).or_insert(0);
-            (far_end.contains(c) && *n < 3).then(|| {
+            (*c == tiles[1] && *n < 3).then(|| {
                 *n += 1;
                 format!("{}: no answer (scripted)", c.token())
             })
@@ -1828,8 +1784,7 @@ pub(crate) mod tests {
         let (ready, has) = (w.ready_near(p), w.terrain.has(tiles[1]));
         let tries: Vec<(Cell, u32)> = fails.lock().unwrap().iter().filter(|e| *e.1 > 0).map(|(k, v)| (*k, *v)).collect();
         assert!(ready && has, "ground at the far end after the failures: ready {ready}, tile in memory {has}; failures {tries:?}");
-        assert_eq!(tries.len(), 2, "the mid and the tile failed: {tries:?}");
-        assert!(tries.iter().all(|t| t.1 == 3), "{tries:?}");
+        assert_eq!(tries, [(tiles[1], 3)]);
         let noted = noted.expect("a note for the screen while the ground was missing");
         assert!(noted.contains("could not all be read") && noted.contains("no answer (scripted)"), "{noted}");
         assert!(w.hold_note(p, HOLD_REACH).is_none(), "no note once read");
