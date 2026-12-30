@@ -607,6 +607,14 @@ struct EdgePaint {
     shown: [Vec<bool>; 2],
 }
 
+/// Depth of a dry beach's loose sand over the damp, firm sand below it [m]: an assumption,
+/// a design choice. A beach dries from the top: van Rijn (notes on wind-blown sand,
+/// leovanrijn-sediment.com, 2024) saw 10 to 15 mm of dry sand after days of dry weather in
+/// February; about 30 mm on an upper beach is quoted from his 2018 note (read in a search
+/// result only, UNVERIFIED). The damp sand is taken as rigid: a car's tyre sinks 1 to 5 mm
+/// into it, which changes little (docs/design.md, "Loose ground").
+pub const BEACH_DRY: f64 = 0.03;
+
 /// What the ground is at a point.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Surface {
@@ -625,11 +633,12 @@ pub enum Surface {
 impl Surface {
     /// The soil of this surface when it gives way under a tyre, wet or dry; `None` for
     /// ground taken as rigid. Beach sand is sand; scrub, woodland and orchards stand on a
-    /// sandy loam; wetland on clay, deep mud when wet. Dry grass (meadows, bare earth,
-    /// tracks: the bake's default land) is firm ground with its friction scale: car tyres
-    /// on dry grass over hard ground slide at 0.36-0.38 of their load in published
-    /// locked-wheel tests (see `Cover::mu`) and sink by millimetres, so it behaves as
-    /// rubber on a firm surface with a peak and a lower sliding value, not as a tilled soil
+    /// sandy loam; wetland on clay, deep mud when wet (how deep: `ground`). Dry grass
+    /// (meadows, bare earth, tracks: the bake's default land) is firm ground with its
+    /// friction scale: car tyres on dry grass over hard ground slide at 0.36-0.38 of
+    /// their load in published locked-wheel tests (see `Cover::mu`) and sink by
+    /// millimetres, so it behaves as rubber on a firm surface with a peak and a lower
+    /// sliding value, not as a tilled soil
     /// sheared to failure (on that loam the grip at a driver's slips came out at
     /// 0.13-0.37 of the load, snow's level). Wet grass is soaked ground and takes the wet
     /// loam, as before (a choice: the published wet values, 0.21-0.24, are for water
@@ -652,9 +661,12 @@ impl Surface {
         }
     }
 
-    /// What a tyre meets on this surface, wet or dry: its friction and its soil.
+    /// What a tyre meets on this surface, wet or dry: its friction and its soil. A dry
+    /// beach is loose only on top (`BEACH_DRY`); every other soil is deeper than a wheel
+    /// can reach.
     pub fn ground(self, m: Moisture) -> Ground {
         match self.soil_of(m) {
+            Some(k @ SoilKind::DrySand) => Ground::loose(self.mu(), k.soil().with_depth(BEACH_DRY)),
             Some(k) => Ground::loose(self.mu(), k.soil()),
             None => Ground::rigid(self.mu()),
         }

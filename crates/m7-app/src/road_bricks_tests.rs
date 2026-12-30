@@ -64,8 +64,8 @@ pub(crate) fn in_world(root: &std::path::Path, area: Option<&str>) -> Sim {
     sim
 }
 
-/// `in_world` in the region of `M7_WORLD`'s bricks that holds the long race (the world the
-/// tests share may be open in another test's region or bricks). None: no such region.
+/// `in_world` in the region of `M7_WORLD`'s bricks that holds the long race.
+/// None: no such region.
 pub(crate) fn on_the_coast() -> Option<Sim> {
     let root = crate::world_store::folder()?;
     let first = crate::world_store::World::open(&root, None).ok()?;
@@ -277,7 +277,7 @@ fn the_board_the_gates_and_the_cones_fit_these_bricks() {
         // (A cone may stand on the road the run goes on: past a corner the run takes, that road's other arm is closed, and
         // a row ends at the road's edge. What counts is the width left up to a cone's foot. On the climb and the coast road
         // 2 m on either side of the run's line, a choice: a lane and its shoulder. (The line rounds a corner by the map's
-        // points, up to 4.7 m off the drawn one the rows were set out by; there one cone of 902 has 2.27 m, the rest 2.5.) In the towns' narrow streets of the
+        // points, up to 4.7 m off the drawn one the rows were set out by; there one cone of 898 has 2.27 m, the rest 2.5.) In the towns' narrow streets of the
         // ways in, half the widest car, the minibus, 1.75 m by its manual.)
         // The line follows the map's points, not the lane a car drives: it may lie at the street's very edge, and a cone
         // that closes a side street's mouth there is near the line and in nobody's way. So a cone nearer than that passes
@@ -1157,7 +1157,7 @@ fn a_script_drives_the_whole_run_and_touches_no_cone() {
     g.sim.reset_cones();
     course_run::arm_here(&mut g.runs, &mut g.sim);
     // (`M7_FROM`: where on the line the car sets off under its own power [m], carried there from the box. 25: past
-    // the beach, whose loose sand under the box holds la Scheggia: known issue, `the_start_box_is_on_asphalt`)
+    // the beach sand and the grass under the box: known issue, `the_start_box_is_on_asphalt`)
     let from = std::env::var("M7_FROM").map_or(25.0, |m| m.parse::<f64>().expect("M7_FROM"));
     // (`M7_TO`: where the drive ends without a finish [m])
     let to = std::env::var("M7_TO").map_or(f64::MAX, |m| m.parse::<f64>().expect("M7_TO"));
@@ -1251,7 +1251,7 @@ fn a_script_drives_the_whole_run_and_touches_no_cone() {
             direct_steer: true,
             direct_pedals: true,
             steer: (turn / lock).clamp(-1.0, 1.0),
-            // (a light foot off the line: on the beach's loose sand a wheel that spins digs itself in)
+            // (a light foot off the line: on the beach's loose sand a wheel spins, and digs down to the firm)
             throttle: if i < 100 { foot.min((0.2 + 0.3 * e).clamp(0.0, 0.8)) } else { (0.2 + 0.3 * e).clamp(0.0, 0.8) },
             brake: (-0.25 * e - 0.1).clamp(0.0, 1.0),
             ..Default::default()

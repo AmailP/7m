@@ -1,0 +1,9 @@
+{
+ "version": 0.6,
+ "generator": "7m rules",
+ "drawn_from": "The map alone: the middle of its outline's corners.",
+ "elements": [
+  {"type": "node", "id": -1, "lat": 37.999793, "lon": 14.278651,
+   "tags": {"note": "the pyramid", "7m:replaced": "building"}}
+ ]
+}

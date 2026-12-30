@@ -1215,7 +1215,7 @@ mod tests {
         let to = crate::world_bricks::tests::scratch("other-names");
         std::fs::create_dir_all(&to).unwrap();
         m7_osm_format::write(objects, &to).unwrap();
-        // (what is put over the bricks too, where the set has it: what of the map goes for a landmark is found by its place)
+        // (the other folders as they are; a set has `overrides/` or not)
         for folder in [m7_open_format::FOLDER, m7_scene::overrides::FOLDER] {
             if let Ok(from) = std::fs::canonicalize(root.join(folder)) {
                 std::os::unix::fs::symlink(from, to.join(folder)).unwrap();

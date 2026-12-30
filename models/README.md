@@ -173,7 +173,7 @@ its name: a part of more than 3,000 triangles, a model whose parts have more tha
 lighter version with no fewer triangles than its part, a node without a name, and any property
 `m7_...` that it does not read, wherever in the file it is: on a node, on its mesh, on a material, on the scene.
 
-The other landmarks are three buildings of the coast, an open canopy and a table.
+The other landmarks are on the coast of Sicily.
 [`landmarks/README.md`](landmarks/README.md) has the parts and the triangles of each and says what a file holds.
 
 ## Placed models
@@ -189,6 +189,10 @@ licence group, the models in its `models/`, the places' files beside that. From 
 | [`tusa-castle`](landmarks/tusa-castle/README.md) | the castle at Castel di Tusa | `open/models/` | `open/tusa-castle.ron` | open data | the Ministry's lidar, CC BY 4.0; our measurements on the aerial photo of 2019; our own drawing |
 | [`selichente-tower`](landmarks/selichente-tower/README.md) | Torre Selichente | `open/models/` | `open/selichente-tower.ron` | open data | the Ministry's lidar, CC BY 4.0; our own drawing |
 | [`lampare-restaurant`](landmarks/lampare-restaurant/README.md) | the restaurant on the beach | `open/models/` | `open/lampare-restaurant.ron` | open data | the Ministry's lidar, CC BY 4.0; our measurements on the aerial photo of 2019; our own drawing |
+| [`riverbed-sculpture`](landmarks/riverbed-sculpture/README.md) | the sculpture in the riverbed | `open/models/` | `open/riverbed-sculpture.ron` | open data | the Ministry's lidar, CC BY 4.0; our own drawing |
+| [`selichente-yard`](landmarks/selichente-yard/README.md) | the outbuilding, garden walls and pergola beside the tower | `open/models/` | `open/selichente-yard.ron` | open data | the Ministry's lidar, CC BY 4.0; the Region's technical map 1:10,000, CC BY 4.0; our measurements on the aerial photo of 2019; our own drawing |
+| [`club-block`](landmarks/club-block/README.md) | the block at the fork in Cefalù, the club in front | `open/models/` | `open/club-block.ron` | open data | the Region's technical map 1:2,000, CC BY 4.0; the Ministry's lidar, CC BY 4.0; our own drawing |
+| [`steel-pyramid`](landmarks/steel-pyramid/README.md) | the steel pyramid on the hill | `open/models/` | `open/steel-pyramid.ron` | open data | the Ministry's lidar, CC BY 4.0 (the ground); our measurements on the aerial photo of 2019; our own drawing |
 | [`open-canopy`](landmarks/open-canopy/README.md) | the canopy beside it | `ours/models/` | `ours/open-canopy-and-tables.ron` | our own work | our measurements on the aerial photo of 2019; our own drawing |
 | [`table`](landmarks/table/README.md) | a table with four stools | `ours/models/` | `ours/open-canopy-and-tables.ron`, eight times | our own work | our own drawing |
 | [`cypress`](trees/cypress/README.md) | the slender cypress | `ours/models/` | none: a kind of tree | our own work | by eye from a photograph of ours |

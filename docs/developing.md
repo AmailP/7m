@@ -135,9 +135,10 @@ Packages:
     -p m7-app -- --ignored village`): every street within `VILLAGE_RADIUS` m, 800 by default,
     of the place of that name in the bricks at DIR, both ways; with `VILLAGE_ONLY=NAME` only
     the drives whose name contains NAME, with `VILLAGE_PROGRESS=1` each drive's start and end
-    on stderr, so that a watch can stop a run whose drive takes too long, with
-    `VILLAGE_WALL_S=N` a drive given up after N s of wall-clock time. The streets of the tests'
-    made-up town are driven on every push;
+    on stderr. The driver's search for a way on ends after a number of poses
+    (`LATTICE_POSES`, `STUCK_POSES` in `village.rs`), not after a time, so a drive ends the same
+    whatever else the machine does. A failing run names each drive that is not clean, with what was wrong and where:
+    latitude and longitude. The streets of the tests' made-up town are driven on every push;
   - what `low` draws in a real place (`M7_WORLD=DIR LOW_NEAR="PLACE;PLACE" cargo test --release
     -p m7-app -- --ignored --nocapture low_keeps_its_budget_round`): the most triangles from a car on any road
     within 500 m of each place, against the limit. The made-up places are counted on every push. And the other `#[ignore]` tests;
@@ -196,9 +197,11 @@ Workspace:
   its credit to the licence file it writes where `packaging/world/v12/` does not have it yet. Heights are GeoTIFFs of whole or floating-point numbers of 16 bits or more
   (stored plain, deflate, LZW, PackBits or zstd; strips or tiles; TIFF or BigTIFF) in degrees or on
   a map of WGS84 or ETRS89 and the like by its EPSG code; what a file does not say of itself its source's description
-  says, and the baker stops where neither does. Regions within 0.1° of each other are read as one grid, of 2^28 nodes
+  says, and the baker stops where neither does. A surveyed map with heights (folder kind `surveyed`) is shapefiles, cut to the
+  region and otherwise as they were published; its description says which codes are contours, roads, houses and so on. Regions within 0.1° of each other are read as one grid, of 2^28 nodes
   at the most (32 km by 32 km, as the box round them all). Outlines of houses are text, written by `tools/house-outlines.py ZIP LAYER FIELD
-  "CODE ..." ZONE BOX OUT` from an open technical map's shapefiles ([real-roads.md](real-roads.md), "Two folders, two bakers"). The map never goes into `sources/open/`, nor anything made from it.
+  "CODE ..." ZONE BOX OUT` from an open technical map's shapefiles ([real-roads.md](real-roads.md), "Two folders, two bakers"); a file of them lies in the
+  folder of a region with ground, and the baker names one that does not and stops. The map never goes into `sources/open/`, nor anything made from it.
   `M7_FOR_OPEN=... cargo test --release -p m7-open --lib -- --ignored every_file` reads a whole folder of heights and
   prints each source's range (2 s).
 - `crates/m7-osm-format`, `crates/m7-open-format`: each folder's types, writer and reader.
@@ -257,7 +260,8 @@ The world scene (a beta; with the lot, the scenes a player drives in, `SceneId::
   default in one place is said in a data file given to a baker at each run, one for each baker, and never compiled in.
   `packaging/inputs/osm-edits.json` is for `m7-osm`, in the map's own form and drawn from the map alone: an area whose houses
   are rows (`7m:houses_in_rows`). `packaging/inputs/open-rules.ron` is for `m7-open`, by coordinates and drawn from the heights alone: an
-  area where a town's blocks that the map leaves out get houses (`houses_from_lidar`). What they say is in the
+  area where a town's blocks that the map leaves out get houses (`houses_from_lidar`), and, for all places alike, how ground
+  is made from a surveyed map (`surveyed: (blend_m: 60.0, ...)`, each figure with its default in `crates/m7-open/src/rules.rs`). What they say is in the
   bricks, and the join reads it there. A new area needs no build: `tools/made-up-area/` is one, with all its files, and
   `tools/test-made-up-area.sh` bakes it with both bakers and joins it. A rule that is about nothing in a run is a
   printed line, a fault in a file stops the run. A house goes by its middle. With `houses_from_lidar`, keep an
@@ -963,7 +967,8 @@ cargo test --release -p m7-app -- --ignored voice_costs feel_costs --test-thread
 The sound lab (`crates/m7-app/src/sound_lab.rs`, tests only) drives a car by script on a
 flat plane of one material and renders the game's three sources (engine, tyres, ground) as
 `feed` feeds them. The materials are the scenes' own table (`m7_scene::Surface::ground`,
-`feel::of_surface`), by name in `crates/m7-app/src/test_ground.rs`, which also puts a car on
+`feel::of_surface`), but for the loam, the dry sand and the mud, which are the lot's, and
+the Scrub Loop's land, by name in `crates/m7-app/src/test_ground.rs`, which also puts a car on
 one of them, level or on a grade, for the marks' and the feel's tests:
 
 ```sh
@@ -1926,12 +1931,12 @@ the shapes to the drawn walls; `landmark_drive_tests` scrapes a car along them, 
 not compiled in. Its tree and cliff TSVs
 are lidar survey outputs and lie beside its place's file.
 
-The three buildings of the coast, the open canopy and the table are built the same way, into
+The landmarks of the coast are built the same way, a folder with `build/001-build.py` each, into
 `assets/overrides/open/models/` and `assets/overrides/ours/models/`
 ([every placed model](../models/README.md#placed-models)). `placed_models_tests` reads them with `landmark_models` and holds
 their counts; a new one joins its list. It also reads every places' file of `assets/overrides/` and holds what each names to
-the files of its part. `models/landmarks/compare.py` lays the three
-buildings over the lidar.
+the files of its part. `models/landmarks/compare.py` lays those
+sized on the lidar over it.
 
 ### Figures
 
@@ -2189,7 +2194,8 @@ The **version** is a fingerprint of what is driven and judged (the box, the line
 Times belong to a race (its `id`, or `saved_as`) and a version. `same_as` names an earlier version that drives the same course, with the
 fingerprint of the file it was written for (`for`), so that a later change of the file ends it by itself. The coast
 race's file was rewritten in this form on 28 December 2026 and names the version before: its lines were
-compared and lie within a fifth of a millimetre of the old ones.
+compared and lie within a fifth of a millimetre of the old ones. In its rows of cones the wall of the club block
+stands for four, and two moved by 0.06 and 0.23 m; lines, ways and costs are the same and the way left open is too, so the times stay.
 
 **The race editor** (`course_map/editor.rs`, the hand, the list and the keys; `race_draft.rs`, the race being made and
 its route) writes such files. The draft is a race as its file has it (`race_file::written`), with which of its lines

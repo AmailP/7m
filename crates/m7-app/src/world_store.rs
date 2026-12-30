@@ -1141,7 +1141,7 @@ fn directories_of(folder: &Path) -> Result<(Vec<(String, Scene)>, Vec<AreaFrame>
 /// Every area of the world folder `root`, with its frame, without opening one (the open
 /// world's list, when that is of the same folder).
 pub fn areas_of(root: &Path) -> Result<Vec<AreaFrame>, String> {
-    if let Some(open) = OPEN.lock().unwrap_or_else(|e| e.into_inner()).as_ref().filter(|o| o.root == root) {
+    if let Some(open) = opened(root) {
         return Ok(open.areas.clone());
     }
     Ok(directories_of(root)?.1)
@@ -1151,18 +1151,35 @@ pub fn areas_of(root: &Path) -> Result<Vec<AreaFrame>, String> {
 pub static ROUGHNESS: std::sync::OnceLock<f64> = std::sync::OnceLock::new();
 
 /// The world opened last.
+#[cfg(not(test))]
 static OPEN: Mutex<Option<Arc<World>>> = Mutex::new(None);
+
+// (In the tests, the one the test's own thread opened: a world reads round one car and gives a brick's obstacles and the
+// lot's props to one layout, so tests side by side do not share one.)
+#[cfg(test)]
+thread_local! {
+    static OPEN: Mutex<Option<Arc<World>>> = const { Mutex::new(None) };
+}
+
+/// `f` with the world opened last.
+fn with_open<T>(f: impl FnOnce(&mut Option<Arc<World>>) -> T) -> T {
+    let f = |open: &Mutex<Option<Arc<World>>>| f(&mut open.lock().unwrap_or_else(|e| e.into_inner()));
+    #[cfg(test)]
+    return OPEN.with(f);
+    #[cfg(not(test))]
+    f(&OPEN)
+}
 
 /// Whether a world has been opened this run.
 pub fn is_open() -> bool {
-    OPEN.lock().unwrap_or_else(|e| e.into_inner()).is_some()
+    with_open(|w| w.is_some())
 }
 
 /// The world open last, whatever folder it is of; before any, the default area of this
 /// run's own.
 pub fn world() -> Result<Arc<World>, String> {
-    if let Some(open) = OPEN.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
-        return Ok(open.clone());
+    if let Some(open) = with_open(|w| w.clone()) {
+        return Ok(open);
     }
     let f = folder().ok_or_else(crate::world_fetch::no_world)?;
     open_at(&f, None)
@@ -1170,12 +1187,12 @@ pub fn world() -> Result<Arc<World>, String> {
 
 /// The world open last, if it is of the folder `root`.
 pub fn opened(root: &Path) -> Option<Arc<World>> {
-    OPEN.lock().unwrap_or_else(|e| e.into_inner()).clone().filter(|w| w.root == root)
+    with_open(|w| w.clone()).filter(|w| w.root == root)
 }
 
 /// `w`, opened beside the open world, is the one open from now on (`open_at` finds it).
 pub fn take_in(w: Arc<World>) {
-    *OPEN.lock().unwrap_or_else(|e| e.into_inner()) = Some(w);
+    with_open(|open| *open = Some(w));
 }
 
 /// Area `area` (None: the default one) of the world folder `root`. The last opened is kept:
@@ -1183,13 +1200,14 @@ pub fn take_in(w: Arc<World>) {
 /// let go once nothing holds it. An open world reads from its own `root` for as long as it
 /// is held, whatever is opened after it.
 pub fn open_at(root: &Path, area: Option<&str>) -> Result<Arc<World>, String> {
-    let mut w = OPEN.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(open) = w.as_ref().filter(|o| o.root == root && area.is_some_and(|a| a == o.area)) {
-        return Ok(open.clone());
-    }
-    let opened = Arc::new(World::open(root, area)?);
-    *w = Some(opened.clone());
-    Ok(opened)
+    with_open(|w| {
+        if let Some(open) = w.as_ref().filter(|o| o.root == root && area.is_some_and(|a| a == o.area)) {
+            return Ok(open.clone());
+        }
+        let opened = Arc::new(World::open(root, area)?);
+        *w = Some(opened.clone());
+        Ok(opened)
+    })
 }
 
 #[cfg(test)]
@@ -1890,6 +1908,35 @@ pub(crate) mod tests {
         }
         let q = sim.cars[0].car.cg_position();
         assert!((q.x - home[0]).hypot(q.z - home[1]) < 2.0 && stands(&w, [q.x, q.z], q.y), "the car at {q:?}, not at the named start on its ground");
+    }
+
+    /// The reset key on ground that is not read yet: the reset counts (`resets_in_place`) when the car is put down,
+    /// beside its `resets`; one dropped by a return to the start while the car waits never does, so a race does not
+    /// take the return for a reset and put the car back on its course.
+    #[test]
+    fn a_reset_counts_when_the_car_is_put_down() {
+        let &Far { root: ref dir, home, there, .. } = far_world();
+        for back in [false, true] {
+            let w = Arc::new(World::open(dir, None).unwrap());
+            let mut sim = world_sim(&w);
+            wait_for_place(&mut sim);
+            let pose = m7_physics::nalgebra::Vector3::new(there[0], 0.0, there[1]);
+            sim.cars[0].car.set_pose(pose, m7_physics::nalgebra::UnitQuaternion::identity());
+            let counts = |s: &crate::sim::Sim| (s.cars[0].resets, s.cars[0].resets_in_place);
+            let before = counts(&sim);
+            sim.reset_in_place(0);
+            assert!(sim.world_place.is_some(), "the ground there was read already");
+            assert_eq!(counts(&sim), before, "counted while it waits");
+            if back {
+                sim.reset_to_start(0);
+            }
+            wait_for_place(&mut sim);
+            assert!(sim.world_place.is_none(), "still waiting after {WAIT_S} s");
+            let q = sim.cars[0].car.cg_position();
+            let goal = if back { home } else { there };
+            assert!((q.x - goal[0]).hypot(q.z - goal[1]) < 5.0, "the car at {q:?}, not at {goal:?}");
+            assert_eq!(counts(&sim), (before.0 + 1, before.1 + u32::from(!back)), "back to the start: {back}");
+        }
     }
 
     /// Two areas in one folder, each in its own level-5 cell's frame. Each opens on its own
