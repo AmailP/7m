@@ -7,11 +7,12 @@
 # starting file where they stand; only meshes are replaced.
 #
 # Where the figures come from:
-# - wheelbase 2.578, track 1.422, width 1.700, length 4.280: the dimensioned four-view sheet of the
-#   car's first series (scale 1:10, read from a photograph of the sheet).
+# - wheelbase 2.578, track 1.422, width 1.700: the dimensioned four-view sheet of the car's first series
+#   (scale 1:10, read from a photograph of the sheet). Length 4.340: the later series', whose figures the
+#   physics has (the sheet's is 4.280).
 # - height 1.362: the physics' published figure (the sheet's own height figure is not legible).
-# - overhangs 0.745 / 0.957: measured on the sheet's side view (0.735 / 0.967, +-0.011), set inside
-#   that error so that the car's middle stays where the parked kind's is.
+# - overhangs 0.771 / 0.991: the sheet's 0.745 / 0.957, both longer in proportion to make the length
+#   (estimate: no figure of the later series' overhangs found).
 # - profile heights and stations (bonnet, cowl, belt, roof edges, hip, deck, arches, bumpers, lamps,
 #   door lines, pillars): measured on the same side, front and rear views, +-0.015.
 # - tyre 185/70 R13 (radius 0.2947, width 0.185): the physics (the sheet shows 165 SR 13).
@@ -163,7 +164,7 @@ def sweep(path, normals, g, depth, proud=.03):
 
 # ---------------------------------------------------------------- the car's figures
 WB_F, WB_R = -1.3745, 1.2045                 # wheel centres along the car (the starting file's nodes)
-NOSE, TAIL = WB_F - .745, WB_R + .957        # bumper faces: length 4.280
+NOSE, TAIL = WB_F - .771, WB_R + .991        # bumper faces: length 4.340
 W = .834                                     # skin's half width; handles and bumper ends stand to 0.850
 T = .045                                     # wall
 ZB = .22                                     # sill's underside
@@ -307,7 +308,7 @@ def build_body(R):
         wipers.append(([c - u * .20 - v * .011, c + u * .20 - v * .011, c + u * .20 + v * .011, c - u * .20 + v * .011], DARK, sn))
         wipers.append(([q - sn * .001 for q in wipers[-1][0]], DARK, -sn))      # and its back, seen from the seat
     width = 2 * max(abs(q.x) for q in d.v)
-    d.disc((.45, 2.06, .33), (0, 1, 0), (0, 0, 1), .028, 6, .075, .10, "chrome")               # tailpipe; its front end, under the floor, is left out
+    d.backs = True; d.disc((.45, 2.094, .33), (0, 1, 0), (0, 0, 1), .028, 5, .075, .10, "chrome"); d.backs = False       # tailpipe, closed at both ends
     d.prism([(.79, -.675, .862), (.79, -.655, .862), (.79, -.655, .884), (.79, -.675, .884)], (1, 0, 0), 0, .08, DARK, back=False, top=False)   # the driver's door mirror: stalk, its ends in the door and the head
     d.box((.855, -.685, .874), (.955, -.650, .944), DARK)                                        # and its head, 10 x 7 cm
     return body, d, panes, wins, width, wipers
@@ -319,9 +320,6 @@ exec(shared("start.py"))
 exec(shared("clean.py"))
 exec(shared("check.py"))
 KNOWN = [        # faces left out though an eye outside can reach their backs; open until they are closed. (node, colour, middle in mm)
-    ('body', 'chrome', 427, 2018, 322),
-    ('body', 'chrome', 431, 2018, 346),
-    ('body', 'chrome', 445, 2018, 306),
     ('body', 'dark', 843, -675, 877),
     ('body', 'dark', 843, -668, 862),
     ('body', 'dark', 843, -655, 869),
@@ -455,7 +453,7 @@ for n in ("body", "wheel_fl", "wheel_fr", "wheel_rl", "wheel_rr"):
     for v in o.data.vertices:
         w = o.matrix_world @ v.co
         for i in range(3): lo[i] = min(lo[i], w[i]); hi[i] = max(hi[i], w[i])
-print("OUT size: length %.3f (sheet 4.280)  front %.3f rear %.3f  width with the mirror %.3f, without %.3f (sheet 1.700)  height %.3f (physics 1.362)  lowest body point %.3f"
+print("OUT size: length %.3f (published 4.340)  front %.3f rear %.3f  width with the mirror %.3f, without %.3f (sheet 1.700)  height %.3f (physics 1.362)  lowest body point %.3f"
       % (hi[1] - lo[1], lo[1], hi[1], hi[0] - lo[0], width, hi[2], min(v.co.z for v in ob["body"].data.vertices)))
 total = 0
 for o in sorted(ob, key=lambda o: o.name):

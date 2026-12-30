@@ -18,8 +18,8 @@
 //   assumed    no source found, a typical value for the kind of part
 //
 // Published figures that are not fields here, or that the car's test holds it to:
-//   length, width, height   4340, 1700, 1362 mm (database); the drawn body is 4.27 m long and 1.36 m high,
-//                           the physics uses the published figures
+//   length, width, height   4340, 1700, 1362 mm (database, the later series, from 1976, as every
+//                           published figure here); the drawn body has them
 //   kerb mass               1130 kg, the four-door 2.3 in both trims (database; 1110 kg is the two-door's).
 //                           Taken as the period definition: ready to drive with a full 54 l tank, no driver
 //                           (not the later one with a 75 kg driver and 90 % fuel): assumed, the definition is
@@ -35,7 +35,8 @@
 //
 // Simplifications: tyre grip, cornering stiffness and rolling resistance do not follow the pressure; the
 // anti-roll bar's levers do not bend; the tie bar meets the lower arm at the ball joint; one brake line
-// pressure front and rear; no rear anti-roll bar (one reference mentions one, the parts listings do not).
+// pressure front and rear; no rear anti-roll bar (one reference gives this series one, a database and the parts listings
+// none: open).
 //
 // The driver sits on the left; the seat on the right takes a passenger, who is no mass below and not in
 // the remainder. Set for the driver alone, and kept with a passenger: the static corner loads (3269 N
@@ -716,8 +717,7 @@
     ),
 
     // What the game is told of it: its name, how it is seen and heard, its rows in the drawer, its paint and its drives in the
-    // self-test. The drawn body is 4.28 m long, where the physics uses the published 4.34 m: the 60 mm are in the overhangs
-    // (the model's wheelbase and tracks are the physics').
+    // self-test. The drawn body has the published length, 4.34 m, and the physics' wheelbase and tracks.
     game: (
         label: "la Paciosa",
         order: 5,
@@ -735,11 +735,11 @@
         // Parked too, its period figures. Its share in the lot is with the van and the sports saloon alone (`lot`).
         parked: (
             order: 2,
-            size: (4.27, 1.70, 1.36),
+            size: (4.34, 1.70, 1.36),
             wheelbase: 2.58,
             track: (1.42, 1.42),
             tyre: (0.59, 0.165),
-            front_overhang: 0.76,
+            front_overhang: 0.77,
             ground_clearance: 0.14,
             roadside: (share: 0.26, instead: ["codamozza", "piera"]),
             lot: 0.45,

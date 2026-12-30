@@ -771,15 +771,15 @@
         // (In front drive it is still watched at the rear: its tuning and its self-test lines rest on that.)
         traction_aid: Rear,
         paint: "red",
-        // Parked too, in its own colours. Wheelbase and tracks from the dimensioned sheet; the ends, the height and the tyres as the
-        // later series' four-view drawing gives them at that wheelbase.
+        // Parked too, in its own colours. Size, wheelbase, tracks and front overhang from the dimensioned sheet; the tyres as the later
+        // series' four-view drawing gives them.
         parked: (
             order: 0,
-            size: (3.43, 1.50, 1.47),
+            size: (3.39, 1.485, 1.461),
             wheelbase: 2.17,
             track: (1.254, 1.258),
             tyre: (0.56, 0.145),
-            front_overhang: 0.64,
+            front_overhang: 0.585,
             ground_clearance: 0.18,
             // (A few: about the 6 of 236 the coast road had when they were placed apart.)
             roadside: (share: 0.05, instead: ["piera"]),
