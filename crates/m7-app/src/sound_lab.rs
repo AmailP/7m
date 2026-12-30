@@ -54,23 +54,8 @@ impl Lab {
     /// One frame of 1/60 s: the sources fed as `feed` does, then rendered (when `rec`).
     fn frame(&mut self, sim: &crate::sim::Sim, rec: bool) {
         let t = sim.cars[0].car.telemetry();
-        store(&self.ep.rpm, t.rpm as f32);
-        store(&self.ep.load, (t.throttle_actual as f32).clamp(0.0, 1.0));
-        let voice = sim.cars[0].kind.voice();
-        let w = [
-            voice.orders[0],
-            voice.orders[1],
-            voice.orders[2],
-            voice.orders[3],
-            voice.edge,
-            voice.hiss,
-            voice.pulse,
-            firing_order(&sim.cars[0].car.params().engine.firing_deg),
-        ];
-        for (a, x) in self.ep.voice.iter().zip(w) {
-            store(a, x);
-        }
-        store(&self.ep.volume, voice.volume);
+        store_engine(&self.ep, &sim.cars[0], &Running::live(&t));
+        store(&self.ep.volume, sim.cars[0].kind.voice().volume);
         let inp = live_inputs(sim, &mut self.st, 1.0 / 60.0);
         store_wheels(&self.tp, &self.gp, &inp);
         store(&self.tp.volume, TYRE_VOLUME);
@@ -107,6 +92,18 @@ impl Lab {
 /// The car stopped on the plane, in the gear for `v` (the lowest that keeps the engine
 /// under 70 % of its limiter), then set moving at `v` straight ahead.
 fn launch(sim: &mut crate::sim::Sim, v: f64) {
+    let p = sim.cars[0].car.params();
+    let r = p.tyre_rear.radius.max(p.tyre_front.radius);
+    let limit = 0.7 * p.engine.limiter_rpm;
+    let dl = &p.driveline;
+    let gear = (1..=dl.top_gear())
+        .find(|&g| v / r * dl.overall_ratio(g).unwrap() * 60.0 / std::f64::consts::TAU <= limit)
+        .unwrap_or(dl.top_gear());
+    launch_in(sim, gear, v);
+}
+
+/// The car stopped on the plane, in `gear`, then set moving at `v` straight ahead.
+fn launch_in(sim: &mut crate::sim::Sim, gear: i32, v: f64) {
     sim.teleport(0, [5000.0, 5000.0], 0.0);
     let hold = crate::controls::shaping::RawInput {
         brake: 1.0,
@@ -117,13 +114,6 @@ fn launch(sim: &mut crate::sim::Sim, v: f64) {
     for _ in 0..300 {
         sim.tick(&hold);
     }
-    let p = sim.cars[0].car.params();
-    let r = p.tyre_rear.radius.max(p.tyre_front.radius);
-    let limit = 0.7 * p.engine.limiter_rpm;
-    let dl = &p.driveline;
-    let gear = (1..=dl.top_gear())
-        .find(|&g| v / r * dl.overall_ratio(g).unwrap() * 60.0 / std::f64::consts::TAU <= limit)
-        .unwrap_or(dl.top_gear());
     for _ in 0..12 {
         let g = sim.cars[0].car.telemetry().gear;
         if g == gear {
@@ -1045,5 +1035,102 @@ fn ground_vs_engine() {
                 r - e
             );
         }
+    }
+}
+
+/// A pull in third gear from 2000 rpm, for every car with a turbocharger: 2300 rpm, a coast down to 2000, the pedal floored to
+/// 5800 rpm (or 12 s), then lifted for 2.5 s, on asphalt. `<car>_pull.wav` is the full mix, `<car>_pull_without.wav` the same drive with
+/// nothing of the turbocharger; the table has the engine and each part alone in dB(A), every quarter of a second.
+/// `M7_SOUND_DIR=DIR cargo test --release -p m7-app turbo_pull -- --ignored --nocapture`
+#[test]
+#[ignore]
+fn turbo_pull() {
+    let Some(dir) = std::env::var_os("M7_SOUND_DIR") else {
+        println!("M7_SOUND_DIR is not set: nothing written");
+        return;
+    };
+    let dir = std::path::PathBuf::from(dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for kind in CarKind::all().filter(|k| k.params().engine.turbo.is_some()) {
+        let mut sim = crate::sim::Sim::new();
+        sim.set_car(0, kind);
+        let (ground, feel) = material("asphalt");
+        sim.cars[0].car.set_terrain(Arc::new(Split::flat(ground)));
+        crate::feel::FORCE.with(|c| c.set(Some((feel, feel, 0.0))));
+        let mut lab = Lab::new();
+        warm(&mut lab, &sim);
+        let p = sim.cars[0].car.params();
+        let per_rpm = std::f64::consts::TAU / 60.0 * p.tyre_rear.radius / p.driveline.overall_ratio(3).unwrap();
+        launch_in(&mut sim, 3, 2300.0 * per_rpm);
+        lab.st = GroundState::default();
+        // The engine without the turbocharger, then each of its parts alone.
+        let alone: [_; 5] = std::array::from_fn(|_| {
+            let p = Arc::new(EngineParams::default());
+            (EngineSound { params: p.clone() }.decoder(), p, Vec::<f32>::new())
+        });
+        let mut alone = alone;
+        let mut rows = Vec::new();
+        let (mut floored, mut lifted) = (None, None);
+        let per = (1.0 / 60.0 / crate::sim::DT).round() as usize;
+        for frame in 0..25 * 60 {
+            let now = sim.cars[0].car.telemetry();
+            let t = frame as f64 / 60.0;
+            if floored.is_none() && now.rpm < 2000.0 {
+                floored = Some(t);
+            }
+            if lifted.is_none() && floored.is_some_and(|f| now.rpm > 5800.0 || t > f + 12.0) {
+                lifted = Some(t);
+            }
+            if lifted.is_some_and(|l| t > l + 2.5) {
+                break;
+            }
+            let raw = pedal(if floored.is_some() && lifted.is_none() { 1.0 } else { 0.0 }, 0.0, 0.0);
+            for _ in 0..per {
+                sim.tick(&raw);
+            }
+            lab.frame(&sim, true);
+            let now = sim.cars[0].car.telemetry();
+            for (part, (d, to, out)) in alone.iter_mut().enumerate() {
+                store_engine(to, &sim.cars[0], &Running::live(&now));
+                store(&to.volume, kind.voice().volume);
+                for (i, a) in to.turbo.iter().enumerate().skip(1) {
+                    if i != part {
+                        store(a, 0.0);
+                    }
+                }
+                for _ in 0..(44_100 / 60) {
+                    let x = d.next().unwrap();
+                    out.extend([x, x]);
+                }
+            }
+            if frame % 15 == 14 {
+                rows.push((t, now.rpm, now.throttle_actual, now.turbo_rpm, now.boost));
+            }
+        }
+        crate::feel::FORCE.with(|c| c.set(None));
+        let name = kind.folder().key.clone();
+        println!("{name}: floored at {floored:.1?} s, lifted at {lifted:.1?} s\n   t   rpm  thr  rotor   bar | engine whistle rush back gate | with  mix, dB(A)");
+        let (without, parts) = alone.split_first().unwrap();
+        let quarter = 2 * 15 * (44_100 / 60);
+        for (i, (t, rpm, thr, rotor, bar)) in rows.iter().enumerate() {
+            let cut = |x: &[f32]| x[i * quarter..(i + 1) * quarter].to_vec();
+            let base = cut(&without.2);
+            let part = |x: &[f32]| a_weighted(&cut(x).iter().zip(&base).map(|(a, b)| a - b).collect::<Vec<_>>());
+            println!(
+                "{t:5.2} {rpm:5.0} {thr:4.2} {rotor:6.0} {:5.2} | {:6.1} {:6.1} {:6.1} {:6.1} {:6.1} | {:6.1} {:6.1}",
+                bar / 1e5,
+                a_weighted(&base),
+                part(&parts[0].2),
+                part(&parts[1].2),
+                part(&parts[2].2),
+                part(&parts[3].2),
+                a_weighted(&cut(&lab.out[0])),
+                a_weighted(&cut(&lab.out[3])),
+            );
+        }
+        let mix = &lab.out[3];
+        let before: Vec<f32> = mix.iter().zip(&lab.out[0]).zip(&without.2).map(|((m, e), w)| m - e + w).collect();
+        write_wav48(&dir.join(format!("{name}_pull.wav")), &to_48k(mix));
+        write_wav48(&dir.join(format!("{name}_pull_without.wav")), &to_48k(&before));
     }
 }

@@ -124,6 +124,10 @@ pub struct Flow {
     /// Air through the compressor and into the engine [kg/s].
     pub air_in: f64,
     pub air_out: f64,
+    /// Air that goes back round the compressor, through a valve or in surge [kg/s].
+    pub air_back: f64,
+    /// Exhaust that goes round the turbine by the wastegate [kg/s].
+    pub spilled: f64,
     /// Pressure before the turbine [Pa].
     pub back_pressure: f64,
     /// How far the wastegate is open, 0 to 1.
@@ -229,6 +233,8 @@ impl Turbo {
             pressure: R * self.charge_temp / self.intake_volume * (air_in - air_out),
             air_in,
             air_out,
+            air_back: churned - air_in.max(0.0),
+            spilled: exhaust * (1.0 - nozzle / open),
             back_pressure: p3,
             gate,
             turbine: turbine * w,

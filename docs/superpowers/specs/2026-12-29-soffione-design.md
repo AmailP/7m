@@ -254,9 +254,15 @@ The reader refuses a turbocharger that does not settle within 5 % of `boost` at 
 With the figures above, throttle opened from a fifth at constant speed, the time to 90 % of the rise: 2.3 s at 2000 rpm, 1.3 s at 2500,
 0.86 s at 3000, 0.49 s at 4000, 0.24 s at 5800 (`turbo.rs`'s test prints them). It grows in proportion to the rotor's inertia.
 
+### What is heard
+
+Whistle, rush of air, wastegate and a smoothed exhaust, driven by the rotor's speed and the pressure of the law above
+([the design notes](../../design.md), "The turbocharger's sound"). Lifting off is quiet: owners write that the factory's car returns the air to the intake through a valve
+(extracts of forum posts). When that valve opens is not modelled; the air goes back as the compressor's law has it.
+
 ### Non-goals
 
-The pulses of single cylinders in the exhaust one by one, surge as a sound or an oscillation, the change of `wot` with ignition and mixture as the
+The pulses of single cylinders in the exhaust one by one, surge as an oscillation, the change of `wot` with ignition and mixture as the
 boost builds, heat stored in the cooler, thinner air at height, a short overboost, the
 exhaust's pressure behind the turbine, what its pressure before the turbine takes from the engine while the boost builds (in steady running it
 is in `wot`), and the little air a shut throttle lets by, so that the rotor slows more than a real one when the throttle shuts.

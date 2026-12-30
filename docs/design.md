@@ -2065,6 +2065,23 @@ Tuning to meet a test changes physical parameters, never adds fudge factors.
   default. A real-road scene loaded on the default setup shows a one-line hint, never
   an automatic switch.
 
+### The turbocharger's sound (`audio/turbo.rs`)
+
+The physics' own rotor speed and pressure drive it, so the lag is heard as it is. An engine without a turbocharger sounds the same,
+sample for sample (a test holds it to hashes from the code before, on a Mac with Apple silicon, where they were made).
+
+- **Whistle**: a tone at the rotor's turns per second (1467 Hz at 88,000 rpm), a weaker one at twice that. Its amplitude goes with the
+  root of the compressor's power. The blades' tone, about a dozen times higher, is left out: a simplification.
+- **Rush**: broad noise by the air's flow and pressure. **Air going back** round the compressor, when the throttle shuts: broad noise
+  about 2000 Hz (papers on surge noise in cars put it above 1000 Hz). **Wastegate**: noise by the exhaust that goes round the turbine.
+- **Smoothing**: half of the engine's note goes through a low-pass at 350 Hz, for the turbine in the exhaust's way.
+
+What drives each part follows from the physics; the strengths and the noises' pitch are assumed, set by level: in a pull in third from
+2000 rpm the whistle is 17 dB(A) under the engine as the boost arrives and 21 at 5700 rpm, faint: an estimate, set by the spectrum
+of recordings of road cars with a turbocharger, driven moderately, in which no whistle stands out of the noise. Half a second after
+lifting off the air going back is 10 under the engine; the wastegate stays 16 or more under and is hardly heard. No recorded sound is in
+the game. A car's file can change each strength (`voice: (turbo: ...)`).
+
 ### The ground's sound and marks (`feel.rs`, `audio.rs`, `effects.rs`)
 
 Each wheel in contact is given a ground kind (`Feel`): rubber (asphalt, paint, kerbs,

@@ -513,7 +513,7 @@ know is a fault.
 | --- | --- |
 | `label`, `order` | its name, and its place among the cars (O, the drawer) |
 | `engine_labels` | its engines' names for the player, by the engine's `id` |
-| `camera`, `speedometer`, `voice` | where the cameras sit, the dial's top and step (where no gap would stay between the numbers the HUD takes the next round step that leaves one: 40 for 240 by 20), the engine's sound |
+| `camera`, `speedometer`, `voice` | where the cameras sit, the dial's top and step (where no gap would stay between the numbers the HUD takes the next round step that leaves one: 40 for 240 by 20), the engine's sound. In `voice`, `turbo: (whistle: 0.08, rush: 0.25, back: 0.15, gate: 0.4, soft: 0.5)`, or some of them, is for a turbocharger heard differently from the usual strengths, which these are |
 | `own_colours` | its own paints, `[("coral_red", (0.76, 0.22, 0.17)), ...]`: a name in small letters, digits and `_`, and red, green and blue from 0 to 1 as a colour picker shows them. Up to 16, in the order they are chosen in. They take the palette's place for its `Paint` option, its flag, `--show-vehicle` and its parked self. Without them the palette's sixteen serve, or the first `colours` of them |
 | `parked` | its parked self, if it is parked: size, wheels, how often at the roadside and in the lot, in which colours, which stands there instead where it does not fit, its triangles |
 | `standing` | only for a vehicle that is only parked: its mass, how much of it lies on the front axle, the height of its middle of mass, its yaw inertia, its handbrake and its tyre, for when it is hit. A car with `physics` has them there and is refused with this block |
@@ -1016,6 +1016,10 @@ M7_SOUND_DIR=DIR cargo test --release -p m7-app tagged_clips -- --ignored --noca
 cargo test --release -p m7-app -- --ignored ground_levels ground_vs_engine --nocapture
     # the grounds' dB(A) against asphalt at 50 km/h, layer by layer, and the table of
     # road against engine in dB(A) at 5, 30, 50 and 60 km/h
+M7_SOUND_DIR=DIR cargo test --release -p m7-app turbo_pull -- --ignored --nocapture
+    # every car with a turbocharger: a pull in third from 2000 rpm and the lift after it, with the
+    # turbocharger's sound and without (soffione_pull.wav, soffione_pull_without.wav), and the
+    # engine and each part of the turbocharger in dB(A), every quarter of a second
 cargo test --release -p m7-app sound_diagnose -- --ignored --nocapture
     # half-second rows through a few clips: speed, slide, layers, levels, spectrum
 ```

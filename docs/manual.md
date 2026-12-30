@@ -494,7 +494,8 @@ Tyres: `55` (205/55 in front, 225/50 behind, both R16) or `50` (225/50 in front,
 **The turbocharger.** The exhaust turns a small wheel that blows air into the engine, and that wheel takes time to spin up. Lift off
 and it slows down; open the throttle again and the engine first pulls like a plain 2.5, then the push grows. How long that takes goes by
 the revs: from off the throttle to nearly full boost 2.3 s at 2000 rpm, 0.9 s at 3000, 0.4 s at 5000. The `250` has a larger turbine: more push at
-the top, and a longer wait, most of all below 3000. So keep him above 3000 rpm, change down before a bend and not after it, and open the
+the top, and a longer wait, most of all below 3000. You hear it too: a faint whistle climbs
+as the wheel spins up, and when it has stopped climbing the boost is there. Lift off, and it falls away under a quiet rush of air. So keep him above 3000 rpm, change down before a bend and not after it, and open the
 throttle a little before you want the push. Feed it in gently on a bend: the push arrives after your foot has moved.
 
 **Driving him.** His weight is nearly even front and rear, and he runs a little wide at the limit. In a hard stop the front wheels lock first, so

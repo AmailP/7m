@@ -6,6 +6,8 @@
 //! telemetry, a third the ground under each wheel (its rolling noise, stones, clods,
 //! spray and mud). Parameters cross to the audio thread through atomics.
 
+mod turbo;
+
 use crate::SimRes;
 use bevy::audio::{AddAudioSource, ChannelCount, SampleRate, Source};
 use bevy::prelude::*;
@@ -36,6 +38,51 @@ pub struct EngineParams {
     voice: [AtomicU32; 8],
     /// Gears grinding: level 0..1 and dog impacts per second.
     grind: [AtomicU32; 2],
+    /// What is heard of the turbocharger (`turbo::heard`): all zero without one.
+    turbo: [AtomicU32; turbo::PARTS],
+}
+
+/// What the engine is doing when it is heard: engine [rpm], throttle 0..1, the turbocharger's rotor [rpm] and the pressure
+/// before the throttle above the ambient [Pa].
+struct Running {
+    rpm: f64,
+    throttle: f64,
+    rotor: f64,
+    boost: f64,
+}
+
+impl Running {
+    fn live(t: &m7_physics::car::Telemetry) -> Running {
+        Running { rpm: t.rpm, throttle: t.throttle_actual, rotor: t.turbo_rpm, boost: t.boost }
+    }
+
+    fn replayed(x: &[f32; crate::rewind::NCH]) -> Running {
+        use crate::rewind::ch;
+        Running { rpm: x[ch::RPM].into(), throttle: x[ch::THR_ACTUAL].into(), rotor: x[ch::TURBO].into(), boost: x[ch::BOOST].into() }
+    }
+}
+
+/// Store the engine's note for the audio thread: the car's voice at what its engine is doing.
+fn store_engine(to: &EngineParams, car: &crate::sim::SimCar, now: &Running) {
+    let load = now.throttle.clamp(0.0, 1.0);
+    store(&to.rpm, now.rpm as f32);
+    store(&to.load, load as f32);
+    let voice = car.kind.voice();
+    let engine = &car.car.params().engine;
+    let w = [
+        voice.orders[0],
+        voice.orders[1],
+        voice.orders[2],
+        voice.orders[3],
+        voice.edge,
+        voice.hiss,
+        voice.pulse,
+        firing_order(&engine.firing_deg),
+    ];
+    for (a, x) in to.voice.iter().zip(w) {
+        store(a, x);
+    }
+    turbo::store_parts(&to.turbo, turbo::heard(engine, &voice.turbo, now.rpm, load, now.rotor, now.boost));
 }
 
 fn store(a: &AtomicU32, v: f32) {
@@ -71,6 +118,7 @@ pub struct EngineDecoder {
     grind: [f32; 2],
     grind_level: f32,
     grind_phase: f32,
+    turbo: turbo::TurboDecoder,
 }
 
 /// The firing order of an engine in crank orders, from its firing angles over the 720
@@ -108,6 +156,7 @@ impl Iterator for EngineDecoder {
             );
             self.voice = std::array::from_fn(|i| load(&self.params.voice[i]));
             self.grind = std::array::from_fn(|i| load(&self.params.grind[i]));
+            self.turbo.read(&self.params.turbo);
         }
         self.counter = (self.counter + 1) % 64;
         // Smooth parameter changes (no zipper noise).
@@ -140,12 +189,13 @@ impl Iterator for EngineDecoder {
         // Harder edge with load: soft clip.
         let drive = 1.0 + w[4] * self.load;
         s = (s * drive).tanh() / drive.tanh();
+        let (mut s, blown) = self.turbo.next(s);
         // Intake/exhaust hiss with throttle.
         self.noise = self.noise.wrapping_mul(1664525).wrapping_add(1013904223);
         let n = (self.noise >> 9) as f32 / (1u32 << 23) as f32 - 1.0;
         self.lp += (n - self.lp) * 0.15;
         s += self.lp * w[5] * self.load;
-        let out = s * self.vol * (0.35 + 0.65 * self.load);
+        let out = s * self.vol * (0.35 + 0.65 * self.load) + blown * self.vol;
         // Dogs clashing: a burst of noise at each impact.
         self.grind_level += (self.grind[0] - self.grind_level) * 0.01;
         if self.grind_level < 1e-4 {
@@ -190,6 +240,7 @@ impl Decodable for EngineSound {
             grind: [0.0; 2],
             grind_level: 0.0,
             grind_phase: 0.0,
+            turbo: turbo::TurboDecoder::new(44_100.0),
         }
     }
 }
@@ -1465,7 +1516,6 @@ fn feed(
     time: Res<Time>,
     mut st: Local<GroundState>,
 ) {
-    use crate::rewind::ch;
     // Paused: silent, except a replay playing at 1x, which sounds like the recorded drive.
     let replay = if rewind.audible() {
         rewind.view.as_ref()
@@ -1475,30 +1525,13 @@ fn feed(
     // (One pair of speakers: car 0 is heard, whatever the views show.)
     let silent = audio.muted || flags.frozen || (flags.paused && replay.is_none());
     let dt = time.delta_secs();
-    let (rpm, load) = match replay {
-        Some(r) => (r.ch[ch::RPM], r.ch[ch::THR_ACTUAL]),
-        None => {
-            let t = sim.0.cars[0].car.telemetry();
-            (t.rpm as f32, t.throttle_actual as f32)
-        }
+    let car = &sim.0.cars[0];
+    let now = match replay {
+        Some(r) => Running::replayed(&r.ch),
+        None => Running::live(&car.car.telemetry()),
     };
-    store(&audio.params.rpm, rpm);
-    store(&audio.params.load, load.clamp(0.0, 1.0));
-    let voice = sim.0.cars[0].kind.voice();
-    let w = [
-        voice.orders[0],
-        voice.orders[1],
-        voice.orders[2],
-        voice.orders[3],
-        voice.edge,
-        voice.hiss,
-        voice.pulse,
-        firing_order(&sim.0.cars[0].car.params().engine.firing_deg),
-    ];
-    for (a, x) in audio.params.voice.iter().zip(w) {
-        store(a, x);
-    }
-    let vol = if silent { 0.0 } else { voice.volume };
+    store_engine(&audio.params, car, &now);
+    let vol = if silent { 0.0 } else { car.kind.voice().volume };
     store(&audio.params.volume, vol);
     // Gears grinding (not recorded: silent in a replay).
     let grind = sim.0.cars[0].car.gearbox().grind_rate as f32;
@@ -1574,6 +1607,63 @@ mod tests {
             };
             assert!(diff(period) < 0.02, "{kind:?}: not periodic at its firing period ({})", diff(period));
             assert!(diff(period / 2) > 0.05, "{kind:?}: repeats twice per firing ({})", diff(period / 2));
+        }
+    }
+
+    /// A replay hears what the drive did: the frame recorded of a car with a turbocharger gives back its engine's state.
+    #[test]
+    fn a_replay_has_the_turbocharger() {
+        let kind = crate::cars::CarKind::all().find(|k| k.params().engine.turbo.is_some()).unwrap();
+        let mut sim = crate::sim::Sim::new();
+        sim.set_car(0, kind);
+        let raw = crate::controls::shaping::RawInput { throttle: 1.0, clutch: 1.0, brake: 1.0, direct_pedals: true, ..Default::default() };
+        for _ in 0..2000 {
+            sim.tick(&raw);
+        }
+        let live = Running::live(sim.cars[0].car.telemetry());
+        let frame = crate::telemetry::capture(&sim, &raw, &mut Vec::new());
+        let back = Running::replayed(&frame.ch);
+        assert!(live.rotor > 1000.0 && live.boost != 0.0, "{} rpm, {} Pa", live.rotor, live.boost);
+        for (a, b) in [(live.rpm, back.rpm), (live.throttle, back.throttle), (live.rotor, back.rotor), (live.boost, back.boost)] {
+            assert_eq!(a as f32, b as f32);
+        }
+    }
+
+    /// The engine's sound without a turbocharger, sample for sample as before turbochargers were heard: a four and a slow
+    /// twin with its pulses, revs and load going up and down, the gears grinding at the end. The hashes come from the code
+    /// before them.
+    #[test]
+    fn an_engine_without_a_turbo_sounds_as_before() {
+        let render = |voice: [f32; 8]| {
+            let p = Arc::new(EngineParams::default());
+            for (a, x) in p.voice.iter().zip(voice) {
+                store(a, x);
+            }
+            store(&p.volume, 0.16);
+            let mut d = EngineSound { params: p.clone() }.decoder();
+            let mut hash = 0xcbf2_9ce4_8422_2325u64;
+            for frame in 0..240 {
+                let x = frame as f32 / 240.0;
+                store(&p.rpm, 900.0 + 5000.0 * (3.0 * x).fract());
+                store(&p.load, (7.0 * x).fract());
+                if frame > 200 {
+                    store(&p.grind[0], 1.0);
+                    store(&p.grind[1], 300.0);
+                }
+                for _ in 0..735 {
+                    for b in d.next().unwrap().to_le_bytes() {
+                        hash = (hash ^ b as u64).wrapping_mul(0x0000_0100_0000_01b3);
+                    }
+                }
+            }
+            hash
+        };
+        let four = render([0.6, 0.26, 0.12, 0.05, 1.8, 0.22, 0.0, 2.0]);
+        let twin = render([0.5, 0.3, 0.15, 0.1, 1.2, 0.1, 0.6, 1.0]);
+        // (the sines are the machine's own library's: exact where the hashes were made; `turbo::tests::no_turbo_no_sound` holds every
+        // machine to an engine's samples going by untouched)
+        if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+            assert_eq!((four, twin), (0x3fbc_e8d2_0d53_0a9d, 0xf1ae_0e4f_0b97_7b46), "{four:#x} {twin:#x}");
         }
     }
 
@@ -2319,6 +2409,7 @@ mod tests {
         let ep = Arc::new(EngineParams::default());
         store(&ep.rpm, 4000.0);
         store(&ep.volume, 0.2);
+        turbo::store_parts(&ep.turbo, [1467.0, 0.1, 0.3, 0.2, 0.1, 0.5]);
         let mut g = GroundSound { params: gp }.decoder();
         let mut t = TyreSound { params: tp }.decoder();
         let mut e = EngineSound { params: ep }.decoder();

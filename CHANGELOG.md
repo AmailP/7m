@@ -18,7 +18,8 @@
 - **Il Soffione**, a twelfth car: a 2+2 coupé of 1986 with a turbocharged 2.5 litre four, the gearbox at the rear axle and semi-trailing
   arms behind. Two engines (L), 220 and 250 PS, two sizes of tyre, four paints and a setup of his own, `sport`.
 - **Turbochargers.** An engine in a car's file can have one (`turbo:`): the rotor's speed and the boost follow from the exhaust, so the
-  boost comes late at low revs and quickly at high ones. No car had one before; the others drive as they did.
+  boost comes late at low revs and quickly at high ones. You hear it: a faint whistle that climbs as the rotor spins up, the rush of the air,
+  and a quiet one when you lift off, in a replay too. No car had one before; the others drive and sound as they did.
 - Semi-trailing arms can carry an anti-roll bar.
 - A car's file can bring its own paints, by name and colour (`own_colours`).
 - `7m --headless [S]` lets the car drive itself without a window or a picture and prints how it went: where it left the
