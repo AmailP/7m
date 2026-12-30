@@ -17,6 +17,7 @@
   rear quarters.
 - La Paciosa is 6 cm longer, 4.34 m, the length of the series her other figures are of. She touches things a little
   differently and drives as before.
+- Il Camoscio is parked at the size he is drawn, 3.39 m, 4 cm shorter than before.
 - The HUD's dials number what fits: a gap stays between the numbers whatever the scale. La Zeppa's speedometer to 240 km/h is numbered every 40, as la Scheggia's is.
 - **The valve in the rear brake line** works as the part does: full pressure up to a cut-in, a share of the rise beyond it, and on la Lepre
   a cut-in that follows the load on the rear axle. La Lepre, la Scatoletta, la Zeppa, la Codamozza and la Gipippa have it. On a light

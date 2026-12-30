@@ -280,12 +280,14 @@ fn as_drawn(kind: VehicleKind, colour: usize, wheels: bool) -> VehicleMesh {
     vm
 }
 
-/// The figures the bodies here were drawn to: the kind's, but for the saloon, whose file has another
-/// length and overhangs since (30 December 2026).
+/// The figures the bodies here were drawn to: the kind's, but for the saloon and the 4x4, whose files
+/// have had other lengths and overhangs since (30 December 2026). Only these two figures are the old ones; the
+/// 4x4's width and height are his file's, 1.5 and 0.9 cm less than the body here.
 fn spec(kind: VehicleKind) -> VehicleSpec {
     let now = super::spec(kind);
     let (length, front) = match kind {
         VehicleKind::Paciosa => (4.27, 0.76),
+        VehicleKind::Camoscio => (3.43, 0.64),
         _ => return now,
     };
     VehicleSpec { length, overhang: [front, length - front - now.wheelbase], ..now }
@@ -5826,7 +5828,7 @@ mod tests {
             VehicleKind::Codamozza => (2.16, [1.28, 1.28], 0.55, 0.135, [0.66, 0.57], 0.14),
             VehicleKind::Lepre => (2.45, [1.31, 1.31], 0.56, 0.145, [0.62, 0.79], 0.14),
             VehicleKind::Camoscio => {
-                (2.17, [1.254, 1.258], 0.56, 0.145, [0.64, 0.62], 0.18)
+                (2.17, [1.254, 1.258], 0.56, 0.145, [0.585, 0.635], 0.18)
             }
             VehicleKind::Peperina => {
                 (2.446, [1.429, 1.384], 0.50, 0.185, [0.77, 0.612], 0.17)
@@ -6263,7 +6265,7 @@ mod tests {
             ((1484, 0x3a22e613d99d35ac), (1132, 0x1e3bf0491986b305)),
         ];
         for (colour, (parked, driven)) in was.into_iter().enumerate() {
-            let vm = build(VehicleKind::Camoscio, colour);
+            let vm = as_drawn(VehicleKind::Camoscio, colour, true);
             assert_eq!(
                 (vm.triangles(), fnv(&[&vm.body, &vm.glass])),
                 parked,

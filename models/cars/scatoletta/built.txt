@@ -2,7 +2,7 @@ blender 5.3.1
 in   9395fb68e7d0e2f9e2b83e88932cfe2c80e8bde6c8a3ccbb7c735aa0dbb99fcc  models/build.sh
 in   4118b836a8b050434b6eb7123701e9489ba1dcd334c7053533625eb871872b12  models/cars/camoscio/build/001-build.py
 in   e7c689e606b36db9eedbd260bda41997a2c7a7ff92978a4ab662a83cddbb9ce5  models/cars/camoscio/build/002-gear-lever.py
-in   9e112940d4ce84772e7784aa0d593d5dd030061c67adfd2a3f01193efdf97cea  models/cars/camoscio/build/003-people.py
+in   7b2fd5c89608830020a37e551e0b12fb481886b0e88837db8cf22674814fbd38  models/cars/camoscio/build/003-people.py
 in   97c532924a08bbda0a94eb12c7d7906ec57d9b0339036e9942493b8981425b5a  models/cars/camoscio/build/offroad-wheels.py
 in   54716310f66007cf0ade782900f9d969755d8e45bc0e5f8707a2f6629a03bc04  models/cars/camoscio/build/trim.py
 in   6c4c392200b2bc9fef048acb6ffb9770b578dd4e3ded126f351381eb1e2c22d6  models/cars/camoscio/start.glb
@@ -18,4 +18,4 @@ in   288477a99d443595915f9e7a68a1fa5e3b3cb1ddd78b5b21e7011565b1029310  models/sh
 in   9e733999d1eea928cf88a716d687987707b9300773ee1fa282095e28d7019232  models/shared/people.py
 in   7acadadc4abb6c64003f29c6b9582972ed014845487b0d048a5ea84b1f9ae8ea  models/shared/start.py
 card 0c2bca46b45baa57c20776fcc5cfb2715ac3264e51a896f23d22129a0981e40e  models/cars/scatoletta/README.md
-out  d7a483362e169ff9647b0ec23e9097042a7dc616ad973751e875a6e50b478b2b  assets/cars/scatoletta/scatoletta.glb
+out  902a033ddf1e21eabc31a8bfb1060430231129a97c104cced44d323e8f8cf256  assets/cars/scatoletta/scatoletta.glb

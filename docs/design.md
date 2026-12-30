@@ -5808,9 +5808,9 @@ does in the bakes for scene pack 6, which a test counts.)
   `car.ron` (`vehicles::spec`), from which the collider, `axles` and slot length are derived, and to which
   its model is held; `--show-vehicle
   KIND[,COLOUR[,body]]` stands one beside the car in the lot. Il Camoscio
-  (`camoscio`) shares il Camoscio's loft (`hatch_loft`, `hatch_face_lamps`) and was
-  fitted by measurement to a four-view drawing of the later series (wheelbase and tracks
-  from the earlier series' dimension sheet): 2.17 m wheelbase, 1.254 / 1.258 m tracks,
+  (`camoscio`) has the size of his dimension sheet; his body built in code, which the tests
+  keep (`hatch_loft`, `hatch_face_lamps`), was fitted by measurement to a four-view drawing
+  of the later series (wheelbase and tracks from the sheet): 2.17 m wheelbase, 1.254 / 1.258 m tracks,
   145/80 R13 tyres, 0.18 m under the body. La Peperina (`peperina`) is a
   five-door supermini of about 2000 in club racing trim, on the road car's published
   width and wheelbase (1.634 m, 2.446 m) and, for the rest, measured from one
@@ -5850,7 +5850,8 @@ does in the bakes for scene pack 6, which a test counts.)
   walls and rails covers the whole scene (the obstacle grid makes that cheap); the game,
   the village drives and the tour use it, so a test drive that touched a parked vehicle
   fails.
-- *Counts.* 1,676 in 25 bricks of the coast and the Busa (28 December 2026): 963 on paved ground, 385 on
+- *Counts.* 1,677 on the coast and the Busa with the sizes of 30 December 2026. By street, of the 1,676 of
+  28 December: 963 on paved ground, 385 on
   two-way streets, 314 on one-way ones, 14 on the open main road. 323 of them stand on streets of just
   5 m, the width a two-way street has where the map gives neither width nor lanes: smoothing leaves an even width as it is, to the
   last bit (`join/laid.rs`, `smooth_widths`), or `CLEAR_TWOWAY` would turn those streets down.
