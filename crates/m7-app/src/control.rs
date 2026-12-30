@@ -1614,13 +1614,16 @@ mod tests {
     #[test]
     fn builtin_setups_parse_and_validate() {
         let named = |k: CarKind| -> Vec<&str> { builtins(k).iter().map(|(n, _)| n.as_str()).collect() };
+        assert_eq!(named(CarKind::Scheggia), ["road", "drift"]);
         for k in CarKind::ALL {
-            let want: &[&str] = match k {
-                CarKind::Scheggia => &["road", "drift"],
-                CarKind::Gipippa => &["highway"],
-                _ => &[],
-            };
-            assert_eq!(named(k), want, "{k:?}");
+            // (Every file of its folder, whatever their order.)
+            let files = std::fs::read_dir(crate::folders::path().join(k.key()).join("setups"));
+            let files = files.into_iter().flatten().map(|e| e.unwrap().path());
+            let mut want: Vec<String> = files.map(|p| p.file_stem().unwrap().to_string_lossy().into_owned()).collect();
+            let mut has = named(k);
+            want.sort();
+            has.sort();
+            assert_eq!(has, want, "{k:?}");
         }
         let dir = tmpdir("builtins");
         for (kind, (name, text)) in CarKind::ALL.into_iter().flat_map(|k| builtins(k).iter().map(move |b| (k, b))) {

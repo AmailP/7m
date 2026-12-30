@@ -567,7 +567,7 @@ macOS may add when Finder opens the app, is ignored.
 | `--quality low\|medium\|high\|auto` | graphics quality for this run (see [the guide](manual.md#graphics-quality-and-frame-rate)) |
 | `--reverse-view turn\|overhead\|off` | what the chase camera does while reversing, this run (`off` also keeps the cockpit's driver looking ahead) (see [the guide](manual.md#reverse-view)); tool runs such as `--screenshot`: turn |
 | `--bench [S]` | frame-rate measurement, then exit (at the clock's hour: give `--time 12:00` to compare two runs, since a night draws more, on `low` above all); with `--bench-speed KMH`, `--bench-road NAME` (autodrive follows the road of that name, or the one road whose name holds it, instead of the main road: a bench in a town, started on the street with `--at`), `--bench-off LIST`, `--bench-stress`, `--bench-load MS`, `--bench-load-for S`, `--bench-gov-up S`, `--bench-switch S:PRESET,...`, `--bench-label T`, `--bench-out FILE`, `--bench-trace FILE`, `--bench-vsync`, `--bench-winit-default` |
-| `--car scheggia\|camoscio\|piera\|peperina\|paciosa\|berta\|gipippa` | drive this car this run (default: the car last chosen in the game; tool runs such as `--screenshot` and `--bench`: la Scheggia) |
+| `--car KEY` | drive this car this run, by the name of its folder in `assets/cars/` (`7m --help` lists them; default: the car last chosen in the game; tool runs such as `--screenshot` and `--bench`: la Scheggia) |
 | `--scene lot\|world` | start in the parking lot (default) or in the world scene, from this machine's bricks (`--baked-url`, `M7_WORLD`, `assets/world/v12`) |
 | `--watch-challenges` | read your copy of the list of challenges and every challenge's file in the data folder's `challenges/` again whenever one changes: the boxes, flags, boards and courses stand where the files now put them, and a race's file saved there is a new race. A run under way is left as it is until it is over. A lot file that moves a cone is refused, and its `--at` points are taken at the next launch. Not in the browser (see [The races' files](#the-races-files)) |
 | `--at STATION\|TOWN` | in the world: start at a town (name prefix, e.g. `--at Finale`), right-hand lane; at a station of a route (m) only where the bricks list the route's stations, which today's do not; `--at NAME` also takes a scene's named start points (`Layout::starts`) |
@@ -937,13 +937,12 @@ cargo test --release -p m7-app -- course_tests --nocapture
 ```
 
 To follow one car round the lap, `one_car_traced` (ignored) drives the row `M7_LAP_CAR`
-of `loop_tests::LAPS` (0 il Camoscio with the lever in, 1 lever out, 2 la Scheggia, 3
-la Piera, the default, 4 and 5 la Peperina on slicks and on road tyres, 6 la
-Paciosa, 7 the minibus, 8 la Gipippa with the lever out, 9 lever in) at the careful pace, and `M7_LAP_TRACE=FROM,TO` prints it every
+of `loop_tests::LAPS` at the careful pace: a car by the name it is shown by, with ", lever out" or ", lever in" where
+it has a lever, and la Peperina with ", slicks" or ", road tyres" (default: la Piera). And `M7_LAP_TRACE=FROM,TO` prints it every
 quarter second between those distances along the lap [m]:
 
 ```sh
-M7_LAP_CAR=6 M7_LAP_TRACE=900,1000 cargo test --release -p m7-app -- --ignored one_car_traced --nocapture
+M7_LAP_CAR="la Paciosa" M7_LAP_TRACE=900,1000 cargo test --release -p m7-app -- --ignored one_car_traced --nocapture
 ```
 
 The tyre and ground sounds and the marks (see the design notes, "The ground's sound and

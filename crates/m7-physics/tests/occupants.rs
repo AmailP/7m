@@ -11,6 +11,9 @@ use m7_physics::occupants::{NoPassengerSeat, OCCUPANT_KG};
 use m7_physics::params::Suspension;
 use m7_physics::{Car, CarParams, Controls, Occupants, Seat};
 
+#[path = "common/folders.rs"]
+mod folders;
+
 struct Case {
     name: &'static str,
     file: CarFile,
@@ -36,17 +39,15 @@ fn road_trim() -> CarFile {
     CarFile::read("peperina-road.ron", include_str!("data/peperina-road.ron")).unwrap()
 }
 
-/// Every car that takes a passenger (the cup hatchback in its road trim).
-fn cases() -> [Case; 7] {
-    [
-        Case::of("la Scheggia", "scheggia"),
-        Case::of("la Piera", "piera"),
-        Case::of("il Camoscio", "camoscio"),
-        Case::of("la Paciosa", "paciosa"),
-        Case { name: "la Peperina (road)", file: road_trim() },
-        Case::of("berta", "berta"),
-        Case::of("la Gipippa", "gipippa"),
-    ]
+/// Every car that takes a passenger, and the cup hatchback in its road trim: in its race trim it takes none.
+fn cases() -> Vec<Case> {
+    let mut all: Vec<Case> = folders::driven().into_iter().map(|f| Case::of(f.label.leak(), &f.key)).collect();
+    all.retain(|c| c.name != "la Peperina");
+    for c in &all {
+        assert!(c.file.params_for(c.default().with_passenger()).is_ok(), "{} takes no passenger: named here if she is not to", c.name);
+    }
+    all.push(Case { name: "la Peperina (road)", file: road_trim() });
+    all
 }
 
 /// Equal to the bit: `{:?}` prints an f64 with the digits that give it back exactly (and
@@ -507,12 +508,13 @@ fn driver_centre_from_the_shares() {
 /// These cars stand when their settling ends, alone and with a passenger: the time given after it to a car that still moves
 /// changes nothing of theirs.
 #[test]
-fn the_cars_stand_without_more_time() {
+fn the_earlier_cars_stand_without_more_time() {
+    let earlier = ["la Scheggia", "il Camoscio", "la Piera", "la Peperina (road)", "la Paciosa", "la Berta", "la Gipippa"];
     for c in cases() {
         for who in [c.default(), c.default().with_passenger()] {
             let t = Car::new(c.with(who)).info().stood_after;
             println!("{}: {t:.3} s", c.name);
-            assert!(t == 0.0, "{}: {t} s", c.name);
+            assert!(t == 0.0 || !earlier.contains(&c.name), "{}: {t} s", c.name);
         }
     }
 }

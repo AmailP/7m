@@ -17,18 +17,6 @@ use crate::test_yard::{TestYard, WET_BAND, WET_MU};
 use crate::training::Look;
 use m7_physics::nalgebra::{Point3, Vector3};
 
-const CARS: [(&str, CarKind, bool); 9] = [
-    ("scheggia", CarKind::Scheggia, false),
-    ("il Camoscio, lever out", CarKind::Camoscio, false),
-    ("il Camoscio, lever in", CarKind::Camoscio, true),
-    ("la Piera", CarKind::Piera, false),
-    ("la Peperina", CarKind::Peperina, false),
-    ("paciosa", CarKind::Paciosa, false),
-    ("berta", CarKind::Berta, false),
-    ("la Gipippa, lever out", CarKind::Gipippa, false),
-    ("la Gipippa, lever in", CarKind::Gipippa, true),
-];
-
 /// A frame with the reset key (R) pressed on a place or not.
 fn reset(on: bool) -> Frame {
     Frame {
@@ -210,9 +198,9 @@ fn enter_both(kind: CarKind, lever: bool) -> [Option<(Place, Phase)>; 2] {
 #[test]
 fn every_car_enters_both_places() {
     let rows: Vec<_> = std::thread::scope(|sc| {
-        let hs: Vec<_> = CARS
-            .iter()
-            .map(|&(name, kind, lever)| sc.spawn(move || (name, enter_both(kind, lever))))
+        let hs: Vec<_> = lt::as_they_come()
+            .into_iter()
+            .map(|(name, kind, lever)| sc.spawn(move || (name, enter_both(kind, lever))))
             .collect();
         hs.into_iter().map(|h| h.join().unwrap()).collect()
     });
@@ -875,9 +863,9 @@ fn a_car_stuck_in_the_bog_gets_out_with_r() {
     let c = Circuit::shared();
     let trial = &c.geo.ways[1];
     let (plan, mark) = lt::trial_plan(c);
-    // (Rows of `loop_tests::LAPS`: the roadster, the cup hatchback on slicks.)
     let rows: Vec<_> = std::thread::scope(|sc| {
-        let hs: Vec<_> = [2usize, 4]
+        let hs: Vec<_> = ["la Scheggia", "la Peperina, slicks"]
+            .map(lt::row)
             .into_iter()
             .map(|n| {
                 let plan = &plan;
@@ -1111,7 +1099,7 @@ fn cutting_across_the_land() {
     let laps: Vec<_> = std::thread::scope(|sc| {
         let hs: Vec<_> = jobs
             .iter()
-            .map(|&cut| sc.spawn(move || lt::drive_plan(lt::car(0), &cut_plan(cut), &[])))
+            .map(|&cut| sc.spawn(move || lt::drive_plan(lt::car(lt::row("il Camoscio, lever in")), &cut_plan(cut), &[])))
             .collect();
         hs.into_iter().map(|h| h.join().unwrap()).collect()
     });
@@ -1536,8 +1524,8 @@ fn off_a_windrow(kind: CarKind, lever: bool, road: bool) -> Option<f64> {
 const BEACHED_ASTRIDE: [&str; 5] = [
     "la Peperina, slicks",
     "la Peperina, road tyres",
-    "paciosa",
-    "berta",
+    "la Paciosa",
+    "la Berta",
     "la Gipippa, lever out",
 ];
 

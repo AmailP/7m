@@ -418,9 +418,10 @@ mod tests {
         cars.iter().map(|c| c.key.as_str()).collect()
     }
 
-    /// Its vehicles that are only parked.
-    const PARKED: [&str; 3] = ["bus", "lepre", "codamozza"];
-    const GAMES: [&str; 7] = ["scheggia", "camoscio", "piera", "peperina", "paciosa", "berta", "gipippa"];
+    /// The game's own cars, in their order, as its folders have them.
+    fn games() -> Vec<String> {
+        crate::folders::driven().into_iter().map(|f| f.key).collect()
+    }
 
     /// A car in the player's own folder is taken before the game's; the others are the game's,
     /// and so is the model the player's folder does not have.
@@ -433,7 +434,7 @@ mod tests {
         std::fs::write(own.join("piera").join(NAME), changed).unwrap();
         let Read { cars, faults, .. } = read_from(Some(&own), &[game()]);
         assert!(faults.is_empty(), "{faults:?}");
-        assert_eq!(keys(&cars), GAMES);
+        assert_eq!(keys(&cars), games());
         assert_eq!(cars[2].file.physics.wheelbase, 1.85);
         assert_eq!(cars[2].model, CarKind::Piera.folder().model);
         assert_eq!(cars[5].file.physics.wheelbase, CarKind::Berta.file().physics.wheelbase);
@@ -450,7 +451,7 @@ mod tests {
         std::fs::create_dir_all(own.join("Big Car")).unwrap();
         std::fs::create_dir_all(own.join("big_car")).unwrap();
         let Read { cars, faults, .. } = read_from(Some(&own), &[game()]);
-        assert_eq!(keys(&cars), GAMES.into_iter().filter(|k| *k != "piera").collect::<Vec<_>>());
+        assert_eq!(keys(&cars), games().into_iter().filter(|k| *k != "piera").collect::<Vec<_>>());
         assert_eq!(faults.len(), 4, "{faults:?}");
         assert!(faults[0].contains("Big Car") && faults[0].contains("small letters"), "{faults:?}");
         assert!(faults[1].contains("big_car") && faults[1].contains("small letters"), "{faults:?}");
@@ -473,8 +474,8 @@ mod tests {
         std::fs::copy(game().join("piera/piera.glb"), own.join("prova/prova.glb")).unwrap();
         let Read { cars, faults, .. } = read_from(Some(&own), &[game()]);
         assert!(faults.is_empty(), "{faults:?}");
-        assert_eq!(keys(&cars), [&GAMES[..], &["prova"]].concat());
-        let more = &cars[GAMES.len()];
+        assert_eq!(keys(&cars), [games(), vec!["prova".into()]].concat());
+        let more = &cars[games().len()];
         assert_eq!(more.game.label, "la Prova");
         assert_eq!(format!("{:?}", more.file.params()), format!("{:?}", CarKind::Piera.params()));
         let _ = std::fs::remove_dir_all(&own);
@@ -499,7 +500,7 @@ mod tests {
         assert!(faults.is_empty(), "{faults:?}");
         assert_eq!(keys(&cars)[..3], ["scheggia", "rossa", "camoscio"]);
         let extra: Vec<bool> = cars.iter().map(|c| c.extra).collect();
-        assert_eq!(extra, (0..=GAMES.len()).map(|i| i == 1).collect::<Vec<_>>());
+        assert_eq!(extra, (0..=games().len()).map(|i| i == 1).collect::<Vec<_>>());
         let _ = std::fs::remove_dir_all(&own);
     }
 
@@ -515,7 +516,7 @@ mod tests {
         std::fs::write(own.join("rossa").join(NAME), format!("{}{}", &text[..value], &text[line..])).unwrap();
         std::fs::copy(game().join("piera/piera.glb"), own.join("rossa/rossa.glb")).unwrap();
         let Read { cars, faults, .. } = read_from(Some(&own), &[game()]);
-        assert_eq!(keys(&cars), GAMES);
+        assert_eq!(keys(&cars), games());
         assert!(faults.len() == 1 && faults[0].contains("--sunroof takes no value"), "{faults:?}");
         let _ = std::fs::remove_dir_all(&own);
     }
@@ -531,7 +532,7 @@ mod tests {
     fn none_of_the_games_cars_is_missing() {
         assert_eq!(missing(), Vec::<&str>::new());
         let list = include_str!("../../../packaging/models.txt");
-        assert_eq!(list.lines().filter(|l| l.contains("  cars/")).count(), GAMES.len() + PARKED.len());
+        assert_eq!(list.lines().filter(|l| l.contains("  cars/")).count(), games().len() + crate::folders::only_parked().len());
     }
 
     /// A car's own colours take the palette's place: its paint option names them, its flag takes them,
@@ -605,7 +606,7 @@ mod tests {
         let body_mount = &text[from..from + text[from..].find("])").unwrap() + 2];
         std::fs::write(own.join("piera").join(NAME), text.replacen(body_mount, "mount: Axle", 1)).unwrap();
         let Read { cars, faults, .. } = read_from(Some(&own), &[game()]);
-        assert!(cars.len() == GAMES.len() - 1 && faults[0].contains("cannot be built"), "{faults:?}");
+        assert!(cars.len() == games().len() - 1 && faults[0].contains("cannot be built"), "{faults:?}");
         let _ = std::fs::remove_dir_all(&own);
     }
 
@@ -647,7 +648,7 @@ mod tests {
             let file = std::fs::File::create(own.join("piera").join(name)).unwrap();
             file.set_len(most + 1).unwrap();
             let Read { cars, faults, .. } = read_from(Some(&own), &[game()]);
-            assert!(cars.len() == GAMES.len() - 1 && faults.len() == 1 && faults[0].contains(name) && faults[0].contains("larger than"), "{faults:?}");
+            assert!(cars.len() == games().len() - 1 && faults.len() == 1 && faults[0].contains(name) && faults[0].contains("larger than"), "{faults:?}");
         }
         let _ = std::fs::remove_dir_all(&own);
     }

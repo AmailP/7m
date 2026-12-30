@@ -4,7 +4,8 @@
 use m7_physics::car_file::{notation, CarFile};
 use m7_physics::Car;
 
-const CARS: [&str; 7] = ["scheggia", "camoscio", "piera", "peperina", "paciosa", "berta", "gipippa"];
+#[path = "common/folders.rs"]
+mod folders;
 
 fn text(key: &str) -> String {
     let path = format!("{}/../../assets/cars/{key}/car.ron", env!("CARGO_MANIFEST_DIR"));
@@ -118,7 +119,7 @@ fn what_would_fail_in_the_building_is_told_before() {
 /// The fitted tyre set is known whatever a player has changed of the tyres' figures.
 #[test]
 fn the_fitted_tyres_are_known_by_their_name() {
-    for key in CARS {
+    for key in folders::driven().iter().map(|f| f.key.as_str()) {
         let car = CarFile::of_the_repository(key);
         for (i, set) in car.physics.tyres.iter().enumerate() {
             let mut p = car.params();
@@ -158,7 +159,7 @@ fn a_bar_that_nothing_takes_is_told() {
 /// A car written out and read again is the same car to the bit.
 #[test]
 fn a_file_written_again_keeps_every_figure() {
-    for key in CARS {
+    for key in folders::driven().iter().map(|f| f.key.as_str()) {
         let car = CarFile::of_the_repository(key);
         let again = CarFile::read(key, &notation().to_string_pretty(&car, ron::ser::PrettyConfig::new()).unwrap()).unwrap();
         assert_eq!(format!("{car:?}"), format!("{again:?}"), "{key}");
@@ -169,7 +170,7 @@ fn a_file_written_again_keeps_every_figure() {
 /// refused.
 #[test]
 fn every_car_takes_a_change_while_driving() {
-    for key in CARS {
+    for key in folders::driven().iter().map(|f| f.key.as_str()) {
         let mut car = Car::new(CarFile::of_the_repository(key).params());
         let mut p = car.params().clone();
         p.tyre_front.mux *= 0.99;

@@ -100,10 +100,10 @@ pub(crate) mod tests {
     /// Every model as the export writes it: its name under a models folder
     /// and its scene.
     fn all() -> Vec<(String, glb::Scene)> {
-        let cars = CarKind::ALL.map(|k| (format!("cars/{}.glb", k.key()), driven_scene(k)));
+        let cars = CarKind::ALL.into_iter().map(|k| (format!("cars/{}.glb", k.key()), driven_scene(k)));
         let kinds =
             VehicleKind::ALL.map(|k| (format!("parked/{}.glb", k.name()), parked_scene(k, 0)));
-        cars.into_iter().chain(kinds).collect()
+        cars.chain(kinds).collect()
     }
 
     /// The files here that are still the model built in code: the van's.
@@ -409,12 +409,12 @@ pub(crate) mod tests {
             sha256(b"abc"),
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
-        let cars = CarKind::ALL.map(|k| (format!("cars/{0}/{0}.glb", k.key()), car(k)));
+        let cars = CarKind::ALL.into_iter().map(|k| (format!("cars/{0}/{0}.glb", k.key()), car(k)));
         let kinds = VehicleKind::ALL
             .into_iter()
             .filter_map(|k| Some((format!("cars/{0}/{0}.glb", k.name()), parked(k)?)));
         let people = PEOPLE.map(|(name, bytes)| (format!("models/people/{name}"), bytes));
-        let mut want: Vec<String> = (cars.into_iter().chain(kinds).chain(people))
+        let mut want: Vec<String> = (cars.chain(kinds).chain(people))
             .map(|(name, bytes)| format!("{}  {name}", sha256(bytes)))
             .collect();
         want.sort_by(|a, b| a[66..].cmp(&b[66..]));
@@ -530,7 +530,7 @@ pub(crate) mod tests {
                 .map(|n| format!("{dir}/{n}"))
                 .collect()
         };
-        let cars = CarKind::ALL.map(|k| {
+        let cars = CarKind::ALL.into_iter().map(|k| {
             let key = k.key();
             (format!("models/cars/{key}"), format!("assets/cars/{key}/{key}.glb"))
         });
@@ -558,7 +558,6 @@ pub(crate) mod tests {
             .map(|m| (format!("models/landmarks/{}", m.key), m.path()));
         let mut wrong = Vec::new();
         for (folder, file) in cars
-            .into_iter()
             .chain(kinds)
             .chain(trees)
             .chain(landmarks)

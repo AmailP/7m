@@ -18,6 +18,8 @@ use m7_physics::{Car, CarFile, CarParams, Controls, Ground, Soil, SoilKind, Terr
 use std::sync::Arc;
 
 mod built;
+#[path = "common/folders.rs"]
+mod folders;
 mod par;
 use built::as_built;
 use par::par_map;
@@ -67,19 +69,30 @@ fn car(key: &str) -> CarParams {
     CarFile::of_the_repository(key).params()
 }
 
+/// The row of `cars` of this name.
+fn named(name: &str) -> Entry {
+    cars().into_iter().find(|e| e.name == name).unwrap_or_else(|| panic!("no {name}"))
+}
+
+/// Every car, with its transfer lever out and in if it has one, and the cup hatchback on road tyres too.
 fn cars() -> Vec<Entry> {
-    vec![
-        Entry { name: "la Scheggia", params: car("scheggia"), lever: false, driven: [false, false, true, true] },
-        Entry { name: "il Camoscio, lever out", params: car("camoscio"), lever: false, driven: [true, true, false, false] },
-        Entry { name: "il Camoscio, lever in", params: car("camoscio"), lever: true, driven: [true; 4] },
-        Entry { name: "la Piera", params: car("piera"), lever: false, driven: [false, false, true, true] },
-        Entry { name: "la Peperina, slicks", params: car("peperina"), lever: false, driven: [true, true, false, false] },
-        Entry { name: "la Peperina, road tyres", params: peperina_on_road_tyres(), lever: false, driven: [true, true, false, false] },
-        Entry { name: "la Paciosa", params: car("paciosa"), lever: false, driven: [false, false, true, true] },
-        Entry { name: "berta", params: car("berta"), lever: false, driven: [false, false, true, true] },
-        Entry { name: "la Gipippa, lever out", params: car("gipippa"), lever: false, driven: [false, false, true, true] },
-        Entry { name: "la Gipippa, lever in", params: car("gipippa"), lever: true, driven: [true; 4] },
-    ]
+    let mut all = Vec::new();
+    for f in folders::driven() {
+        let params = car(&f.key);
+        let front = params.drive.driven_axle == 0;
+        let driven = [front, front, !front, !front];
+        let entry = |more: &str, params, lever, driven| Entry { name: format!("{}{more}", f.label).leak(), params, lever, driven };
+        if params.drive.transfer.is_some() {
+            all.push(entry(", lever out", params.clone(), false, driven));
+            all.push(entry(", lever in", params, true, [true; 4]));
+        } else if f.key == "peperina" {
+            all.push(entry(", slicks", params, false, driven));
+            all.push(entry(", road tyres", peperina_on_road_tyres(), false, driven));
+        } else {
+            all.push(entry("", params, false, driven));
+        }
+    }
+    all
 }
 
 /// The cup hatchback on the road car's tyres (the drawer's other set).
@@ -552,7 +565,7 @@ fn a_low_car_beaches_on_its_floor_in_deep_mud() {
     // The city car (130 mm under its leaf mounts) in bottomless mud: the tyres sink until
     // the floor rests on the surface, which carries part of the weight; full throttle
     // only digs the driven wheels in (slip sinkage), the car stays.
-    let e = &cars()[3];
+    let e = &named("la Piera");
     let mut car = Car::new(e.params.clone());
     let weight = car.info().total_mass * 9.81;
     car.set_terrain(Arc::new(Patch::everywhere(0.0, Ground::loose(1.0, SoilKind::Mud.soil()))));
@@ -586,7 +599,7 @@ fn open_differential_spins_the_wheel_in_the_mud() {
     // right wheels on asphalt. The open differential splits the torque equally, so the
     // right wheel gets no more than the mud wheel can take: the left front spins, the
     // right front barely turns and the car hardly moves.
-    let e = &cars()[1];
+    let e = &named("il Camoscio, lever out");
     let mut car = Car::new(e.params.clone());
     car.set_terrain(Arc::new(Patch {
         grade: 0.0,
@@ -764,7 +777,7 @@ fn spinning_up_in_sand_moves_the_ground_smoothly() {
     // (they are: a known miss, see the design notes); the bounds hold from 30 ms on.
     // (Each car in its own thread: the runs are independent.)
     let all = cars();
-    let onset_of = |e: &Entry| if e.name == "berta" { 30 } else { 0 };
+    let onset_of = |e: &Entry| if e.name == "la Berta" { 30 } else { 0 };
     let runs = par_map(&all, |e| {
         let mut car = Car::new(e.params.clone());
         let loads = corner_loads(&mut car);

@@ -48,15 +48,33 @@ impl CarKind {
     pub const Paciosa: CarKind = CarKind(4);
     pub const Berta: CarKind = CarKind(5);
     pub const Gipippa: CarKind = CarKind(6);
-    pub const ALL: [CarKind; 7] = [
-        CarKind::Scheggia,
-        CarKind::Camoscio,
-        CarKind::Piera,
-        CarKind::Peperina,
-        CarKind::Paciosa,
-        CarKind::Berta,
-        CarKind::Gipippa,
-    ];
+    /// Every car read.
+    pub const ALL: Every = Every;
+}
+
+/// The cars read, as a slice (`CarKind::ALL`): the folders say which there are, not a list here.
+#[cfg(test)]
+#[derive(Clone, Copy)]
+pub struct Every;
+
+#[cfg(test)]
+impl std::ops::Deref for Every {
+    type Target = [CarKind];
+
+    fn deref(&self) -> &[CarKind] {
+        static ALL: OnceLock<Vec<CarKind>> = OnceLock::new();
+        ALL.get_or_init(|| CarKind::all().collect())
+    }
+}
+
+#[cfg(test)]
+impl IntoIterator for Every {
+    type Item = CarKind;
+    type IntoIter = std::vec::IntoIter<CarKind>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.to_vec().into_iter()
+    }
 }
 
 impl std::fmt::Debug for CarKind {
@@ -609,6 +627,23 @@ mod tests {
         let near = (lock - BASE_LOCK_DEG).abs() < 1e-9;
         let here = cfg!(all(target_os = "macos", target_arch = "aarch64"));
         assert!(near && (!here || lock == BASE_LOCK_DEG), "{lock:?}, not {BASE_LOCK_DEG:?}");
+    }
+
+    /// The cars the tests name (`CarKind::Piera`) are those.
+    #[test]
+    fn the_named_cars_are_theirs() {
+        let named = [
+            (CarKind::Scheggia, "scheggia"),
+            (CarKind::Camoscio, "camoscio"),
+            (CarKind::Piera, "piera"),
+            (CarKind::Peperina, "peperina"),
+            (CarKind::Paciosa, "paciosa"),
+            (CarKind::Berta, "berta"),
+            (CarKind::Gipippa, "gipippa"),
+        ];
+        for (k, key) in named {
+            assert_eq!(k.key(), key);
+        }
     }
 
     #[test]

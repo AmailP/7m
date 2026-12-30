@@ -1650,10 +1650,10 @@ mod tests {
     #[test]
     fn a_files_faces_are_what_is_drawn() {
         let _lock = lock();
-        let own = CarKind::ALL.map(|k| (k, None));
+        let own = CarKind::ALL.into_iter().map(|k| (k, None));
         let painted = (CarKind::ALL.into_iter())
             .filter_map(|k| Some((k, Some((k.palette_paint()? + 1) % k.colours().len()))));
-        for (kind, paint) in own.into_iter().chain(painted) {
+        for (kind, paint) in own.chain(painted) {
             let n = kind.key();
             let s = driven_scene(kind);
             let mut app = from_file(kind, &s, paint);

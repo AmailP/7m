@@ -249,8 +249,7 @@ follow them; "A car's folder" in `docs/developing.md` has the format.
      show, its lamps' places and beams (`say_lamps`) ("What a car says to the game" in
      `models/README.md`, written with `models/shared/game.py`). It has the driver's markers (seat, feet, hands: "The driver's
      place", same page); the figure that sits there is one file, shared by every car.
-     `models/check-seating.py` checks the seating beyond the game's tests; its list of cars is
-     written by hand: add the new car to it.
+     `models/check-seating.py` checks the seating beyond the game's tests.
    - Code holds no car's body and no cabin. It draws what moves without a node: the suspension
      links, the strain-coloured frame and the contact shadow, from the physics. How the links look
      where they are not all alike (`m7_links`) is in the model file, and so is a roof that opens:
