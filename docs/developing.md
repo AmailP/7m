@@ -105,7 +105,7 @@ Packages:
   (theirs would be read by themselves alone). Main's cache is missing after a new stable
   Rust, after a week in which nothing read it or when the run on main failed: the workflow
   is then started by hand on main (Actions, ci, Run workflow), about $0.25. GitHub keeps
-  10 GB of caches; one set of main's is up to 1.6 GB, and past the limit the ones read
+  10 GB of caches; one set of main's was 2.6 GB on 29 December 2026, and past the limit the ones read
   longest ago are removed first.
   What it does not cover. The first three are in the fixed list before every push, and run on a Mac before the merge; the street drives and the web
   build's link are in the daily full round; the rest is run by hand where a change touches it

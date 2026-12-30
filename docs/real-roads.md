@@ -366,6 +366,13 @@ common rule, the map's, or the open ones), and `Base::new` gives it the common r
 `assets/overrides/` that does would be read by the game with the other overrides (`crates/m7-scene/src/overrides.rs`) and handed over where the
 game joins a brick, `base` in `crates/m7-app/src/world_folders.rs`, the same for every brick: each draws the houses at its line with its neighbours.
 
+How high an open house is comes from the lidar's middle height in its outline. Where the lidar has no surface the game guesses it from the
+floor area, as for a house of the map without a height (`building` in `crates/m7-scene/src/join/things.rs`). On the coast's
+12 bricks (29 December 2026) that is about 70 % of some 2,350 new houses; the other 30 % are measured. The technical map gives
+no storeys, only a height above the sea at each corner. Less the coarse 30 m ground model, the only one there, that is 1.47 m
+off the lidar's height (median error over 4,354 outlines where the lidar has both); the guess is 1.34 m off, so the corners' heights are not used.
+Less the lidar's own ground they are 0.91 m off: a finer ground model under the guessed houses is what would make them worth reading.
+
 The file is text: `# outlines, UTM zone 33`, then a line to a house, its code in the source, a tab and its corners
 (`east north,east north,...`, metres). `tools/house-outlines.py` writes it from the publisher's shapefiles, copying the numbers. Which
 codes are houses is said in the source's description (`codes_of_houses`), whose folder has the role `outlines`.
