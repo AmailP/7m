@@ -187,6 +187,7 @@ mod rail_tests;
 mod rails_view;
 mod esc;
 mod records_pane;
+mod region_trees;
 mod rewind;
 mod place;
 /// Made-up places, joined from a made-up map and ground: what the tests drive, look at and hit.

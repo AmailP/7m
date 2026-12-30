@@ -6,12 +6,15 @@
 //! is read again when a file of it changes (`overrides_watch`), and one given for the run
 //! (`--overrides DIR`) stands for every set's own.
 
-use crate::area_look::Areas;
+use crate::area_look::{near, Areas};
 use crate::landmark_models::{landmark, Landmark};
 use crate::tree_models::{tree_model, TreeModel, KINDS};
 use crate::world_store::{overrides_files, overrides_in, read_override};
 use bevy::platform::time::Instant;
+use m7_scene::outline;
 use m7_scene::overrides::{checksum, rel, Listed, Part, FOLDER};
+use m7_scene::s2cell::Cell;
+use m7_scene::tree_rules::{self, Rules};
 use m7_scene::{placed, taken};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -124,12 +127,28 @@ pub(crate) enum Unread {
 }
 
 type Get = Box<dyn Fn(Part, &Listed) -> Result<Vec<u8>, Unread> + Send + Sync>;
-/// A model once it is asked for; locked while it is read.
-#[derive(Default)]
-struct Model {
-    made: Option<Option<Arc<Landmark>>>,
+/// What a file gives, read once it is asked for; locked while it is read.
+struct Late<T> {
+    file: Listed,
+    read: Mutex<Reading<T>>,
+}
+
+struct Reading<T> {
+    made: Option<Option<Arc<T>>>,
     /// Since when it does not answer.
     silent: Option<Instant>,
+}
+
+impl<T> Late<T> {
+    fn of(file: &Listed) -> Late<T> {
+        Late {
+            file: file.clone(),
+            read: Mutex::new(Reading {
+                made: None,
+                silent: None,
+            }),
+        }
+    }
 }
 
 /// How long a file is asked for that an address does not answer for, each time a brick needs it, before the run
@@ -138,8 +157,8 @@ struct Model {
 const PATIENCE: Duration = Duration::from_secs(10);
 
 /// What the text files of a set say of its places. They alone are read when the set is opened: over an
-/// address each file is a request, and a car may never come near most places. A place's model is read
-/// when a brick that it can reach is joined (`model`).
+/// address each file is a request, and a car may never come near most places. A place's model, and its list of
+/// trees, are read when a brick that they can reach is joined (`model`, `list`).
 #[derive(Default)]
 pub(crate) struct Places {
     /// The places' files, by their names in the set: `<place>.ron` of `open/` or `ours/`.
@@ -147,14 +166,28 @@ pub(crate) struct Places {
     /// What of the map goes: `osm/<place>.json`.
     pub taken: BTreeMap<String, Vec<taken::Taken>>,
     /// The models the places name that are there.
-    models: BTreeMap<(Part, String), (Listed, Mutex<Model>)>,
+    models: BTreeMap<(Part, String), Late<Landmark>>,
+    /// The shares of the kinds of tree by area: `ours/trees.ron`.
+    pub rules: Rules,
+    /// The trees given one by one that the places name.
+    pub trees: Vec<OneByOne>,
     /// The text files that did not answer (`places`).
     unanswered: Vec<String>,
     get: Option<Get>,
     patience: Duration,
 }
 
-/// The rules for trees by area, which a later stage reads.
+/// Trees given one by one, as a place's file names them.
+pub(crate) struct OneByOne {
+    /// The file and the entry, for the log.
+    pub name: String,
+    /// Corners in turn, latitude and longitude [deg].
+    pub outline: Vec<[f64; 2]>,
+    part: Part,
+    trees: Late<Vec<tree_rules::Listed>>,
+}
+
+/// The rules for trees by area.
 const TREES: &str = "trees.ron";
 
 /// Whether the file `path` of `part` is a place's, and whether it is one of the map's part.
@@ -182,10 +215,17 @@ impl Places {
         );
         for (part, file) in files {
             let (place, gone) = (place_file(*part, &file.path), taken_file(*part, &file.path));
-            if !place && !gone {
+            let rules = file.path == TREES;
+            if !place && !gone && !rules {
                 continue;
             }
             let name = rel(*part, &file.path);
+            if rules && *part != Part::Ours {
+                faults.push(format!(
+                    "{name}: the rules for trees are read in ours/ alone"
+                ));
+                continue;
+            }
             let text = match get(*part, file) {
                 Ok(b) => String::from_utf8(b).map_err(|e| e.to_string()),
                 Err(Unread::Gone(e)) => Err(e),
@@ -197,6 +237,8 @@ impl Places {
             let read = text.and_then(|t| {
                 if gone {
                     out.taken.insert(name.clone(), taken::of(&t)?);
+                } else if rules {
+                    out.rules = tree_rules::of(&t)?;
                 } else {
                     out.files.insert(name.clone(), (*part, placed::of(&t)?));
                 }
@@ -222,7 +264,7 @@ impl Places {
                         _ = out
                             .models
                             .entry((*part, p.model.clone()))
-                            .or_insert_with(|| (l.clone(), Mutex::default()))
+                            .or_insert_with(|| Late::of(l))
                     }
                     None => faults.push(format!(
                         "{name}: no model {}",
@@ -231,8 +273,40 @@ impl Places {
                 }
             }
         }
+        out.name_lists(files, &mut faults);
         out.get = Some(get);
         (out, faults)
+    }
+
+    /// The lists of trees that the places name, in the files' order. One that is not there is a fault, and so is one
+    /// whose outline lies over that of one before it: a tree there would stand twice.
+    fn name_lists(&mut self, files: &[(Part, Listed)], faults: &mut Vec<String>) {
+        let ring = |o: &[[f64; 2]]| -> Vec<_> { o.iter().map(|p| placed::steps(*p)).collect() };
+        for (file, (part, f)) in &self.files {
+            for t in &f.trees {
+                let name = format!("{file}: {}", t.label);
+                let there = files.iter().find(|(q, l)| q == part && l.path == t.list);
+                let Some((_, l)) = there else {
+                    faults.push(format!("{name}: no list {}", rel(*part, &t.list)));
+                    continue;
+                };
+                let mine = ring(&t.outline);
+                let under = self
+                    .trees
+                    .iter()
+                    .find(|o| outline::over(&ring(&o.outline), &mine));
+                if let Some(o) = under {
+                    faults.push(format!("{name}: its outline lies over that of {}", o.name));
+                    continue;
+                }
+                self.trees.push(OneByOne {
+                    name,
+                    outline: t.outline.clone(),
+                    part: *part,
+                    trees: Late::of(l),
+                });
+            }
+        }
     }
 
     /// What its files say of how the ground looks.
@@ -240,6 +314,50 @@ impl Places {
         let some = self.files.iter().filter(|f| !f.1 .1.look.is_empty());
         some.map(|(name, f)| (name.clone(), f.1.look.clone()))
             .collect()
+    }
+
+    /// The trees of list `n` (of `trees`), as `model`.
+    pub(crate) fn list(&self, n: usize) -> Result<Option<Arc<Vec<tree_rules::Listed>>>, String> {
+        let t = &self.trees[n];
+        self.read_list(t, &|e| {
+            bevy::log::warn!("{e}: left out, and the trees that the lidar shows there stay")
+        })
+    }
+
+    fn read_list(
+        &self,
+        t: &OneByOne,
+        say: &dyn Fn(String),
+    ) -> Result<Option<Arc<Vec<tree_rules::Listed>>>, String> {
+        let name = rel(t.part, &t.trees.file.path);
+        self.late(t.part, &t.trees, say, &|b| {
+            let text = String::from_utf8(b).map_err(|e| e.to_string());
+            let all = text.and_then(|t| tree_rules::list(&t));
+            let all = all.map_err(|e| format!("{name}: {e}"))?;
+            let ring: Vec<_> = t.outline.iter().map(|p| placed::steps(*p)).collect();
+            let out = |l: &&tree_rules::Listed| !outline::holds(&ring, placed::steps(l.at));
+            let out = all.iter().filter(out).count();
+            if out > 0 {
+                bevy::log::info!(
+                    "{}: {out} of the trees in {name} lie outside its outline: left out",
+                    t.name
+                );
+            }
+            Ok(all)
+        })
+    }
+
+    /// Where the parts stand that are to be seen from far (latitude, longitude); None while a text file did not answer.
+    pub(crate) fn from_far(&self) -> Option<Vec<[f64; 2]>> {
+        let parts = self
+            .files
+            .values()
+            .flat_map(|f| &f.1.places)
+            .flat_map(|p| &p.parts);
+        let far = parts.filter(|p| p.shown == placed::Shown::Always);
+        self.unanswered
+            .is_empty()
+            .then(|| far.map(|p| p.at).collect())
     }
 
     /// The model `key` of a part, read when it is first asked for and kept. `Ok(None)`: it is not there or
@@ -257,33 +375,48 @@ impl Places {
         key: &str,
         say: &dyn Fn(String),
     ) -> Result<Option<Arc<Landmark>>, String> {
-        let (Some((file, model)), Some(get)) =
-            (self.models.get(&(part, key.to_string())), &self.get)
-        else {
+        let Some(model) = self.models.get(&(part, key.to_string())) else {
             return Ok(None);
         };
-        let mut model = model.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(m) = &model.made {
+        let name = rel(part, &model.file.path);
+        self.late(part, model, say, &|b| {
+            landmark(key, &b).map_err(|e| e.replacen(&format!("{key}.glb"), &name, 1))
+        })
+    }
+
+    /// What `made` makes of a file, read when it is first asked for and kept (`model`).
+    fn late<T>(
+        &self,
+        part: Part,
+        what: &Late<T>,
+        say: &dyn Fn(String),
+        made: &dyn Fn(Vec<u8>) -> Result<T, String>,
+    ) -> Result<Option<Arc<T>>, String> {
+        let Some(get) = &self.get else {
+            return Ok(None);
+        };
+        let mut reading = what.read.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(m) = &reading.made {
             return Ok(m.clone());
         }
-        let name = rel(part, &file.path);
-        let read = match get(part, file) {
-            Ok(b) => landmark(key, &b).map_err(|e| e.replacen(&format!("{key}.glb"), &name, 1)),
+        let name = rel(part, &what.file.path);
+        let read = match get(part, &what.file) {
+            Ok(b) => made(b),
             Err(Unread::Gone(e)) => Err(format!("{name}: {e}")),
             Err(Unread::Silent(e))
-                if model.silent.get_or_insert_with(Instant::now).elapsed() < self.patience =>
+                if reading.silent.get_or_insert_with(Instant::now).elapsed() < self.patience =>
             {
                 return Err(format!("{name}: {e}"))
             }
             Err(Unread::Silent(e)) => Err(format!("{name}: {e}")),
         };
         let made = read.map_err(say).ok().map(Arc::new);
-        model.made = Some(made.clone());
+        reading.made = Some(made.clone());
         Ok(made)
     }
 
-    /// Reads every model the places name: a line for each that has a fault, and for each part a place
-    /// names that its model does not have. (To be asked before `model`: a fault is said once.)
+    /// Reads every model and every list the places name: a line for each that has a fault, and for each part a place
+    /// names that its model does not have. (To be asked before `model` and `list`: a fault is said once.)
     pub(crate) fn check(&self) -> Vec<String> {
         let faults = std::cell::RefCell::new(Vec::new());
         for (name, (part, file)) in &self.files {
@@ -307,6 +440,10 @@ impl Places {
                     }
                 }
             }
+        }
+        for t in &self.trees {
+            let read = self.read_list(t, &|e| faults.borrow_mut().push(e));
+            faults.borrow_mut().extend(read.err());
         }
         faults.into_inner()
     }
@@ -384,7 +521,9 @@ fn looks_again(given: Option<&Path>, root: &Path, before: &Looks) -> (Looks, Vec
     for (part, file) in files.iter().filter(|f| place_file(f.0, &f.1.path)) {
         let name = rel(*part, &file.path);
         let bytes = match given {
-            Some(d) => std::fs::read(d.join(part.name()).join(&file.path)).map_err(|e| e.to_string()),
+            Some(d) => {
+                std::fs::read(d.join(part.name()).join(&file.path)).map_err(|e| e.to_string())
+            }
             None => read_override(root, *part, file),
         };
         let text = bytes.and_then(|b| String::from_utf8(b).map_err(|e| e.to_string()));
@@ -497,13 +636,7 @@ fn slot(root: &Path) -> Slot {
 
 /// What a place's file says that the game does not act on yet.
 fn unused(f: &placed::File) -> Vec<&'static str> {
-    let mut parts = f.places.iter().flat_map(|p| &p.parts);
     let not = [
-        (
-            "shown: Always",
-            parts.all(|p| p.shown == placed::Shown::Near),
-        ),
-        ("trees", f.trees.is_empty()),
         ("ground", f.ground.is_empty()),
         ("faces", f.faces.is_empty()),
         (
@@ -539,7 +672,7 @@ pub(crate) fn of(root: &Path) -> Arc<Overrides> {
         }
         made.look(places.looks());
         if places.unanswered.is_empty() {
-            say_outside(root, &made.look);
+            say_outside(root, &made.look, &places.rules);
         }
         made.places = Arc::new(places);
         Kept {
@@ -585,7 +718,7 @@ pub(crate) fn places(root: &Path) -> Result<Arc<Places>, String> {
         ..(*kept.made).clone()
     };
     made.look(places.looks());
-    say_outside(root, &made.look);
+    say_outside(root, &made.look, &places.rules);
     // (what was drawn before the answer came has the colours of before)
     let other = made.look.stamp() != kept.made.look.stamp();
     kept.made = Arc::new(made);
@@ -596,11 +729,16 @@ pub(crate) fn places(root: &Path) -> Result<Arc<Places>, String> {
 }
 
 /// Says which of the areas lie nowhere in the set at `root`, nor beside its ground.
-fn say_outside(root: &Path, look: &Areas) {
-    if look.is_empty() {
+fn say_outside(root: &Path, look: &Areas, rules: &Rules) {
+    if look.is_empty() && rules.areas.is_empty() {
         return;
     }
-    let names = crate::world_folders::cells(root).map_or(Vec::new(), |c| look.outside(&c));
+    let far = |a: &&tree_rules::Area, c: &[Cell]| !c.iter().any(|c| near(&a.outline, *c));
+    let names = crate::world_folders::cells(root).map_or(Vec::new(), |c| {
+        let trees = rules.areas.iter().filter(|a| far(a, &c));
+        let trees = trees.map(|a| format!("{}: {}", rel(Part::Ours, TREES), a.label));
+        look.outside(&c).into_iter().chain(trees).collect()
+    });
     if !names.is_empty() {
         bevy::log::info!(
             "{}: nothing of the set lies in the areas {}",
@@ -646,7 +784,18 @@ pub fn late(root: &Path) -> Vec<String> {
             .keys()
             .any(|m| m.0 == part && model_path(&m.1) == path)
     };
+    let list = |part: Part, path: &str| {
+        let mut all = k.made.places.trees.iter();
+        all.any(|t| t.part == part && t.trees.file.path == path)
+    };
     let dir = folder_of(root);
+    // (what the rules say now, None where they do not read)
+    let rules = || match std::fs::read_to_string(dir.as_ref()?.join(Part::Ours.name()).join(TREES))
+    {
+        Ok(t) => tree_rules::of(&t).ok(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(Rules::default()),
+        Err(_) => None,
+    };
     let waits = |name: &str, path: &str, part: Part| {
         let read = |d: &PathBuf| std::fs::read_to_string(d.join(part.name()).join(path));
         let now = match dir.as_ref().map(read) {
@@ -662,7 +811,10 @@ pub fn late(root: &Path) -> Vec<String> {
             if place_file(part, &path) {
                 return waits(n, &path, part);
             }
-            taken_file(part, &path) || model(part, &path)
+            if part == Part::Ours && path == TREES {
+                return rules().is_some_and(|r| r != k.made.places.rules);
+            }
+            taken_file(part, &path) || model(part, &path) || list(part, &path)
         })
     };
     names.retain(is);
@@ -1140,15 +1292,182 @@ pub(crate) mod tests {
             (Part::Open, "mill.trees.tsv", None),
             (Part::Open, "models/mill.glb", Some(mill())),
             (Part::Open, "models/other.glb", None),
-            (Part::Ours, "trees.ron", None),
+            (Part::Ours, "trees.ron", Some(RULES.into())),
         ]);
         assert_eq!(faults, Vec::<String>::new());
         assert_eq!(
             *asked.lock().unwrap(),
-            ["overrides/osm/mill.json", "overrides/open/mill.ron"]
+            [
+                "overrides/osm/mill.json",
+                "overrides/open/mill.ron",
+                "overrides/ours/trees.ron"
+            ]
         );
+        assert_eq!(p.rules.areas.len(), 1);
         assert_eq!(p.files["overrides/open/mill.ron"].1.places[0].model, "mill");
         assert_eq!(p.taken["overrides/osm/mill.json"].len(), 1);
+    }
+
+    const RULES: &str = r#"(drawn_from: "a test", areas: [(label: "the hill", kinds: { "olive": 40 }, outline: [(47.0, 9.0), (47.0, 9.1), (47.1, 9.1)])])"#;
+    /// A place with a list, its outline a box `w` degrees wide from longitude `lon`.
+    fn grove(lon: f64, w: f64) -> String {
+        let (a, b) = (lon, lon + w);
+        format!("(drawn_from: \"a test\", trees: [(label: \"a grove\", list: \"grove.tsv\", outline: [(47.0, {a}), (47.0, {b}), (47.1, {b}), (47.1, {a})])])")
+    }
+    const LIST: &str = "lat\tlon\theight\tkind\n47.05\t9.05\t5.2\tolive\n47.06\t9.06\t9\tcypress\n47.06\t9.9\t9\tround\n";
+
+    /// A list is read when it is asked for, once; one that does not answer is asked again, for a while.
+    #[test]
+    fn a_list_is_read_once_and_one_that_does_not_answer_is_asked_again() {
+        let set = |list: Option<&str>| {
+            places(vec![
+                (Part::Open, "grove.ron", Some(grove(9.0, 0.1).into())),
+                (Part::Open, "grove.tsv", list.map(|l| l.into())),
+            ])
+        };
+        let (p, faults, asked) = set(Some(LIST));
+        assert!(
+            faults.is_empty() && asked.lock().unwrap().len() == 1,
+            "{faults:?}"
+        );
+        assert_eq!(
+            (p.trees.len(), p.trees[0].name.as_str()),
+            (1, "overrides/open/grove.ron: a grove")
+        );
+        let (a, b) = (p.list(0).unwrap().unwrap(), p.list(0).unwrap().unwrap());
+        assert!(Arc::ptr_eq(&a, &b) && asked.lock().unwrap().len() == 2);
+        assert_eq!((a.len(), a[0].kind, a[0].height), (3, 6, 5.2));
+        let (p, _, asked) = set(None);
+        for _ in 0..2 {
+            let e = p.list(0).err().unwrap();
+            assert!(
+                e.contains("overrides/open/grove.tsv") && e.contains("no connection"),
+                "{e}"
+            );
+        }
+        assert_eq!(asked.lock().unwrap().len(), 3);
+        let (mut p, _, asked) = set(None);
+        p.patience = Duration::ZERO;
+        assert!((0..2).all(|_| matches!(p.list(0), Ok(None))) && asked.lock().unwrap().len() == 2);
+        // One with a fault is left out; the set's check names it with its line.
+        let (p, _, _) = set(Some(&LIST.replace("cypress", "oak")));
+        let said = p.check();
+        assert!(
+            said.len() == 1
+                && said[0].contains("overrides/open/grove.tsv: ")
+                && said[0].contains("line 3: \"oak\""),
+            "{said:?}"
+        );
+        assert!(matches!(p.list(0), Ok(None)));
+        assert!(set(Some(LIST)).0.check().is_empty());
+    }
+
+    #[test]
+    fn what_the_rules_and_the_lists_cannot_have_is_said() {
+        let one = |files, what: &str| {
+            let (p, faults, _) = places(files);
+            assert!(
+                faults.len() == 1 && faults[0].contains(what),
+                "{what}: {faults:?}"
+            );
+            p
+        };
+        let bad = RULES.replace("olive", "oak");
+        let p = one(
+            vec![(Part::Ours, "trees.ron", Some(bad.into()))],
+            "overrides/ours/trees.ron: ",
+        );
+        assert!(p.rules.areas.is_empty());
+        one(
+            vec![(Part::Open, "trees.ron", Some(RULES.into()))],
+            "overrides/open/trees.ron: the rules for trees are read in ours/ alone",
+        );
+        // A list that is not there, in its own part.
+        let p = one(
+            vec![
+                (Part::Open, "grove.ron", Some(grove(9.0, 0.1).into())),
+                (Part::Ours, "grove.tsv", Some(LIST.into())),
+            ],
+            "overrides/open/grove.ron: a grove: no list overrides/open/grove.tsv",
+        );
+        assert!(p.trees.is_empty());
+        // Of two over each other the later file's is left out; two apart stand.
+        let two = |lon: f64| {
+            vec![
+                (Part::Open, "a.ron", Some(grove(9.0, 0.1).into())),
+                (Part::Open, "b.ron", Some(grove(lon, 0.1).into())),
+                (Part::Open, "grove.tsv", Some(LIST.into())),
+            ]
+        };
+        for lon in [9.0, 9.05, 9.1] {
+            let p = one(two(lon), "overrides/open/b.ron: a grove: its outline lies over that of overrides/open/a.ron: a grove");
+            assert_eq!(
+                p.trees.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(),
+                ["overrides/open/a.ron: a grove"]
+            );
+        }
+        // (one wholly inside the other too)
+        let inside = vec![
+            (Part::Open, "a.ron", Some(grove(9.0, 0.5).into())),
+            (
+                Part::Open,
+                "b.ron",
+                Some(
+                    grove(9.2, 0.1)
+                        .replace("47.0,", "47.02,")
+                        .replace("47.1,", "47.08,")
+                        .into(),
+                ),
+            ),
+            (Part::Open, "grove.tsv", Some(LIST.into())),
+        ];
+        one(inside, "lies over that of");
+        let (p, faults, _) = places(two(9.2));
+        assert!(faults.is_empty() && p.trees.len() == 2, "{faults:?}");
+        // Rules that do not answer hold the bricks, as a place's file does.
+        let (p, faults, _) = places(vec![(Part::Ours, "trees.ron", None)]);
+        assert!(faults.is_empty() && p.unanswered == ["overrides/ours/trees.ron: no connection"]);
+    }
+
+    /// Rules and lists that change under the game wait for the next start, said once each.
+    #[test]
+    fn changed_rules_and_lists_are_read_at_the_next_start() {
+        let root = crate::world_bricks::tests::scratch("rules-again");
+        let put = |rel: &str, text: &str| {
+            let at = root.join("overrides").join(rel);
+            std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+            std::fs::write(at, text).unwrap();
+        };
+        put("ours/trees.ron", RULES);
+        put("open/grove.ron", &grove(9.0, 0.1));
+        put("open/grove.tsv", LIST);
+        put("open/other.tsv", LIST);
+        let first = of(&root);
+        assert_eq!(
+            (first.places.rules.areas.len(), first.places.trees.len()),
+            (1, 1)
+        );
+        let looked = |rel: &str, text: &str| {
+            put(rel, text);
+            assert!(changed(&root));
+            let late = late(&root);
+            assert_eq!(look_again(&root), Ok(false));
+            assert!(!changed(&root) && Arc::ptr_eq(&of(&root).places, &first.places));
+            late
+        };
+        assert_eq!(
+            looked("ours/trees.ron", &RULES.replace("40", "45")),
+            ["overrides/ours/trees.ron"]
+        );
+        assert_eq!(
+            looked("open/grove.tsv", &LIST.replace("5.2", "6.25")),
+            ["overrides/open/grove.tsv"]
+        );
+        // (one that no place names, rules that say the same, and rules that do not read)
+        assert!(looked("open/other.tsv", "").is_empty());
+        assert!(looked("ours/trees.ron", &format!("{RULES}  ")).is_empty());
+        assert!(looked("ours/trees.ron", "(").is_empty());
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
@@ -1204,15 +1523,19 @@ pub(crate) mod tests {
 
     #[test]
     fn what_is_not_used_yet_is_named() {
-        let near = placed::of(PLACE).unwrap();
-        assert!(unused(&near).is_empty());
         let always = PLACE.replace("heading_deg: 30.0", "heading_deg: 30.0, shown: Always");
-        assert_eq!(unused(&placed::of(&always).unwrap()), ["shown: Always"]);
+        let grove = "(drawn_from: \"a test\", trees: [(label: \"a grove\", list: \"grove.tsv\", outline: [(45.0, 10.0), (45.0, 10.1), (45.1, 10.1)])])";
+        for text in [PLACE, &always, grove] {
+            assert!(unused(&placed::of(text).unwrap()).is_empty(), "{text}");
+        }
         // (of a look the colours are used, and a kind of ground is not)
         let look = hill("B9B4A8", 100.0);
         assert!(unused(&placed::of(&look).unwrap()).is_empty());
         let yard = look.replace("fade_m", "ground: Rock, fade_m");
-        assert_eq!(unused(&placed::of(&yard).unwrap()), ["kinds of ground by area"]);
+        assert_eq!(
+            unused(&placed::of(&yard).unwrap()),
+            ["kinds of ground by area"]
+        );
     }
 
     #[test]
@@ -1370,19 +1693,33 @@ pub(crate) mod tests {
     #[test]
     fn a_sets_look_comes_with_its_places() {
         let good = hill("B9B4A8", 100.0);
-        let root = folder("look-set", &[("ours/hill.ron", &good), ("open/mill.ron", PLACE)]);
+        let root = folder(
+            "look-set",
+            &[("ours/hill.ron", &good), ("open/mill.ron", PLACE)],
+        );
         let o = of(&root);
         assert!(!o.look.is_empty() && o.look.stamp() != 0 && o.places.files.len() == 2);
         assert_eq!(o.sum, 0, "the trees' alone");
         // A fault in it is named once, and what is right beside it is taken.
         save(&root, "ours/pale.ron", &good.replace("B9B4A8", "B9B4A"));
         let (read, faults) = read_set(&root);
-        let of_it: Vec<_> = faults.iter().filter(|f| f.contains("overrides/ours/pale.ron")).collect();
-        assert!(of_it.len() == 1 && of_it[0].contains("\"B9B4A\" is no colour"), "{faults:?}");
+        let of_it: Vec<_> = faults
+            .iter()
+            .filter(|f| f.contains("overrides/ours/pale.ron"))
+            .collect();
+        assert!(
+            of_it.len() == 1 && of_it[0].contains("\"B9B4A\" is no colour"),
+            "{faults:?}"
+        );
         assert_eq!(read.look.stamp(), o.look.stamp());
         let none = folder("look-set-none", &[("open/mill.ron", PLACE)]);
-        assert_eq!((of(&none).look.is_empty(), of(&none).look.stamp()), (true, 0));
-        [root, none].iter().for_each(|d| std::fs::remove_dir_all(d).unwrap());
+        assert_eq!(
+            (of(&none).look.is_empty(), of(&none).look.stamp()),
+            (true, 0)
+        );
+        [root, none]
+            .iter()
+            .for_each(|d| std::fs::remove_dir_all(d).unwrap());
     }
 
     /// While the game runs a colour is taken in, its area moved or a new one too, and is not said to wait for the next
@@ -1390,7 +1727,10 @@ pub(crate) mod tests {
     #[test]
     fn a_changed_colour_is_taken_in_and_a_changed_place_is_not() {
         let first = hill("B9B4A8", 100.0);
-        let root = folder("look-colour", &[("ours/hill.ron", &first), ("open/mill.ron", PLACE)]);
+        let root = folder(
+            "look-colour",
+            &[("ours/hill.ron", &first), ("open/mill.ron", PLACE)],
+        );
         of(&root);
         // (as the watch does it: what is late is asked before the folder is read again)
         let next = |what: &dyn Fn()| {
@@ -1408,44 +1748,88 @@ pub(crate) mod tests {
         let two = {
             use crate::area_look::tests::{entry, square, text};
             let of = |rgb: &str, half: f64| entry("a hill", rgb, 40.0, &square([0.0; 2], half));
-            text(&[of("\"rock\": \"B9B4A8\"", 100.0), of("\"hill\": \"112233\"", 20.0)])
+            text(&[
+                of("\"rock\": \"B9B4A8\"", 100.0),
+                of("\"hill\": \"112233\"", 20.0),
+            ])
         };
-        for text in [hill("000000", 100.0), hill("000000", 120.0), two, first.replace("a test", "another test").replace("B9B4A8", "B9B4A7")] {
-            assert_eq!(next(&|| save(&root, "ours/hill.ron", &text)), taken, "{text}");
+        for text in [
+            hill("000000", 100.0),
+            hill("000000", 120.0),
+            two,
+            first
+                .replace("a test", "another test")
+                .replace("B9B4A8", "B9B4A7"),
+        ] {
+            assert_eq!(
+                next(&|| save(&root, "ours/hill.ron", &text)),
+                taken,
+                "{text}"
+            );
         }
         // A file of colours alone that comes, and goes again.
-        assert_eq!(next(&|| save(&root, "open/pale.ron", &hill("FFFFFF", 50.0))), taken);
-        assert_eq!(next(&|| std::fs::remove_file(root.join("overrides/open/pale.ron")).unwrap()), taken);
+        assert_eq!(
+            next(&|| save(&root, "open/pale.ron", &hill("FFFFFF", 50.0))),
+            taken
+        );
+        assert_eq!(
+            next(&|| std::fs::remove_file(root.join("overrides/open/pale.ron")).unwrap()),
+            taken
+        );
         // What waits: a place turned, a kind of ground, a place's file that goes.
         let waits = |name: &str| (vec![format!("overrides/{name}")], Ok(false), false);
-        assert_eq!(next(&|| save(&root, "open/mill.ron", &PLACE.replace("30.0", "31.0"))), waits("open/mill.ron"));
+        assert_eq!(
+            next(&|| save(&root, "open/mill.ron", &PLACE.replace("30.0", "31.0"))),
+            waits("open/mill.ron")
+        );
         let yard = "(drawn_from: \"a test\", look: [(label: \"a yard\", ground: Rock, outline: [(45.0, 10.0), (45.0, 10.1), (45.1, 10.1)])])";
-        assert_eq!(next(&|| save(&root, "ours/yard.ron", yard)), waits("ours/yard.ron"));
-        assert_eq!(next(&|| std::fs::remove_file(root.join("overrides/open/mill.ron")).unwrap()), waits("open/mill.ron"));
+        assert_eq!(
+            next(&|| save(&root, "ours/yard.ron", yard)),
+            waits("ours/yard.ron")
+        );
+        assert_eq!(
+            next(&|| std::fs::remove_file(root.join("overrides/open/mill.ron")).unwrap()),
+            waits("open/mill.ron")
+        );
         std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
     fn a_look_that_does_not_read_keeps_the_one_before() {
         let (one, other) = (hill("B9B4A8", 100.0), hill("112233", 50.0));
-        let root = folder("look-broken", &[("ours/hill.ron", &one), ("ours/other.ron", &other)]);
+        let root = folder(
+            "look-broken",
+            &[("ours/hill.ron", &one), ("ours/other.ron", &other)],
+        );
         let first = of(&root).look.stamp();
         save(&root, "ours/hill.ron", &one[..one.len() / 2]);
-        assert_eq!(late(&root), Vec::<String>::new(), "it does not read: nobody knows what it will say");
+        assert_eq!(
+            late(&root),
+            Vec::<String>::new(),
+            "it does not read: nobody knows what it will say"
+        );
         let said = look_again(&root).unwrap_err();
-        assert!(said.contains("overrides/ours/hill.ron") && !said.contains("other.ron"), "{said}");
+        assert!(
+            said.contains("overrides/ours/hill.ron") && !said.contains("other.ron"),
+            "{said}"
+        );
         assert_eq!(of(&root).look.stamp(), first);
         // The other file's colour changes meanwhile: taken in, the broken one's still there.
         let dark = hill("000000", 50.0);
         save(&root, "ours/other.ron", &dark);
         assert!(look_again(&root).is_err());
-        let both = folder("look-broken-both", &[("ours/hill.ron", &one), ("ours/other.ron", &dark)]);
+        let both = folder(
+            "look-broken-both",
+            &[("ours/hill.ron", &one), ("ours/other.ron", &dark)],
+        );
         assert_eq!(of(&root).look.stamp(), of(&both).look.stamp());
         // Whole again, with another colour.
         save(&root, "ours/hill.ron", &hill("B9B4A7", 100.0));
         assert_eq!(look_again(&root), Ok(true));
         assert_ne!(of(&root).look.stamp(), of(&both).look.stamp());
-        [root, both].iter().for_each(|d| std::fs::remove_dir_all(d).unwrap());
+        [root, both]
+            .iter()
+            .for_each(|d| std::fs::remove_dir_all(d).unwrap());
     }
 
     /// The colours of the kinds that have a model, by the kind.

@@ -346,6 +346,14 @@ pub struct Line3 {
     pub pts: Vec<[f64; 3]>,
 }
 
+/// The kinds of tree by name, as models and files of ours have them, each with its number ([`Tree::kind`]).
+pub const TREE_KINDS: [(&str, u8); 10] = [("round", 0), ("umbrella-pine", 1), ("cypress", 2), ("scrub", 3), ("orchard", 4), ("reeds", 5), ("olive", 6), ("citrus", 7), ("palm", 8), ("broom", 9)];
+
+/// The number of a kind of tree.
+pub fn tree_kind(name: &str) -> Option<u8> {
+    TREE_KINDS.iter().find(|k| k.0 == name).map(|k| k.1)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Tree {
     /// Base (x, y, z).
