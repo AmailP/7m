@@ -515,14 +515,18 @@ heavy corner sink deepest, wide light ones float; la Gipippa on her big tyres ge
 furthest, then il Camoscio, both with the lever in. On soft dry sand only those two get along, with a light
 foot, up gentle slopes too; with her lever out la Gipippa makes about ten metres, la Piera crawls a few,
 the other cars (la Paciosa too) bog down.
-Keep to the firm wet sand near the water. La Peperina's slicks have no grooves to
+That is the deep sand of the off-road area's strip and ramps. A beach is easier: about 3 cm of loose
+sand over firm, damp sand. The tyres go through the loose sand and stand on the firm: every car pulls away, gets
+going again after spinning its wheels, and climbs a gentle slope. There, give it gas: with a light foot most cars
+do not get up a 10 % slope. It is still slippery sand: grip in bends is
+low and stops are long. La Peperina's slicks have no grooves to
 bite with: off the road it is the worst of the cars, and on its road tyres (the drawer's
 **Tyres**) it does about as well as il Camoscio with the lever out. In deep mud every car bogs down and can settle on its floor. With the
 4x4 lever out, a wheel in the mud spins while the one on firm ground stands still: put
 the lever in.
 
 The ground is dry; wet ground (grass turning to a soft wet loam, softer loam elsewhere,
-deep greasy mud in the wetlands, firmer sand) is in the physics but not yet in the game's
+deep greasy mud in the wetlands, firm wet beaches) is in the physics but not yet in the game's
 settings.
 
 The railway beside the coast road (Castel di Tusa to Cefalù) can be driven on: the car
@@ -1100,7 +1104,7 @@ Emanuele by the shore: 24.5 km with ten splits on the way.
   yellow band across the carriageway (across both, where the road is divided). The gates are drawn only: a car does not hit them.
   Under 1.5 km from the finish the readout calls it with its distance (`FINISH 900 m`).
 - **Route hints**: during a run, rows of cones close the side roads that meet the run, on
-  the coast road, in the towns and along both ways into Cefalù: 902 cones, in straight rows from edge to
+  the coast road, in the towns and along both ways into Cefalù: 898 cones, in straight rows from edge to
   edge, no more than about 1.8 m apart, so the way on is the
   one left open. They are real cones, knocked over like the lot's, and with no penalty:
   a hint, not a rule. They come out when the run is started in the box, stand up
@@ -1148,7 +1152,7 @@ Emanuele by the shore: 24.5 km with ten splits on the way.
   and the records pane shows which version each record belongs to. Scene pack 6
   opened a new list of best times (its course stands a little differently), with no best
   to beat yet; every time set before stays in the records pane under the older course's
-  notes. The course through Via Stazione with its 902 cones is a new one again: times set on the course before it
+  notes. The course through Via Stazione with its rows of cones is a new one again: times set on the course before it
   stay in the pane under that one. A copy whose course you have edited is a new course, with its
   own list. Nothing is deleted.
 - **Fair runs**: back to the start, a teleport, a new car or a new scene ends the run.

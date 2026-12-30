@@ -14,6 +14,11 @@ pub const KEYS: [&str; 7] = ["system", "heights", "heights_system", "scale", "of
 /// and the highest top at 8,849 (rounded away from both). A number outside is none, whatever it is for.
 const LAND: [f64; 2] = [-500.0, 9000.0];
 
+/// Whether this can be a height of land [m].
+pub fn is_land(h: f64) -> bool {
+    h >= LAND[0] && h <= LAND[1]
+}
+
 /// A foot, and the older one of the United States' surveys [m]: both exact by definition.
 const FOOT: f64 = 0.3048;
 const US_FOOT: f64 = 1200.0 / 3937.0;

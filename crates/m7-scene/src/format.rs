@@ -679,7 +679,8 @@ pub struct Prop {
     pub p: [f64; 3],
     pub yaw: f64,
     /// Milestone: km; speed limit: km/h; town sign: index into `Scene::places` (the
-    /// name on it; negative: no name); no-exit sign: index into `Scene::roads` (its street).
+    /// name on it; negative: no name); no-exit sign: index into `Scene::roads` (its street;
+    /// negative: that street is not in this cut of the scene).
     pub value: f32,
 }
 
@@ -705,7 +706,7 @@ pub mod prop {
     pub const PARASOL: u8 = 10;
     /// No-exit sign at the mouth of a street whose dead end has no room to turn (Italian
     /// "strada senza uscita"); `yaw`: facing the traffic going in; `value`: the street's
-    /// index in `Scene::roads`.
+    /// index in `Scene::roads` (negative: not in this cut of the scene).
     pub const NO_EXIT: u8 = 11;
     /// A terrace table with four stools round it (a seaside restaurant's); `yaw`: the
     /// table's square turned by it.

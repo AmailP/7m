@@ -1223,7 +1223,7 @@ cm (the Chrono SCM demo's figure), wet loam 1.75 cm, clayey soil 1 cm (Iagnemma 
 as tabled by Vattiata 2020, above the compacted limit), mud 2.5 cm (soft, disturbed).
 K is held constant, as the book does (it may depend on normal pressure, in a way not
 determined). The
-scene's covers map onto them (`Surface::soil_of`): beach sand dry (wet: LETE sand),
+scene's covers map onto them (`Surface::soil_of`): beach sand dry, 3 cm deep (wet: LETE sand),
 scrub, woodland and orchards sandy loam (wet: Rubicon), wetland clayey soil (wet: mud).
 Dry grass (meadows, bare earth, dirt tracks: the bake's default land) is rigid with
 friction scale 0.55 (wet: Rubicon); gravel, shingle, ballast and verges stay rigid with
@@ -1268,8 +1268,58 @@ The locked stops on grass now average 0.45-0.69 g (50 km/h over 14-22 m), agains
 0.36-0.38 measured for one test car on dry rye-grass: the scale keeps each car's own
 tyres, which slide at 0.82-1.25 g on our asphalt against the table's 0.65. La Piera's
 loam figure is reached at 19-20 degrees of slip angle, a slide no driver holds. `SceneTerrain::set_moisture` switches dry and wet
-(nothing in the game sets it yet). Every scene soil is taken as deeper than a wheel can
-reach.
+(nothing in the game sets it yet). Every scene soil but a dry beach's is taken as deeper
+than a wheel can reach.
+
+*A dry beach is loose only on top.* 3 cm of the dry sand (`terrain::BEACH_DRY`) over a
+rigid bottom, wherever the cover is `Sand`; the wet beach stays the LETE sand, without a
+bottom. A design choice: on dry sand without a bottom hardly a car pulls away (the
+climbing tables below). The depth is an assumption. Beaches dry from the top: van Rijn
+(notes on wind-blown sand, leovanrijn-sediment.com, 2024) saw 10 to 15 mm of dry sand
+after days of dry weather in February; about 30 mm on an upper beach is quoted from his
+2018 note (read in a search result only, UNVERIFIED).
+
+The sand below is damp and firm, not rigid. Bekker's law is for one even soil, and Wong
+warns that a small plate's curve does not carry over to a larger contact on layered ground
+(read in a search result, not in the book); no tyre model for loose sand over firm sand
+was found. So the damp sand was tried as a second soil under the layer (a scratch build,
+five cars, one of them in both drives): LETE sand, the pressure the same on both sides of
+the border, what is dug out taken from the loose layer first, the shear passing from the
+dry sand's to the wet's as the loose sand goes. Against the rigid bottom: 1-5 mm deeper at
+rest, 0.005-0.013 g more rolling loss, 1-4 % shorter stops, side grip within 0.01 g,
+within 2.5 km/h after 6 s, a spinning wheel 33-35 mm deep instead of 30. The rigid bottom
+is kept: simpler, and nearly the same. One thing it hides: if wheelspin dug four times a
+wheel's sinkage into the damp sand too (43-53 mm deep), two cars would climb 5 % badly on
+half gas (la Peperina 0.9 m, la Scheggia 8.6 m in 8 s), though all still get going on the
+flat. On 10 % those two would stay where they are and la Paciosa would make 3 m.
+
+How deep the loose sand is matters much. La Scheggia, the weakest there, on half gas over
+the second soil: 33 km/h after 6 s at 1.5 cm, 16 at 3 cm, 7 at 5 cm, nothing at 8 cm; up 5
+% she makes 37, 20, 0.3 and 0.1 m in 8 s.
+
+The tyre stands on the bottom with dry sand still between the two: the grip stays the dry
+sand's, so a beach is as slippery as before. The rolling loss, 0.04-0.07 g, is further
+below the 0.30 published for car tyres on sand than the deep sand's: that figure's sand
+has no stated depth. A tyre's print is narrower and fainter and its sound a little higher,
+as both go by the sinkage (nobody has listened to it yet).
+
+Before (no bottom) and after, in first gear (a scratch probe; `m7-scene`'s `tests/beach.rs`
+holds that every car, those not in the table too, gets going, on the flat and up 10 %, and
+again after the wheels have spun with the car held):
+
+| car | half gas from rest, 6 s | rolling loss, 6 to 4 m/s | stop from 50 km/h | side grip | up 5 %, half gas, 8 s | up 10 % | wheels spun 5 s, car held: depth, then 10 s of half gas |
+|---|---|---|---|---|---|---|---|
+| la Piera | 0 → 24 km/h | 0.14 → 0.05 g | 20 → 24 m | 0.25 → 0.28 g | 0 → 30 m | 0 → 22 m | 26 → 3 cm, 0 → 50 m |
+| il Camoscio, lever out | 0 → 27 | 0.16 → 0.05 | 17 → 22 | 0.28 → 0.31 | 0 → 31 | 0 → 17 | 28 → 3, 0 → 55 |
+| il Camoscio, lever in | 0 → 29 | 0.16 → 0.05 | 17 → 22 | 0.29 → 0.31 | 1 → 47 | 1 → 42 | 28 → 3, 0 → 66 |
+| la Scheggia | 0 → 13 | 0.12 → 0.07 | 21 → 24 | 0.22 → 0.25 | 0 → 17 | 0 → 8 | 20 → 3, 0 → 21 |
+| la Peperina, slicks | 0 → 26 | 0.18 → 0.05 | 20 → 28 | 0.22 → 0.25 | 0 → 25 | 0 → 10 | 20 → 3, 0 → 59 |
+| la Paciosa | 0 → 25 | 0.14 → 0.04 | 19 → 24 | 0.26 → 0.29 | 0 → 24 | 0 → 8 | 26 → 3, 0 → 44 |
+
+Side grip: rolling in neutral from 40 km/h, the steering wound on over 4 s, the highest
+sideways acceleration held with the car within 15 degrees of its path. On 10 % the cars on
+two driven wheels need gas: a foot holding the wheels at 25 % slip moves them less than
+half a metre or lets them roll back, but for la Piera (6 m).
 
 What comes out (tests `soil.rs`, numbers printed there). Motion resistance at each
 car's static loads: dry sand 0.12-0.16 of the load, against the 0.30 published for car
@@ -2572,9 +2622,10 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   route up to the first way in's fork and the ways in; on the main road along it, on another way
   the finish less what is left of that way, so the readout's distance to the finish is
   the way's own. No split lies past the fork, where the first way in leaves the route
-  (km 22.40; Contrada San Cosimo, the last, is at km 22.01). The 902 cones stand where the notes of a test drive on the course
+  (km 22.40; Contrada San Cosimo, the last, is at km 22.01). The 898 cones stand where the notes of a test drive on the course
   map asked for a side street closed (28 December 2026), in rows made by `tools/cone-rows.py`: along the coast road, in
-  the towns and along both ways in, with a gap of 3.3 m where Via Giovanni Meli leaves. On the climb and the coast road
+  the towns and along both ways in, with a gap of 3.3 m where Via Giovanni Meli leaves. At the fork
+  before the finish the row ends at the corner of the club block, whose wall closes the rest. On the climb and the coast road
   at least 2.5 m stay free on either side of the run's line, and on the ways in half the widest car's width (a test
   holds both). The towns
   (the file's `towns`) are stretches of the course, each from and to the start, the finish or a
@@ -5390,6 +5441,8 @@ stays as measured, and with it the wall that holds it. A house of OpenStreetMap 
 A house from an open technical map is as high as the median of the lidar's surface in its outline: a flat roof lies at it, a pitched one has its
 eaves half its rise under it. OpenStreetMap's houses go by the 90th percentile. (Mean distance to the surface over 35 such houses of one
 hamlet: 0.76 m with the median, 1.23 m with the 90th percentile; an outline there may hold roofs at several heights.)
+On ground made from a map, where no lidar was flown, it has no measured height and gets one by the size of its outline, as a
+house of OpenStreetMap does that has none.
 
 Ground beside streets: outside every formation the embankments of the non-street roads
 are applied in priority order, then each street's on top, weighted by distance against

@@ -1,0 +1,9 @@
+{
+ "version": 0.6,
+ "generator": "7m rules",
+ "drawn_from": "The map alone: a point inside its outline. Which building is which is our own knowledge of the place.",
+ "elements": [
+  {"type": "node", "id": -1, "lat": 38.038177, "lon": 14.020037,
+   "tags": {"note": "the building at the fork, where the club block stands", "7m:replaced": "building"}}
+ ]
+}

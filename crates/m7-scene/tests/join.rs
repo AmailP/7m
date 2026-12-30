@@ -953,6 +953,16 @@ fn a_street_that_ends_in_a_town_says_so_at_its_mouth() {
     let p = made(&map);
     // (going south, the right is the west)
     assert!(p.len() == 1 && p[0][0] < -3.0 && (3.0..30.0).contains(&p[0][1]), "{p:?}");
+    // It says which street it is for: that one's place among the scene's roads, whether the bricks number it before the
+    // other or after it, and whether the other is the larger road or one like it.
+    for (key, other, place) in [(8, way::SECONDARY, 1), (3, way::SECONDARY, 1), (3, way::RESIDENTIAL, 0)] {
+        let mut map = map.clone();
+        (map.roads[0].ways[0].kind, map.roads[1].key) = (other, key);
+        let s = joined(&map, &ground(cell(), |_| Some(20.0), |_| 0.0, |_| None));
+        let of: Vec<_> = s.props.iter().filter(|p| p.kind == prop::NO_EXIT).map(|p| p.value).collect();
+        assert_eq!(of, [place as f32]);
+        assert_eq!(s.roads[place].osm, [map.roads[1].ways[0].id]);
+    }
     // One that goes on over there is no dead end.
     map.roads.push(through(9, &(0..=10).map(|i| [m[0] + 200.0 + 12.0 * i as f64, m[1] + 120.0]).collect::<Vec<_>>()));
     assert!(made(&map).is_empty());

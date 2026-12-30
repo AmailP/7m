@@ -333,7 +333,11 @@ m wide by the lidar is a smooth hill, some 40 m lower by eye in one picture from
 castle on it hangs in the air. Three records put it right, all in the part `open/`:
 
 - **Heights in an outline** (`heights`): new heights for the brick's own nodes inside it, in whole
-  centimetres. For ground the survey has wrong or the averaging onto 2 m has blurred.
+  centimetres. For ground the survey has wrong or the averaging onto 2 m has blurred. A case: the
+  outbuilding in the yard beside Torre Selichente stands in the edge of a terrace, and the survey's
+  ground has its roof in it, 22.1 m, so a bank rises over the last two metres of the lawn and covers
+  part of the front. An outline before the front and beside the house, on the lawn's side, at 18.9 m
+  puts it right; the terrace behind it, 21.9 m, stays.
 - **A face** (`faces`): a line of stations, each with the cliff's crest and its toe: a place and a
   height for either. Between the two lines the ground is the face, drawn as rock; the nodes above
   the crest are held to the top and those beyond the toe to the foot. Where crest and toe are one
@@ -621,7 +625,8 @@ brick and the memory, with and without overrides** (the owner's answer).
 4. **The look of the ground.** Colours and kinds of ground by area, paving included; the coast run's
    start on asphalt, the coast's hills in their colours.
 5. **The ground reshaped.** Heights in an outline and faces, laid before the roads, drawn and
-   driven; the cliff under Arco's castle; driving tests on the made-up hillside.
+   driven; the cliff under Arco's castle; the lawn before the yard's outbuilding at Torre
+   Selichente; driving tests on the made-up hillside.
 
 Left for later, in this form: the other kinds of trees, named mixes, building looks, what a road is
 like along a stretch, a baker that packs the files, and the browser, which downloads no brick yet.

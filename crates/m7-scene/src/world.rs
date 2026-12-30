@@ -21,7 +21,7 @@
 //!
 //! Places and the panorama are not in tiles (the far objects carry them, a later step).
 
-use crate::format::{cut, FrameRec, Grid, RoadPiece, Scene, TileRec, WorldExt};
+use crate::format::{cut, prop, FrameRec, Grid, RoadPiece, Scene, TileRec, WorldExt};
 use crate::lattice::Dense;
 use crate::lattice::Lattice;
 use crate::s2cell::Cell;
@@ -422,6 +422,11 @@ pub fn cut_in(whole: &Scene, cell: Cell, m: f64, gm: f64) -> Scene {
             ds0: if ss.len() > 1 { ss[1].s - ss[0].s } else { 1.0 },
         });
     }
+    // (a sign names its street by its place among the roads, which is another one here)
+    let of_its_street = |p: &crate::format::Prop| match p.kind {
+        prop::NO_EXIT if p.value >= 0.0 => crate::format::Prop { value: road_map.get(&(p.value as usize)).map_or(-1.0, |r| *r as f32), ..*p },
+        _ => *p,
+    };
     let mut st_map = std::collections::HashMap::new();
     let mut structures = Vec::new();
     for (k, st) in whole.structures.iter().enumerate() {
@@ -457,7 +462,7 @@ pub fn cut_in(whole: &Scene, cell: Cell, m: f64, gm: f64) -> Scene {
         paint: whole.paint.iter().filter(|p| o.meets(p.pts.iter().copied(), m)).cloned().collect(),
         buildings: whole.buildings.iter().filter(|b| o.meets(b.pts.iter().copied(), m)).cloned().collect(),
         walls: whole.walls.iter().filter(|w| o.meets(w.pts.iter().copied(), m)).cloned().collect(),
-        props: whole.props.iter().filter(|p| o.near(p.p[0], p.p[2], m)).cloned().collect(),
+        props: whole.props.iter().filter(|p| o.near(p.p[0], p.p[2], m)).map(of_its_street).collect(),
         // (by its points: `ends` are directions, not places)
         scenery: whole.scenery.iter().filter(|s| o.meets(s.pts.iter().map(|p| [p[0], p[2]]), m)).cloned().collect(),
         places: Vec::new(),

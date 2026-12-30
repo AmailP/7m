@@ -5,7 +5,7 @@ These objects are the measured ground of the world scene of the driving game 7m
 how high the surface model stands over it, the highest points of what stands on it, the
 heights of the flat surfaces over it, the steps in it (terrace walls), and a coarser model of
 the ground round about and where the finer one has no data; and, on the coast, outlines of
-houses with how high the surface model stands in them. They hold data from the elevation
+houses with how high the surface model stands in them, where there is one. They hold data from the elevation
 models and the technical map below and nothing from any other source. Each object names the ones
 it was made from. Where an object has a level platform, or the outline of an area in which
 something is switched on, that part is our own: it comes from the rule file the authors of the

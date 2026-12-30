@@ -665,6 +665,32 @@ pub(crate) mod tests {
         }
     }
 
+    /// Tests side by side that go to one region of the same bricks: each has a world of its own there, so each gets the
+    /// lot's props.
+    #[test]
+    fn two_tests_in_the_lot_s_region_each_have_its_props() {
+        // (each waits until the other is in the region too; one that failed before that lets the other go on)
+        let one = |here_too: std::sync::mpsc::Sender<()>, other: std::sync::mpsc::Receiver<()>| {
+            let w = Arc::new(crate::world_store::World::open(here(), None).unwrap());
+            let mut sim = world_sim(&w);
+            sim.set_world_area(&region(&w).unwrap()).unwrap();
+            let early = sim.layout.lot_props.is_some();
+            let _ = here_too.send(());
+            let _ = other.recv();
+            sim.put_in_box(0, placement(here()).to_frame([0.0, 0.0]), 0.0).unwrap();
+            settle(&mut sim);
+            (early, sim.layout.lot_props.is_some(), Arc::as_ptr(sim.world.as_ref().unwrap()) as usize)
+        };
+        let ((to_b, from_a), (to_a, from_b)) = (std::sync::mpsc::channel(), std::sync::mpsc::channel());
+        let one = &one;
+        let (a, b) = std::thread::scope(|s| {
+            let (a, b) = (s.spawn(move || one(to_b, from_b)), s.spawn(move || one(to_a, from_a)));
+            (a.join().unwrap(), b.join().unwrap())
+        });
+        assert!(a.1 && b.1, "the lot's props: {a:?}, {b:?}");
+        assert_ne!(a.2, b.2, "one world for both");
+    }
+
     /// A place refused after its region was opened: the car's old place means nothing in the
     /// new metres, so it goes to that region's start. The reset key while the car waits for
     /// ground does nothing, until the wait has gone on for `world_give_up`: then it takes

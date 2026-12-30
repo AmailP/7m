@@ -6,6 +6,7 @@
 
 mod made;
 
+use m7_scene::format::{prop, Prop};
 use m7_scene::s2cell::Cell;
 use m7_scene::world::{self, s2frame};
 use m7_scene::{Scene, SceneTerrain};
@@ -18,6 +19,37 @@ fn tiles_answer_as_the_whole() {
     let whole = &made::town().0;
     assert!(!whole.railway.is_empty() && !whole.walls.is_empty() && !whole.paint.is_empty());
     check(whole, 2);
+}
+
+/// A no-exit sign names its street by its place among the scene's roads: the same street in every cut, and none where the
+/// cut has not that street.
+#[test]
+fn a_cut_scenes_signs_name_their_streets() {
+    let mut whole = made::town().0.clone();
+    whole.props = whole.roads.iter().enumerate().flat_map(|(i, r)| r.samples.iter().step_by(20).map(move |q| Prop { kind: prop::NO_EXIT, p: [q.p[0], q.y, q.p[1]], yaw: 0.0, value: i as f32 })).collect();
+    let (mut moved, mut none) = (0, 0);
+    for cell in world::tile_cells(&whole) {
+        let part = world::cut_in(&whole, cell, world::MARGIN, world::GROUND_MARGIN);
+        // (the same cut from a larger one, as the game makes it from a brick)
+        let brick = world::cut_in(&whole, cell.parent(m7_scene::places::BRICK_LEVEL), world::MARGIN, world::GROUND_MARGIN);
+        for part in [&part, &world::recut(&brick, cell, world::MARGIN)] {
+            for p in &part.props {
+                assert!(p.value >= 0.0, "{p:?} names no road");
+                // (two roads that meet have a sign each at one place)
+                let street = part.world.roads[p.value as usize].id;
+                assert!(whole.props.iter().any(|w| w.p == p.p && w.value == street as f32), "{p:?} names road {street}");
+                moved += usize::from(p.value != street as f32);
+            }
+        }
+        // (a sign here of a street that is not)
+        let Some(absent) = (0..whole.roads.len()).find(|i| part.world.roads.iter().all(|r| r.id != *i as u32)) else { continue };
+        let Some(here) = part.props.first() else { continue };
+        let alone = Scene { props: vec![Prop { value: absent as f32, ..here.clone() }], ..whole.clone() };
+        let part = world::cut_in(&alone, cell, world::MARGIN, world::GROUND_MARGIN);
+        assert_eq!([part.props[0].value, world::recut(&part, cell, world::MARGIN).props[0].value], [-1.0; 2]);
+        none += 1;
+    }
+    assert!(moved > 0 && none > 0, "{moved} {none}");
 }
 
 fn check(whole: &Scene, at_least: usize) {

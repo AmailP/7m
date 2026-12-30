@@ -1,0 +1,22 @@
+// Read by the game (m7_scene::placed): what is in it is drawn and solid there. Its form is that of
+// docs/superpowers/specs/2026-12-28-overrides-design.md ("Arco's castle, as the example").
+// Credit: models/LICENCE.md. Where the figures come from: models/landmarks/riverbed-sculpture/README.md.
+(
+    drawn_from: "The Ministry's lidar; the plan's margin our own. The model's basis: its README.",
+    places: [
+        (
+            label: "the sculpture in the riverbed",
+            model: "riverbed-sculpture",
+            // The model's north is the grid's (EPSG:25833), 0.45 degrees west of true north here.
+            parts: [
+                (node: "slabs", at: (37.998923, 14.271261), heading_deg: 359.55, seat: Ground, shown: Near),
+            ],
+            // Kept clear of trees: the solid shapes and 0.3 m round them.
+            plan: [
+                (37.9989347, 14.2711844), (37.9989328, 14.2711854), (37.9988849, 14.2713180), (37.9988841, 14.2713204),
+                (37.9988849, 14.2713228), (37.9989087, 14.2713365), (37.9989106, 14.2713375), (37.9989125, 14.2713365),
+                (37.9989605, 14.2712039), (37.9989612, 14.2712015), (37.9989604, 14.2711991), (37.9989367, 14.2711853),
+            ],
+        ),
+    ],
+)
