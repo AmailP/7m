@@ -138,7 +138,8 @@
   the folder has of it. Each of the ten kinds has one, built by `models/build.sh`; the bricks published so far do not have the folder.
 - Arco's castle stands on its rock, with its keep, summit tower, ring wall, long wall and palace, all of them solid. The houses and walls the map
   has there make room for it. It comes with a set of scene bricks that has the folder `overrides/`, and shows within the reach of the near ground.
-- The rock under Arco's castle has its own trees, from the Province's lidar: olives over the slope, rows of cypresses below the keep, and round trees. It comes with a
+- The rock under Arco's castle has its own trees, from the Province's lidar: olives over the slope, rows of cypresses below the keep, and round trees. The slope
+  between it and the first houses has olives and cypresses too. It comes with a
   set of scene bricks that has the folder `overrides/`.
 - The limestone round Arco and Riva is pale, as it is there, and the paved ground between the houses is about as dark as the lanes' stone. It comes with a
   set of scene bricks that has the folder `overrides/`. Everywhere else the ground looks as before.

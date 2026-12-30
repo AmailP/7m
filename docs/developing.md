@@ -1891,7 +1891,7 @@ tells every point and line that finds nothing.
 Trees stand at the tops the lidar shows, and the code gives each its kind by chance (`join::things::trees`): in woods 12 % cypresses, of the tops
 over 9 m 45 % umbrella pines, the rest round; round outside woods; low tops scrub; rows in orchards. Two files of ours have a say in it.
 
-**`assets/overrides/ours/trees.ron`** (`m7_scene::tree_rules`) gives areas shares of the kinds:
+**`assets/overrides/ours/trees.ron`** (`m7_scene::tree_rules`) gives areas shares of the kinds (it has two so far, under Arco's castle rock):
 
 ```ron
 (
