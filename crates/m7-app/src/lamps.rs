@@ -17,6 +17,8 @@ use crate::lamp_supply::{Bulb, Fed, Filament, Supply, Turning};
 use crate::models::{Material, ModelFile, Node, Pieces};
 use crate::SimRes;
 use bevy::prelude::*;
+use bevy::render::renderer::RenderAdapterInfo;
+use bevy::render::settings::Backends;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Side {
@@ -488,7 +490,8 @@ fn widest(table: &Table, all: &[&Table]) -> f32 {
 }
 
 /// The beams' tables as the shader reads them (`lamp_beam.wesl`), and which one a cone means.
-fn tables_text(all: &[&Table]) -> String {
+/// `kept` is how they are declared (`tables_kept`).
+fn tables_text(all: &[&Table], kept: &str) -> String {
     let (mut places, mut figures) = (Vec::new(), Vec::new());
     for t in all {
         let (columns, rows) = (t.across.len(), t.up.len());
@@ -498,8 +501,8 @@ fn tables_text(all: &[&Table]) -> String {
     }
     format!(
         "
-const BEAM_PLACES: array<vec3<i32>, {}> = array<vec3<i32>, {0}>({});
-const BEAM_FIGURES: array<f32, {}> = array<f32, {2}>({});
+{kept} BEAM_PLACES: array<vec3<i32>, {}> = array<vec3<i32>, {0}>({});
+{kept} BEAM_FIGURES: array<f32, {}> = array<f32, {2}>({});
 
 fn beam_of(widest: f32) -> i32 {{
     return clamp(i32(round((widest - {WIDEST:?}) / {STEP:?})) - 1, 0, {});
@@ -513,11 +516,31 @@ fn beam_of(widest: f32) -> i32 {{
     )
 }
 
+/// How the shader declares the beams' tables. For Vulkan the shader's translator (naga 30.0.2,
+/// `spill_to_internal_variable`) copies a whole constant array into a variable at each place that
+/// looks a figure up by a number known only as it runs. With the beams' thousands of figures
+/// NVIDIA's compiler (580.196.07) was not done with that after 45 s, and as the engine
+/// has one thread for this on a processor of four cores, nothing was drawn at all. A private
+/// variable is read where it stands. Metal is the other way round: there a private variable is
+/// filled anew for each pixel, and a constant is read where it stands. The others (DX12, OpenGL)
+/// keep the constants they had: not measured.
+fn tables_kept(on: Backends) -> &'static str {
+    if on == Backends::VULKAN {
+        "var<private>"
+    } else {
+        "const"
+    }
+}
+
 /// Adds the headlamps' beams to the engine's spot lights: the engine's own light pictures
 /// for this need a feature the Mac's graphics lack. A spot whose inner and outer angles are
 /// equal (its scale then is the engine's largest, 10,000) gets the beam; the others stay as
 /// they are.
-fn patch_light_shader(shaders: Option<ResMut<Assets<Shader>>>, mut frames: Local<u32>) {
+fn patch_light_shader(
+    shaders: Option<ResMut<Assets<Shader>>>,
+    adapter: Option<Res<RenderAdapterInfo>>,
+    mut frames: Local<u32>,
+) {
     use bevy::shader::Source;
     // (The engine's shaders are there within the first frames.)
     const LAST: u32 = 600;
@@ -538,9 +561,10 @@ fn patch_light_shader(shaders: Option<ResMut<Assets<Shader>>>, mut frames: Local
         return;
     };
     *frames = LAST;
+    let on = adapter.map_or(Backends::empty(), |a| a.backend.into());
     let text = text.replace(CONE, CONE_AND_BEAM)
         + include_str!("lamp_beam.wesl")
-        + &tables_text(&tables());
+        + &tables_text(&tables(), tables_kept(on));
     if let Some(mut s) = shaders.get_mut(id) {
         s.source = match s.source {
             Source::Wesl(_) => Source::Wesl(text.into()),
@@ -1187,11 +1211,28 @@ mod tests {
         assert!(light.contains("fn beam_share("));
         // Every car's beams are there, and a light's cone says which: no two the same.
         let all = tables();
-        assert!(all.len() >= 2 && light.contains(&tables_text(&all)));
+        assert!(all.len() >= 2 && light.contains(&tables_text(&all, "const")));
         let cones: Vec<_> = all.iter().map(|t| widest(t, &all).to_degrees()).collect();
         for (i, c) in cones.iter().enumerate() {
             let read = ((c - WIDEST) / STEP).round() as usize;
             assert!(read == i + 1 && *c < 80.0, "{c}");
+        }
+    }
+
+    /// On Vulkan the tables are variables, read where they stand, and constants elsewhere.
+    #[test]
+    fn vulkan_reads_the_tables_in_place() {
+        for (on, kept, other) in [
+            (Backends::VULKAN, "var<private>", "const"),
+            (Backends::METAL, "const", "var<private>"),
+            (Backends::DX12, "const", "var<private>"),
+            (Backends::empty(), "const", "var<private>"),
+        ] {
+            let text = tables_text(&tables(), tables_kept(on));
+            for name in ["BEAM_PLACES", "BEAM_FIGURES"] {
+                assert_eq!(text.matches(&format!("\n{kept} {name}: ")).count(), 1);
+            }
+            assert!(!text.contains(other), "{on:?}");
         }
     }
 
@@ -1201,6 +1242,7 @@ mod tests {
     #[test]
     #[ignore = "needs a graphics card"]
     fn a_lamp_gives_what_its_table_says() {
+        use bevy::ecs::system::RunSystemOnce;
         use bevy::render::render_resource::*;
         let all = tables();
         let axis = Vec3::new(0.0, -0.02, -1.0).normalize();
@@ -1225,6 +1267,22 @@ mod tests {
             data.extend(d.extend(widest(all[*k], &all).to_degrees()).to_array());
         }
         let bytes: Vec<u8> = data.iter().flat_map(|x| x.to_le_bytes()).collect();
+        let made = bevy::tasks::block_on(bevy::render::renderer::initialize_renderer(
+            bevy::render::settings::Backends::all(),
+            None,
+            &Default::default(),
+        ));
+        // (The game's own patch goes by the card it runs on.)
+        let kept = tables_kept(made.2.backend.into());
+        let mut shaders = Assets::<Shader>::default();
+        let light = format!("{SPOT}) {{\n    {CONE}\n}}\n");
+        let light = shaders.add(Shader::from_wgsl(light, "light.wgsl"));
+        let mut w = World::new();
+        w.insert_resource(shaders);
+        w.insert_resource(made.2.clone());
+        w.run_system_once(patch_light_shader).unwrap();
+        let patched = w.resource::<Assets<Shader>>().get(&light).unwrap();
+        assert!(patched.source.as_str().contains(&tables_text(&all, kept)));
         let text = format!(
             "@group(0) @binding(0) var<storage, read_write> data: array<vec4<f32>>;
             @compute @workgroup_size(1)
@@ -1234,13 +1292,8 @@ mod tests {
             }}
             {}{}",
             include_str!("lamp_beam.wesl"),
-            tables_text(&all)
+            tables_text(&all, kept)
         );
-        let made = bevy::tasks::block_on(bevy::render::renderer::initialize_renderer(
-            bevy::render::settings::Backends::all(),
-            None,
-            &Default::default(),
-        ));
         let (device, queue) = (&made.0, &made.1);
         let buffer = |usage, bytes: &[u8]| {
             device.create_buffer_with_data(&BufferInitDescriptor {

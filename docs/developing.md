@@ -1924,6 +1924,11 @@ tells every point and line that finds nothing.
 Trees stand at the tops the lidar shows, and the code gives each its kind by chance (`join::things::trees`): in woods 12 % cypresses, of the tops
 over 9 m 45 % umbrella pines, the rest round; round outside woods; low tops scrub; rows in orchards. Two files of ours have a say in it.
 
+No tree but a listed one stands on ground steeper than 60 degrees (`WALL` in `join/things.rs`; our choice): no top, nothing that grows where something
+flat stands, no orchard's row. The lidar shows a cliff's own height as a tree's where its two models put the edge a metre apart, and a
+brick's 2 m ground does not tell that from a tree on a ledge: real ones on a wall go too. The ground is drawn as rock from 48 degrees on
+(`STEEP`); between the two figures trees stand on rock. Of the trees round Arco and Riva 2.1 % go by it (13,116 of 625,665), on the coast 0.3 % (735 of 223,240).
+
 **`assets/overrides/ours/trees.ron`** (`m7_scene::tree_rules`) gives areas shares of the kinds (it has two so far, under Arco's castle rock):
 
 ```ron
@@ -1957,7 +1962,9 @@ A palm as tall as a tall top is a large one: at 22 m its fronds are 8 m long ([t
 [`arco-castle.trees.tsv`](../assets/overrides/open/arco-castle.trees.tsv).
 
 - In the outline the tall trees of the lidar go, and so does what grows where something flat stands that the map does not have. Low bushes and the orchards' rows stay.
-- A listed tree stands where a tall one of the lidar could: not on a road, within 3 m of a house, in water or on what a landmark keeps clear. It is
+- A listed tree stands where a tall one of the lidar could: not on a road, within 3 m of a house, in water or on what a landmark keeps clear. On ground
+  steeper than 60 degrees it does stand, where no other tree may: the list says so, and one that is wrong is put right in the list. Of Arco's 1,602 trees
+  1,486 stand, 28 of them on such ground. It is
   0.8 to 22 m high, whatever the list says, as any tree is.
 - One outside the outline is left out, and the log says how many. Of two lists whose outlines meet, the one of the later file is a fault.
 - A kind without a model in the set is drawn by the code's shape.

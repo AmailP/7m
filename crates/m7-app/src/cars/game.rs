@@ -170,10 +170,11 @@ fn triangles() -> usize {
     1500
 }
 
-/// The longest and the widest vehicle that stands in the lot's bays (length, width) [m]: the bays'
-/// colliders are one box for every kind (`layout::PARKED_HALF`), 0.04 m shorter than this one and as
-/// wide as this and its mirrors.
-const LOT_ROOM: (f64, f64) = (4.28, 1.72);
+/// The longest and the widest vehicle that stands in the lot's bays (length, width) [m]. The bays'
+/// colliders are one box for every kind (`layout::PARKED_HALF`), as wide as this and its mirrors and
+/// 0.10 m shorter: a vehicle's tail stands on the box's aisle end, 0.48 m into a bay of 5 m, and the
+/// longest nose ends 0.18 m short of the kerb.
+const LOT_ROOM: (f64, f64) = (4.34, 1.72);
 
 impl Parked {
     pub fn spec(&self) -> VehicleSpec {
