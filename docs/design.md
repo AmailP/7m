@@ -119,18 +119,22 @@ and the lower spring seat from the coil's free length.
   the axle, unassisted, no anti-roll bar. Rear: rigid axle on 715 mm longitudinal leaf
   springs with separate dampers behind the axle; its bump rubbers and droop limit act on
   the leaves' line over the seats (see Suspension). Front discs, rear drums with the rear
-  brake a fixed proportion of the front (no pressure limiting valve modelled), no ABS.
+  brake a fixed proportion of the front (no pressure limiting valve modelled: a parts
+  listing names a regulator for the family, no figure of it was found), no ABS. From
+  100 km/h a rear wheel locks first up to 0.7 of the pedal (50 m, 0.78 g on average), a
+  front one on a harder pedal; the shortest stop is 47.7 m (`tests/camoscio.rs`,
+  `braking_from_100`).
 - Body: unibody as a coarse equivalent beam frame (below), torsional stiffness 5500
   Nm/deg between the axle planes (inside a secondary source's 4500-6000; no primary
   figure was found).
 
 ## Vehicle data (la Piera: `assets/cars/piera/car.ron`)
 
-A small, rounded, rear-engined two-door la Piera of the 1960s (the 1965-72 version).
+A small, rounded, rear-engined two-door city car of the 1960s (the 1965-72 version).
 Its file gives every figure with the kind of source it comes from beside it
 (specification database or encyclopaedia, parts catalogue, sale listing,
 later magazine review, enthusiasts' forum quoting a period road test, workshop figures
-relayed by a reviewer, derived, estimate, assumed); the app cannot select it yet. Few
+relayed by a reviewer, derived, estimate, assumed). Few
 hardware dimensions were found, so most rates come from assumed hardware sized by a
 stated rule; each input stands on its own basis and none is adjusted to a performance
 figure.
@@ -3145,13 +3149,13 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
 `game:` in `assets/cars/berta/car.ron` is the minibus's game side; its limits:
 
 - It is drawn from its file alone (`assets/cars/berta/berta.glb`):
-  4.28 m long as the physics, 1.75 m wide over the panels and bumpers (the published
-  width) and 1.925 m high, on the physics' wheelbase and tracks. It is an original shape
+  4.28 m long as the physics, 1.75 m wide over the bumpers (the published
+  width; 1.72 m across the panels) and 1.925 m high, on the physics' wheelbase and tracks. It is an original shape
   on published outside dimensions, its proportions measured on a dimension drawing
   (which ones: `models/cars/berta/build/001-build.py`). Its sills
   are at the physics' 0.300 m. The parked vans are il Bus's own file (1477 triangles
-  with the wheels, 1.72 m wide, 1.94 m high, sills at 0.24 m).
-- It is 2460 triangles: 1146 the body, 22 the glass, 392 the four wheels and 900 the
+  with the wheels, the same shell drawn separately: 1.71 m across the panels, 1.94 m high, sills at 0.24 m).
+- It is 2630 triangles: 1316 the body, 22 the glass, 392 the four wheels and 900 the
   cabin with its steering wheel, lever and needle.
 - The lowest point of the minibus is the front axle's lower tube (0.22 m, the published 225
   mm), which is drawn only as the physics' links, as dark rods, like every car's

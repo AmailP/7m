@@ -420,14 +420,17 @@ fn braking(set: &str) -> (f64, f64) {
         car.set_motion(Vector3::new(100.0 / 3.6, 0.0, 0.0), Vector3::zeros());
         let x0 = car.cg_position();
         let mut t = 0.0;
-        let mut locked = false;
+        let mut locked = None;
         while car.telemetry().speed > 0.05 && t < 15.0 {
             car.step(DT, &Controls { brake: pedal, ..Default::default() });
-            locked |= car.telemetry().wheels.iter().any(|w| w.spin_speed.abs() < 0.5 && car.telemetry().speed > 3.0);
+            if locked.is_none() && car.telemetry().speed > 3.0 {
+                locked = car.telemetry().wheels.iter().position(|w| w.spin_speed.abs() < 0.5);
+            }
             t += DT;
         }
         let d = (car.cg_position() - x0).norm();
-        println!("{} pedal {pedal:.1}: {d:.1} m in {t:.2} s{}", name(set), if locked { ", wheels locked" } else { "" });
+        let first = locked.map_or(String::new(), |w| format!(", {} locks first", ["front left", "front right", "rear left", "rear right"][w]));
+        println!("{} pedal {pedal:.1}: {d:.1} m in {t:.2} s, mean {:.2} g{first}", name(set), (100.0f64 / 3.6).powi(2) / (2.0 * d * 9.81));
         if d < best.0 {
             best = (d, pedal);
         }
