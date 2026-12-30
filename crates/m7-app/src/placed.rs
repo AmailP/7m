@@ -65,9 +65,8 @@ pub(crate) fn stand(frame: &S2Frame, part: &Part, ground: &dyn Fn([f64; 2]) -> f
     }
 }
 
-/// What is drawn of a part, in the frame: what the drawing (`landmarks_view`, which leaves the turn and the
-/// place to the entity) is held to by the tests, as `landmark_models::Drawn` has it.
-#[cfg(test)]
+/// What is drawn of a part, in the frame, as `landmark_models::Drawn` has it: near by (`landmarks_view`), and in the
+/// ground seen from far (`world_bake::Carried`).
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Surface {
     /// Three a triangle: x and z in the frame, y above the sea [m].
@@ -78,7 +77,6 @@ pub(crate) struct Surface {
 }
 
 /// The part's triangles in the frame. `far`: those of its lighter version, where it has one.
-#[cfg(test)]
 pub(crate) fn triangles(part: &LandmarkPart, at: &Stand, far: bool) -> Surface {
     let drawn = part.drawn(far);
     let corners = drawn.corners.iter().map(|p| at.put(p.map(f64::from)));

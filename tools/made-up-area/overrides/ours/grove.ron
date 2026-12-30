@@ -1,0 +1,7 @@
+// The trees of the made-up village that stand one by one (docs/developing.md, "Which trees grow where").
+(
+    drawn_from: "Made up for a test.",
+    trees: [
+        (label: "a grove over the line between two bricks", list: "grove.trees.tsv", outline: [(47.2009715, -27.3549987), (47.2009715, -27.3542201), (47.2014392, -27.3542201), (47.2014392, -27.3549987)]),
+    ],
+)

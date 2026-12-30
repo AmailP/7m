@@ -1287,8 +1287,7 @@ making (`--scene world --at arco`; on Windows, "Play - Busa, Riva to Arco";
 [real-roads.md](real-roads.md#the-busa-in-the-making) describes it). It has no timed run; the
 centres of Riva and Arco are drivable, every lane of Arco's old town included (a few too
 tight to get through yet). Where the scene bricks carry its model, Arco's castle stands on its rock
-with its towers and walls, which are solid. It is drawn from about 350 m away on `low`, 700 on `medium`
-and 900 on `high`, and not from farther.
+with its towers and walls, which are solid, and shows from 5 km away.
 
 Where the scene bricks carry them, the hill villages of Tusa and Pettineo behind the coast road are places too
 (`--at Tusa`, `--at Pettineo`). No lidar was flown there: the ground is made from a surveyed map, less exact than

@@ -107,14 +107,18 @@ Packages:
   is then started by hand on main (Actions, ci, Run workflow), about $0.25. GitHub keeps
   10 GB of caches; one set of main's is up to 1.6 GB, and past the limit the ones read
   longest ago are removed first.
-  What it does not cover, and stays a local run before a push:
+  What it does not cover. The first three are run on a Mac before every push; the street drives and the web
+  build's link are in the daily full round; the rest is run by hand where a change touches it
+  (`AGENTS.md`, "Running and checking"):
   - the tests whose exact values are of a Mac with Apple silicon. On Linux they compare within
     a tolerance, or one of them nothing, and pass: `the_self_test_prints_the_saved_lines`,
     `the_cypress_is_drawn_as_before`, `what_each_car_draws`, `todays_shaping_is_reproduced`,
     `one_cars_marks_are_the_same_to_the_bit`, `the_lot_is_the_lot_of_today_to_the_bit`,
-    `the_files_are_the_export` and `the_controls_are_calibrated_on_la_scheggias_lock`; and
+    `the_files_are_the_export`, `the_controls_are_calibrated_on_la_scheggias_lock`,
+    `without_a_look_the_ground_is_as_it_was`, `a_changed_colour_is_drawn_without_a_new_start` and, of
+    `m7-scene`, `without_rules_the_trees_are_those_of_before`; and
     `old_jobs_are_forgotten`, which needs a Mac's graphics unit and is not compiled there. A new
-    test of this kind is added here and to the list of `AGENTS.md`, "Running and checking", step 5;
+    test of this kind is added here and to the list of `AGENTS.md`, "Running and checking", step 4;
   - la Scheggia's regression trace, skipped by name in the workflow. Any system can run it
     ("Records and maths libraries" below); its hashes, to the last bit, need a Mac with
     Apple silicon;
@@ -122,7 +126,7 @@ Packages:
     they are 45% of the working time of the game's tests on GitHub's four cores (24
     December 2026; working time is all cores added up), each of them many drives over the
     same ground. They are plain tests, so the full round on the Mac runs them, and so
-    does the list for a merge of main (`AGENTS.md`, "Running and checking", step 5).
+    does the list before a push (`AGENTS.md`, "Running and checking", step 4).
     A test renamed here is renamed there and in the workflow too, or it runs on GitHub again:
 
     | Test | What it holds | Working time |
@@ -135,9 +139,10 @@ Packages:
     -p m7-app -- --ignored village`): every street within `VILLAGE_RADIUS` m, 800 by default,
     of the place of that name in the bricks at DIR, both ways; with `VILLAGE_ONLY=NAME` only
     the drives whose name contains NAME, with `VILLAGE_PROGRESS=1` each drive's start and end
-    on stderr, so that a watch can stop a run whose drive takes too long, with
-    `VILLAGE_WALL_S=N` a drive given up after N s of wall-clock time. The streets of the tests'
-    made-up town are driven on every push;
+    on stderr. The driver's search for a way on ends after a number of poses
+    (`LATTICE_POSES`, `STUCK_POSES` in `village.rs`), not after a time, so a drive ends the same
+    whatever else the machine does. A failing run names each drive that is not clean, with what was wrong and where:
+    latitude and longitude. The streets of the tests' made-up town are driven on every push;
   - what `low` draws in a real place (`M7_WORLD=DIR LOW_NEAR="PLACE;PLACE" cargo test --release
     -p m7-app -- --ignored --nocapture low_keeps_its_budget_round`): the most triangles from a car on any road
     within 500 m of each place, against the limit. The made-up places are counted on every push. And the other `#[ignore]` tests;
@@ -239,7 +244,7 @@ The world scene (a beta; with the lot, the scenes a player drives in, `SceneId::
   folder that holds `osm/` and `open/`, joins every brick there and names each
   place that is wrong: walls, rails and earth on paving a car drives on, ground left deep behind a wall of the
   map (`no_trench_behind_a_wall_of_the_map`), level crossings, railway
-  bridges, no-exit signs, one-way roads, grades, tight bends, road ends, a crossing's signs, and
+  bridges, no-exit signs, one-way roads, grades, steps along a road (`no_road_has_a_step`), tight bends, road ends, a crossing's signs, and
   what differs between two bricks at their line (about half a minute each for 24 bricks, the last one
   minute; `M7_ONLY=TOKEN,...` for some bricks, but for the last one). With the same folder, `cargo test --release -p m7-app -- --ignored NAME` checks the
   tunnels (`every_tunnel_is_open_and_paved`), the starts (`every_start_has_a_free_way_ahead`), the
@@ -281,12 +286,12 @@ The world scene (a beta; with the lot, the scenes a player drives in, `SceneId::
 - **What is put over the bricks** are the files of `assets/overrides/`, in three parts by where they come from: `osm/` (drawn on the map),
   `open/` (read in open data) and `ours/` (our own work), each under terms of its own (`LICENCE.txt`, which begins with
   `packaging/world/v12/LICENCE-overrides.txt` and then credits each survey: a new one is added there by hand). The game reads the files as they are; there is
-  no bake. It takes the models of trees, one for each of the ten kinds, and of the places' files the landmarks ("What stands in a place") and the ground's colours by area ("How the ground looks in an area"). After a change, `cargo run --release -p m7-scene --bin m7-overrides -- list assets/overrides` writes each part's list
+  no bake. It takes the models of trees, one for each of the ten kinds, and of the places' files the landmarks ("What stands in a place") the trees given one by one and the ground's colours by area ("How the ground looks in an area"), and which trees grow where ("Which trees grow where"). After a change, `cargo run --release -p m7-scene --bin m7-overrides -- list assets/overrides` writes each part's list
   again (`files.txt`: path, bytes, checksum), which a test holds to the files; `m7-overrides put assets/overrides SET` checks the folder and copies it into
   a set of format v12, in the place of the one there. Paths are in small letters, digits, `-`, `_` and `.`, and end in `.ron`, `.tsv`, `.json` or `.glb`; `--check-bricks` names any
-  other file, a list that is not the files' and a model the game cannot read. The zip and `scripts/publish-world.sh` take the folder with the set.
+  other file, a list that is not the files' and a model, a rule or a list of trees the game cannot read. The zip and `scripts/publish-world.sh` take the folder with the set.
   To see a change without copying: `7m --scene world --overrides assets/overrides`. In a folder on this disk (that one, or the set's own) a changed file is read again within a
-  second and the chunks shown are drawn anew; one that does not read keeps what was there and is one line in the log until it changes again. That is so for the trees' models and the ground's colours: a changed landmark, a place in a places' file or a file of `osm/` is said once in the log and read at the next start. A zip and an
+  second and the chunks shown are drawn anew; one that does not read keeps what was there and is one line in the log until it changes again. That is so for the trees' models and the ground's colours: a changed landmark, a place in a places' file, a file of `osm/`, the rules for trees or a list of trees is said once in the log and read at the next start. A zip and an
   address are read once a run.
 - **A kind of tree gets a model** by a file `models/KIND.glb` in `ours/` or `open/` (KIND: `round`, `umbrella-pine`, `cypress`, `scrub`, `orchard`, `reeds`, `olive`,
   `citrus`, `palm`, `broom`; `tree_models::KINDS`). Its root has the kind's name and holds two nodes, `near` and `lighter` (the mid detail), and `near` names the other in `m7_lighter`; the
@@ -829,7 +834,8 @@ cargo test --release --workspace      # unit, physics and drivability tests
 CAR=scheggia cargo run -p m7-physics --release --example report     # handling metrics
 ```
 
-`scripts/check.sh` is the round every change passes before it goes up for review. It builds
+`scripts/check.sh` is the full round, run once a day on main and before a release; what a change
+passes before it goes up is shorter (`AGENTS.md`, "Running and checking"). It builds
 the workspace, then runs all tests with the web build beside them, then the self-test; with
 `VILLAGE_NEAR` (and `M7_WORLD`) set, the slow street drives of that place too. `M7_WORLD`
 holds for the whole round, so the tests that skip without bricks run as well. A compiler
@@ -859,8 +865,8 @@ For a targeted test of the game use `--profile quick` with `--bin 7m` (`cargo te
 a test with `--release`, but not for one that measures time. The profile (`Cargo.toml`)
 is release without optimising across crates, with `m7-app` lightly optimised and
 compiled incrementally; like release it has no debug assertions and no overflow checks.
-A test that passes with it has not passed on the build that ships: the full round, in
-release, says that.
+A test that passes with it has not passed on the build that ships: GitHub's jobs and the
+full round, in release, say that.
 
 It builds into `target/quick` (about 4 GB; the first build there compiles Bevy once
 more, about 3 minutes). A changed dependency or profile builds beside the old one, which
@@ -1844,8 +1850,8 @@ them (2.33 MB) and the reader, the release `.wasm` grew by 2.99 MB, from 79.16 t
 ### What stands in a place
 
 A place's file says what of ours stands there (`m7_scene::placed`;
-[the note](superpowers/specs/2026-12-28-overrides-design.md)). The game reads its `places` and the colours of its `look`; `trees`, `ground`, `faces`,
-a look's kind of ground and a part's `shown: Always` are checked and not used yet, which is one line in the log.
+[the note](superpowers/specs/2026-12-28-overrides-design.md)). The game reads its `places`, its `trees` and the colours of its `look`; `ground`, `faces`
+and a look's kind of ground are checked and not used yet, which is one line in the log.
 The files lie in `assets/overrides/open/` and `assets/overrides/ours/`, by the licence group of what they were drawn from,
 and name models and lists of their own part alone. The example is Arco's,
 [`assets/overrides/open/arco-castle.ron`](../assets/overrides/open/arco-castle.ron):
@@ -1854,8 +1860,8 @@ and name models and lists of their own part alone. The example is Arco's,
 |---|---|---|
 | `drawn_from` | a sentence | what the file was drawn from; always there |
 | `places` | `label`, `model`, `parts`, `plan` | a landmark: its model's key, its parts, and the ground it keeps clear of trees and of an open map's houses (an outline, may be left out) |
-| `parts` of a place | `node`, `at`, `heading_deg`, `seat`, `shown` | the model's node; latitude and longitude; the bearing of the model's north from true north, 0 up to 360; `Ground` (the default) or `Height(m above the sea)`, from −500 to 9,000; `Near` (the default) or `Always` |
-| `trees` | `label`, `list`, `outline` | trees given one by one (`.tsv`) in the place of those found in the outline |
+| `parts` of a place | `node`, `at`, `heading_deg`, `seat`, `shown` | the model's node; latitude and longitude; the bearing of the model's north from true north, 0 up to 360; `Ground` (the default) or `Height(m above the sea)`, from −500 to 9,000; `Near` (the default), seen with the near ground alone, or `Always`, as far as 5 km too |
+| `trees` | `label`, `list`, `outline` | trees given one by one (`.tsv`) in the place of the tall ones the lidar shows in the outline ([below](#which-trees-grow-where)) |
 | `ground` | `label`, `kept_from_far` | ground whose shape the far view keeps: the `.json` of its heights, whose corners are its outline |
 | `faces` | `label`, `list` | faces of rock (`.tsv`), for a later stage |
 | `look` | `label`, `colours`, `fade_m`, `ground`, `outline` | how the ground looks in an area ([below](#how-the-ground-looks-in-an-area)) |
@@ -1868,6 +1874,10 @@ row from the south, between four `corners` in latitude and longitude. A node's p
 of the way between them ([how, step by step](../models/landmarks/arco-castle/README.md#the-place)).
 Each cell is cut from its south-west to its north-east corner; a file that says another `cut` is
 refused.
+
+**Seen from far** is a part that its place's file calls `shown: Always`: in its lighter version (`m7_lighter`), out to 5,120 m. The ground within 64 m
+of it is then drawn from far on 8 m cells of the brick's own heights in the place of 64 m ones (the measured ones, and in a hole of the survey the coarser model's, as near by), so nothing more has to be surveyed or written. It adds triangles (Arco's
+castle and its crag about 13,400) and no mesh draw. A part that is small, or among houses, is better left `Near`: at 5 km a pixel of `low` is about 8 m.
 
 **What of the map goes for it** is said in `assets/overrides/osm/<place>.json` (`m7_scene::taken`), since it is drawn on the map: in the
 map's own form, a point takes the building whose outline holds it, a line the free-standing walls that run along it. The example is
@@ -1885,6 +1895,52 @@ brick waits for the models it needs. Over an address, a file that does not answe
 (about 17 s with the pauses between two tries) and left out for that run. To hold a set against the files:
 `M7_WORLD=<bricks> M7_LANDMARKS=$PWD/assets/overrides cargo test --release -p m7-app -- --ignored every_selector_of_a_set`
 tells every point and line that finds nothing.
+
+### Which trees grow where
+
+Trees stand at the tops the lidar shows, and the code gives each its kind by chance (`join::things::trees`): in woods 12 % cypresses, of the tops
+over 9 m 45 % umbrella pines, the rest round; round outside woods; low tops scrub; rows in orchards. Two files of ours have a say in it.
+
+**`assets/overrides/ours/trees.ron`** (`m7_scene::tree_rules`) gives areas shares of the kinds (it has two so far, under Arco's castle rock):
+
+```ron
+(
+    drawn_from: "Our own choice of how a place should look.",
+    areas: [
+        (
+            label: "the olives under the castle",
+            kinds: { "olive": 60, "cypress": 10 },
+            to_m: { "olive": 6.5 },
+            on: Any,
+            outline: [(45.9195, 10.8840), (45.9245, 10.8840), (45.9245, 10.8910), (45.9195, 10.8910)],
+        ),
+    ],
+)
+```
+
+| Field | |
+|---|---|
+| `drawn_from` | what the areas were drawn from; always there |
+| `kinds` | percent of the tall tops by a kind's name, 100 together at the most. What is left keeps the code's kinds in their proportions, those the area names left out; where the area names them all, its shares are all there is. 0 says that a kind does not grow there. `scrub`, `orchard`, `reeds` and `broom` take no share: a share reaches tops of 3 to 22 m |
+| `to_m` | the greatest height of a kind that has a share, over 3 and at most 22 m, by its name; for one that stays small, as an olive. A higher top gets none of that kind, and its share goes to the kinds the code has there, not to the area's others; where that leaves no kind at all, as with a limit on `round` outside woods, the code's own stand there all the same |
+| `on` | `Woods` (the default): the tall tops where the map has woods. `Any`: all of them |
+| `outline` | 3 to 4,096 corners in turn, latitude and longitude; not crossing itself, at most 60 degrees across. Its sides are straight in the region's metres: one some 40 km long along a parallel lies tens of metres off it |
+
+Where areas lie over each other the smallest that has a say in a tree gives it its kind, whole: a small one of `Woods` in a large one of `Any` gives the trees of its woods their kinds, and those of its meadows keep the large one's. An area moves no tree. One that lies nowhere in the set is named in the log.
+A palm as tall as a tall top is a large one: at 22 m its fronds are 8 m long ([the palm](../models/trees/palm/README.md)).
+
+**A list** gives the trees one by one: an entry of `trees` in a places' file names it with its outline. It is a table with tabs between, a first line
+`lat lon height kind`, then a tree a line; lines that begin with `#` are comments. At most 20,000 trees. The example is Arco's,
+[`arco-castle.trees.tsv`](../assets/overrides/open/arco-castle.trees.tsv).
+
+- In the outline the tall trees of the lidar go, and so does what grows where something flat stands that the map does not have. Low bushes and the orchards' rows stay.
+- A listed tree stands where a tall one of the lidar could: not on a road, within 3 m of a house, in water or on what a landmark keeps clear. It is
+  0.8 to 22 m high, whatever the list says, as any tree is.
+- One outside the outline is left out, and the log says how many. Of two lists whose outlines meet, the one of the later file is a fault.
+- A kind without a model in the set is drawn by the code's shape.
+
+The rules are read when a set is opened, a list when a brick that it reaches is joined. Over an address the brick waits for it as for a landmark's model, 10 s from the first
+failure and at the same time as for that; then the lidar's trees stay there, with a line in the log.
 
 ### How the ground looks in an area
 

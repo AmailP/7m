@@ -1087,6 +1087,65 @@ mod tests {
         std::fs::write(&file, first).unwrap();
     }
 
+    /// A landmark seen from far is drawn once wherever the car is: in the middle view's ground while its chunk is not shown, on
+    /// its own while it is, and never both or neither, also while the car comes to it.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn a_landmark_is_drawn_once_at_every_distance() {
+        use bevy::mesh::VertexAttributeValues;
+        const WAIT_S: u64 = 120;
+        let _back = crate::quality::here(crate::quality::Preset::Low);
+        let d = [760.0, 160.0];
+        let root = crate::landmarks::tests::country_with_mill("once", d, "Ground, shown: Always", &[]);
+        let mut w = World::new();
+        let mut sim = crate::road_bricks_tests::in_world(&root, None);
+        let village = |k: usize| crate::world_folders::VILLAGES[k].to_lowercase();
+        sim.place(0, &village(0)).unwrap();
+        crate::lot_brick::tests::settle(&mut sim);
+        let world = sim.world.clone().unwrap();
+        let mut layout = world.layout();
+        let m = crate::made::middle(crate::made::cell());
+        let foot = [m[0] + d[0], m[1] + d[1]];
+        seen(&mut w, sim);
+        let frame = |w: &mut World, layout: &mut crate::layout::Layout| {
+            let p = w.resource::<crate::SimRes>().0.ground_place();
+            world.pump(p, layout);
+            w.run_system_cached(show).unwrap();
+            w.run_system_cached(crate::landmarks_view::show).unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        };
+        // How often it is drawn on its own, and in the ground: its top, 9 m over its foot, the earth's curve taken off.
+        let drawn = |w: &mut World| -> [usize; 2] {
+            let own = w.query_filtered::<Entity, With<crate::landmarks_view::LandmarkEntity>>().iter(w).count();
+            let mids: Vec<(Entity, [f64; 3])> = w.resource::<WorldView>().mids.values().map(|m| (m.entity, m.of.reference)).collect();
+            let tops = |(e, r): &(Entity, [f64; 3])| {
+                let Some(VertexAttributeValues::Float32x3(p)) = w.get::<Mesh3d>(*e).and_then(|m| w.resource::<Assets<Mesh>>().get(&m.0)).and_then(|m| m.attribute(Mesh::ATTRIBUTE_POSITION)) else { return 0 };
+                p.iter().filter(|p| (p[0] as f64 + r[0] - foot[0]).hypot(p[2] as f64 + r[2] - foot[1]) < 3.0 && p[1] > 38.0).count()
+            };
+            [own, usize::from(mids.iter().map(tops).sum::<usize>() > 0)]
+        };
+        let t0 = Instant::now();
+        while drawn(&mut w) != [0, 1] {
+            frame(&mut w, &mut layout);
+            assert!(t0.elapsed().as_secs() < WAIT_S, "not seen from far: {:?}", drawn(&mut w));
+        }
+        assert!(!world.renewing());
+        w.resource_mut::<crate::SimRes>().0.place(0, &village(1)).unwrap();
+        let (t0, mut frames) = (Instant::now(), 0);
+        loop {
+            frame(&mut w, &mut layout);
+            frames += 1;
+            let n = drawn(&mut w);
+            assert_eq!(n[0] + n[1], 1, "{n:?} in frame {frames}");
+            if n == [1, 0] {
+                break;
+            }
+            w.resource_mut::<crate::SimRes>().0.advance(0.0, &Default::default());
+            assert!(t0.elapsed().as_secs() < WAIT_S, "not near");
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     /// Another colour saved while the car stands still: the near ground, whole and in bricks, the middle and the far view have
     /// it, and in no frame between is anything gone that was shown: each is replaced when the new one is there. A landmark,
     /// which is shown with its chunk, stays too, the same one. And what takes another's place says which parked cars it

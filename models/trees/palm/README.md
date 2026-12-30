@@ -43,4 +43,4 @@ The materials are `foliage_palm`, sRGB (0.30, 0.46, 0.20), which the game shades
 (0.50, 0.42, 0.32), which it does not. Both are written as linear RGB, not metallic and fully rough.
 
 The game would draw the palms of a set of scene bricks from this file where the set has it in its `overrides/`. No set has a tree of
-this kind yet: the bricks' trees are of kinds 0 to 4 (`m7_scene::join::things`).
+this kind yet: a rule for an area or a list of single trees can give it one (`docs/developing.md`, "Which trees grow where").

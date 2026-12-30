@@ -58,6 +58,13 @@ pub fn fault(ring: &[Corner]) -> Option<String> {
     None
 }
 
+/// Does one of two outlines lie over the other, or touch it?
+pub fn over(a: &[Corner], b: &[Corner]) -> bool {
+    let sides = |r: &[Corner]| -> Vec<[Corner; 2]> { (0..r.len()).map(|i| [r[i], r[(i + 1) % r.len()]]).collect() };
+    let met = sides(a).iter().any(|s| sides(b).iter().any(|t| meet(s[0], s[1], t[0], t[1])));
+    met || a.first().is_some_and(|p| holds(b, *p)) || b.first().is_some_and(|p| holds(a, *p))
+}
+
 /// Is `p` inside?
 pub fn holds(ring: &[Corner], p: Corner) -> bool {
     let mut inside = false;

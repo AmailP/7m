@@ -278,6 +278,14 @@ fn post_of(f: &S2Frame, x: f64, z: f64) -> P2 {
     [ll[1] * POSTS, -ll[0] * POSTS]
 }
 
+/// The height of a node of the frame's 2 m grid as brick ground `g` alone has it [m]: measured, or in a hole the coarser
+/// model's, by the rule of [`Land::new`]. None where neither has one (open water). Of a hole at a brick's side the posts past
+/// it are the brick's beside it, and not asked.
+pub fn height_of(g: &Ground, f: &S2Frame, i: i64, k: i64) -> Option<f64> {
+    let measured = g.nodes.get(i, k).map(|h| h as f64 * 0.01);
+    measured.or_else(|| between(&g.posts, post_of(f, i as f64 * NODE, k as f64 * NODE)))
+}
+
 /// The height between the posts at hand round a place among them [m].
 fn between(posts: &m7_open_format::Nodes, [u, v]: P2) -> Option<f64> {
     let (i, k) = (u.floor(), v.floor());
