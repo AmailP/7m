@@ -263,6 +263,9 @@ pub fn note_lines(
     let mut out = vec![
         crate::notes::note_line(k, &pin, view.size, &hit),
         format!("note {k} place: {}", n.place.line()),
+    ];
+    out.extend(n.place.latlon.map(|at| crate::notes::lat_lng_line(k, at)));
+    out.push(
         format!(
             "note {k} view: {taken}eye {} | target {} | shots line {} {},{},{},free look {},{}",
             xyz(eye),
@@ -274,7 +277,7 @@ pub fn note_lines(
             xyz(eye),
             xyz(target)
         ),
-    ];
+    );
     if let Some(late) = late {
         out.push(format!("note {k} picture: {late}"));
     }
@@ -611,6 +614,7 @@ mod tests {
             "\nnotes: 2\n",
             "\nnote 1: pixel 800,450 of 1600x900; ground -68623.05,2.95,-36567.98 (",
             "\nnote 1 place: course coast | km 24.105 | 3.2 m off | way main | street Via Roma | lat 38.038315 lon 14.020064\n",
+            "\nnote 1 lat lng: 38.038315, 14.020064\n",
             "\nnote 1 view: picture shot-1-note-1.png | eye 100.00,60.00,-200.00 | target 130.00,60.00,-200.00 | shots line shot-1-note-1-repro.png -68623.05,-36567.98,0.00,free look 100.00,60.00,-200.00,130.00,60.00,-200.00\n",
             "\nnote 1 picture: not taken yet\n",
             "\nnote 1 building: the ray passed through a building 14.2 m before the ground\n",

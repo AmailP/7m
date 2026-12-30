@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Every picture the game saves says where it was taken**: latitude, longitude and compass heading at the bottom edge, clear of
+  the dials and cards, ready to paste into a map. The `.txt` beside a screenshot has them for the car, the camera and each
+  note, and so has the line copied to the clipboard.
 - Beaches are a thin layer of loose sand over firm, damp sand, no longer loose sand without a bottom. Every car pulls away
   on them, and gets going again after spinning its wheels; before, hardly any did. They roll more freely there; the
   five cars measured need 3 to 8 m more to stop from 50 km/h. The off-road area's sand is as deep as it was.

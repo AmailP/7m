@@ -181,6 +181,7 @@ mod overrides;
 mod overrides_watch;
 mod parking;
 mod paths;
+mod picture;
 mod placed;
 mod pushed;
 mod pushed_view;
@@ -274,7 +275,6 @@ mod world_store;
 mod world_view;
 
 use bevy::prelude::*;
-use bevy::render::view::screenshot::{save_to_disk, ScreenshotCaptured};
 use bevy::window::{MonitorSelection, PresentMode, WindowMode, WindowResolution};
 use controls::shaping::RawInput;
 use sim::Sim;
@@ -392,7 +392,6 @@ fn shot_list_driver(
     mut list: ResMut<ShotList>,
     mut sim: ResMut<SimRes>,
     mut cams: Query<(&views::ViewId, &mut camera::CamState)>,
-    offscreen: Res<camera::OffscreenTarget>,
     mut car: Query<&mut Visibility, With<car_view::CarVisual>>,
     mut exit: MessageWriter<AppExit>,
 ) {
@@ -467,12 +466,7 @@ fn shot_list_driver(
             if list.frame >= list.frames {
                 list.flag.store(false, Ordering::SeqCst);
                 let flag = list.flag.clone();
-                commands
-                    .spawn(offscreen.screenshot())
-                    .observe(save_to_disk(shot[0].clone()))
-                    .observe(move |_: On<ScreenshotCaptured>| {
-                        flag.store(true, Ordering::SeqCst);
-                    });
+                picture::save(&mut commands, &shot[0], move || flag.store(true, Ordering::SeqCst));
                 (list.phase, list.frame) = (2, 0);
             }
         }
@@ -1232,7 +1226,7 @@ fn run(args: Vec<String>) {
             flag: Default::default(),
             failed: false,
         })
-        .add_systems(Last, (camera::leave_the_hud_out, shot_list_driver));
+        .add_systems(Last, (camera::leave_the_hud_out, shot_list_driver).before(picture::take));
     } else if let Some(path) = screenshot {
         let image = Image::new_target_texture(
             width,
@@ -1251,7 +1245,7 @@ fn run(args: Vec<String>) {
             done_at: None,
         })
         .init_resource::<ScreenshotDone>()
-        .add_systems(Last, screenshot_driver);
+        .add_systems(Last, screenshot_driver.before(picture::take));
     }
     #[cfg(target_arch = "wasm32")]
     web::install(&mut app);
@@ -1382,7 +1376,6 @@ fn screenshot_driver(
     done: Res<ScreenshotDone>,
     rate: Res<PhysRate>,
     sim: Res<SimRes>,
-    offscreen: Res<camera::OffscreenTarget>,
     mut exit: MessageWriter<AppExit>,
 ) {
     // The streamed scene around the car first (at most ~30 s of frames).
@@ -1403,12 +1396,7 @@ fn screenshot_driver(
             rate.hz,
             sim.0.ticks as f64 * sim::DT
         );
-        commands
-            .spawn(offscreen.screenshot())
-            .observe(save_to_disk(plan.path.clone()))
-            .observe(move |_: On<ScreenshotCaptured>| {
-                flag.store(true, std::sync::atomic::Ordering::SeqCst);
-            });
+        picture::save(&mut commands, &plan.path, move || flag.store(true, std::sync::atomic::Ordering::SeqCst));
     }
     if plan.taken && plan.done_at.is_none() && done.0.load(std::sync::atomic::Ordering::SeqCst) {
         plan.done_at = Some(plan.frame);

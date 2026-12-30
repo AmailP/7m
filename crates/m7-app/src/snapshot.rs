@@ -16,6 +16,7 @@
 use crate::camera::{CamState, MainCamera};
 use crate::controls::driver::read_keyboard;
 use crate::controls::players::players;
+use crate::picture::{compass, lat_lng};
 use crate::views::ViewId;
 use crate::{SimRes, UiCapture};
 use bevy::prelude::*;
@@ -27,6 +28,7 @@ pub struct SnapshotPlugin;
 impl Plugin for SnapshotPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(Update, snapshot_system.after(crate::Stage::Camera))
+            .add_systems(Last, crate::picture::take)
             .add_plugins(crate::notes::NotesPlugin);
     }
 }
@@ -47,8 +49,13 @@ pub struct Record {
     pub road: Option<String>,
     /// Car (chassis) position, world x east, y up, z south [m], and heading [deg].
     pub car: [f64; 4],
+    /// The car on the earth: latitude, longitude [deg], and its compass heading [deg].
+    pub car_at: Option<[f64; 2]>,
+    pub car_heading: Option<f64>,
     pub cam_mode: String,
     pub eye: [f64; 3],
+    /// The camera on the earth: latitude, longitude [deg].
+    pub eye_at: Option<[f64; 2]>,
     pub target: [f64; 3],
     pub fov_deg: f64,
     pub quality: String,
@@ -137,8 +144,9 @@ impl Record {
 
     /// The compact line for the clipboard (pasted into a chat).
     pub fn clip_line(&self) -> String {
+        let at = self.car_at.map_or(String::new(), |p| format!(" at {}", lat_lng(p)));
         format!(
-            "7m shot {} car {},{},{} cam {}>{} file {}",
+            "7m shot {}{at} car {},{},{} cam {}>{} file {}",
             self.scene,
             f2(self.car[0]),
             f2(self.car[2]),
@@ -173,6 +181,8 @@ impl Record {
             ),
         ));
         l.push(("car yaw deg", f2(self.car[3])));
+        l.extend(self.car_at.map(|p| ("car lat lng", lat_lng(p))));
+        l.extend(self.car_heading.map(|d| ("car heading", compass(d))));
         if let Some(t) = self.sky_time {
             l.push(("sky time", format!("{} (Rome)", sky_stamp(t).0)));
         }
@@ -188,6 +198,7 @@ impl Record {
         ));
         l.push(("camera", self.cam_mode.clone()));
         l.push(("camera eye", xyz(self.eye)));
+        l.extend(self.eye_at.map(|p| ("camera lat lng", lat_lng(p))));
         l.push(("camera target", xyz(self.target)));
         l.push(("field of view deg", format!("{:.0}", self.fov_deg)));
         l.push(("window", format!("{}x{}", self.size[0], self.size[1])));
@@ -265,7 +276,8 @@ pub(crate) fn snapshot_system(
     ),
     clipboard: Option<ResMut<bevy::clipboard::Clipboard>>,
     // (The cards the player takes notes on: the records pane and "Who's driving?".)
-    (pane, prompt, typing): (
+    (globe, pane, prompt, typing): (
+        Option<Res<crate::globe::Globe>>,
         Option<Res<crate::records_pane::RecordsPane>>,
         Option<Res<crate::name_prompt::NamePrompt>>,
         Option<Res<crate::esc::Typing>>,
@@ -312,21 +324,10 @@ pub(crate) fn snapshot_system(
     };
     let s = &sim.0;
     // The car as shown: the replayed one while replaying, else the live one.
-    let (pos, rot) = match rewind.shown() {
-        Some(v) => (v.world, v.chassis.q),
-        None => {
-            let p = s.cars[0].car.chassis_pose();
-            let q = p.rotation;
-            let t = p.translation.vector;
-            (
-                [t.x, t.y, t.z],
-                Quat::from_xyzw(q.i as f32, q.j as f32, q.k as f32, q.w as f32),
-            )
-        }
-    };
-    let f = rot * Vec3::X;
-    let yaw = (-f.z as f64).atan2(f.x as f64).to_degrees();
+    let (pos, yaw) = crate::picture::car(s, Some(&rewind));
     let eye = crate::origin::to_world(tf.translation);
+    // (Over the globe the picture is the globe's own camera's.)
+    let globe = globe.filter(|g| g.open).map(|g| g.view);
     // 30 m ahead; straight down (top-down) nudged towards the view's up so a camera with
     // a world-up of +Y (the `--shots` look camera) keeps the same heading.
     let fwd = tf.forward().as_vec3();
@@ -360,13 +361,18 @@ pub(crate) fn snapshot_system(
         } else {
             s.route_readout(0)
         },
-        car: [pos[0], pos[1], pos[2], yaw],
-        cam_mode: if cam.fixed.is_some() {
+        car: [pos[0], pos[1], pos[2], yaw.to_degrees()],
+        car_at: crate::picture::on_earth(s, [pos[0], pos[2]]),
+        car_heading: crate::picture::heading(s, [pos[0], pos[2]], yaw),
+        cam_mode: if globe.is_some() {
+            "globe".into()
+        } else if cam.fixed.is_some() {
             "fixed (--shots look)".into()
         } else {
             cam.mode.label().to_string()
         },
         eye,
+        eye_at: globe.map(|v| [v.lat, v.lon]).or_else(|| crate::picture::on_earth(s, [eye[0], eye[2]])),
         target,
         fov_deg,
         quality: gfx.label(),
@@ -380,7 +386,7 @@ pub(crate) fn snapshot_system(
         lamps: s.cars[0].lamps,
     };
     let captured = Arc::new(AtomicBool::new(false));
-    let saved = save(&mut commands, &mut rec, offscreen.as_deref(), &captured);
+    let saved = save(&mut commands, &mut rec, &captured);
     if saved.is_none() {
         rec.png = "none".into();
     }
@@ -436,6 +442,7 @@ pub(crate) fn snapshot_system(
         crate::notes::Shot {
             rec,
             view,
+            globe,
             terrain: s.terrain.clone(),
             clean,
             toast: msg,
@@ -451,10 +458,8 @@ pub(crate) fn snapshot_system(
 fn save(
     commands: &mut Commands,
     rec: &mut Record,
-    offscreen: Option<&crate::camera::OffscreenTarget>,
     captured: &Arc<AtomicBool>,
 ) -> Option<String> {
-    use bevy::render::view::screenshot::{save_to_disk, Screenshot, ScreenshotCaptured};
     let dir = shots_dir();
     if let Err(e) = std::fs::create_dir_all(&dir) {
         warn!("snapshot: cannot create {}: {e}", dir.display());
@@ -471,16 +476,8 @@ fn save(
         warn!("snapshot: cannot write {}: {e}", txt.display());
         return None;
     }
-    // (An offscreen run has its picture in an image, not the window.)
-    let shot = match offscreen {
-        Some(o) => o.screenshot(),
-        None => Screenshot::primary_window(),
-    };
     let flag = captured.clone();
-    commands
-        .spawn(shot)
-        .observe(save_to_disk(png.clone()))
-        .observe(move |_: On<ScreenshotCaptured>| flag.store(true, Ordering::SeqCst));
+    crate::picture::save(commands, &png, move || flag.store(true, Ordering::SeqCst));
     info!("snapshot: {} and {}", png.display(), txt.display());
     Some(rec.png.clone())
 }
@@ -489,7 +486,6 @@ fn save(
 fn save(
     _: &mut Commands,
     _: &mut Record,
-    _: Option<&crate::camera::OffscreenTarget>,
     _: &Arc<AtomicBool>,
 ) -> Option<String> {
     None
@@ -610,8 +606,11 @@ mod tests {
             station: Some(12_345.6),
             road: Some("km 12.3".into()),
             car: [-1234.567, 12.3, 456.789, 101.25],
+            car_at: Some([38.000_31, 14.278_17]),
+            car_heading: Some(348.6),
             cam_mode: "chase".into(),
             eye: [-1240.0, 14.5, 460.0],
+            eye_at: Some([38.000_28, 14.278_11]),
             target: [-1215.5, 12.25, 442.75],
             fov_deg: 62.0,
             quality: "high (auto)".into(),
@@ -689,7 +688,7 @@ mod tests {
         );
         assert_eq!(
             r.clip_line(),
-            "7m shot world car -1234.57,456.79,101.25 cam \
+            "7m shot world at 38.000310, 14.278170 car -1234.57,456.79,101.25 cam \
              -1240.00,14.50,460.00>-1215.50,12.25,442.75 file shot-20261214-153012.png"
         );
         let s = r.sidecar();
@@ -698,6 +697,9 @@ mod tests {
             "road km: 12.346\n",
             "car x y z: -1234.57 12.30 456.79\n",
             "car yaw deg: 101.25\n",
+            "car lat lng: 38.000310, 14.278170\n",
+            "car heading: 349°\n",
+            "camera lat lng: 38.000280, 14.278110\n",
             "camera target: -1215.50,12.25,442.75\n",
             "command: echo 'shot-20261214-153012-repro.png ",
             "7m --scene world --size 1600x900 --time 2026-12-17T16:46 --shots \

@@ -192,6 +192,11 @@ impl View {
         g::ray_hit(from_space(eye.map(|v| v / R)), from_space(dir))
     }
 
+    /// The latitude and longitude under the pixel `px` of a picture `size` of this view.
+    pub fn at(self, px: [f64; 2], size: [u32; 2]) -> Option<[f64; 2]> {
+        self.pick(px[0], px[1], size[0] as f64, size[1] as f64).map(m7_scene::s2cell::latlon_of_xyz)
+    }
+
     /// Where a place (a direction, S2's axes) is in the view, in points from its top left
     /// corner; None on the far side of the earth. The inverse of [`View::pick`]. It may be
     /// outside the view.
@@ -430,6 +435,11 @@ fn car_place(sim: &crate::sim::Sim, rewind: Option<&crate::telemetry::Rewind>, l
         Some(v) => [v.world[0], v.world[2]],
         None => sim.ground_place(),
     };
+    on_earth(sim, p, lot)
+}
+
+/// Where the point (x, z) of the scene's metres is on the earth (a direction, S2's axes), as `car_place`.
+pub fn on_earth(sim: &crate::sim::Sim, p: [f64; 2], lot: impl FnOnce() -> Option<[f64; 2]>) -> Option<[f64; 3]> {
     match &sim.world {
         Some(w) => Some(w.frame.xyz(p[0], p[1])),
         None => lot().map(|at| crate::lot_brick::on_earth(at, p)),
@@ -2717,6 +2727,11 @@ mod tests {
         let km = g::angle(east, v.middle()) * R;
         assert!((km - 100.0 * v.km_per_point(h)).abs() < 0.01 * km, "{km}");
         assert!(View::START.pick(0.0, 0.0, w, h).is_none());
+        // A note's pixel, the same as latitude and longitude.
+        let size = [w as u32, h as u32];
+        let [lat, lon] = v.at([w / 2.0, h / 2.0], size).unwrap();
+        assert!((lat - v.lat).abs() < 1e-6 && (lon - v.lon).abs() < 1e-6);
+        assert!(View::START.at([0.0, 0.0], size).is_none());
         assert!(View::START.cap(w, h) < std::f64::consts::FRAC_PI_2);
         assert!((v.cap(w, h) * R - 100.0 * v.km_per_point(h) * (8.0f64.hypot(4.5))).abs() < 0.2);
     }

@@ -1508,6 +1508,31 @@ impl CourseMap {
         out
     }
 
+    /// What the middle of the picture shows: its ground's place (x, z), and how the camera is turned.
+    /// Before the ground there is read it is the point the camera was sent to; flown elsewhere, the
+    /// ground is taken as level at the course's nearest height, so the place is a rough one. With the
+    /// sky in the middle, or that level met too flat to say where, it is the camera's own.
+    pub fn middle(&self, sim: &crate::sim::Sim) -> ([f64; 2], DQuat) {
+        let ground = self.view.as_ref().and_then(|v| {
+            let [x, y, w, h] = v.rect;
+            match meets(sim, v, [x + 0.5 * w, y + 0.5 * h]) {
+                Meets::Ground(p) => Some([p[0], p[2]]),
+                _ => None,
+            }
+        });
+        let (p, f) = (self.eye.pos, self.eye.forward());
+        let level = |y: f64| {
+            let down = (p.y - y).max(0.0) / -f.y;
+            [p.x + f.x * down, p.z + f.z * down]
+        };
+        let far = || {
+            let first = (f.y < -0.1).then(|| level(self.floor))?;
+            let by = self.chart.as_ref().and_then(|c| c.drawn.height_by(first));
+            Some(by.map_or(first, level))
+        };
+        (ground.or(self.aim.map(|a| a.at)).or_else(far).unwrap_or([p.x, p.z]), self.eye.rot)
+    }
+
     fn view_of(&self, pic: Pic) -> Option<&View> {
         self.pics.iter().find(|t| t.pic == pic).map(|t| &t.view)
     }
@@ -1709,7 +1734,6 @@ fn pictures(
     mut map: ResMut<CourseMap>,
     sim: Res<crate::SimRes>,
     time: Res<Time<Real>>,
-    offscreen: Option<Res<OffscreenTarget>>,
     clipboard: Option<ResMut<bevy::clipboard::Clipboard>>,
 ) {
     let map = &mut *map;
@@ -1741,7 +1765,6 @@ fn pictures(
             &sim.0,
             time.delta_secs_f64(),
             &mut commands,
-            &offscreen,
         ) {
             map.picture = Some(p);
         }
@@ -1760,9 +1783,7 @@ fn take(
     sim: &crate::sim::Sim,
     dt: f64,
     commands: &mut Commands,
-    offscreen: &Option<Res<OffscreenTarget>>,
 ) -> bool {
-    use bevy::render::view::screenshot::{save_to_disk, Screenshot, ScreenshotCaptured};
     let Some((dir, base)) = map.set.clone() else {
         return true;
     };
@@ -1784,25 +1805,17 @@ fn take(
             return true;
         };
         p.then = Some((seen, text::marks(&map.notes, pic)));
-        let shot = match offscreen.as_deref() {
-            Some(o) => o.screenshot(),
-            None => Screenshot::primary_window(),
-        };
         // (Beside the file it replaces, and in its place once it is whole.)
         let part = file.with_extension("part.png");
         let _ = std::fs::remove_file(&part);
-        let mut save = save_to_disk(part.clone());
         let state = p.file.clone();
-        commands
-            .spawn(shot)
-            .observe(move |shot: On<ScreenshotCaptured>| {
-                save(shot);
-                let there = whole(&part) && std::fs::rename(&part, &file).is_ok();
-                if !there {
-                    let _ = std::fs::remove_file(&part);
-                }
-                state.store(if there { SAVED } else { NOT_SAVED }, Ordering::SeqCst);
-            });
+        crate::picture::save(commands, part.clone(), move || {
+            let there = whole(&part) && std::fs::rename(&part, &file).is_ok();
+            if !there {
+                let _ = std::fs::remove_file(&part);
+            }
+            state.store(if there { SAVED } else { NOT_SAVED }, Ordering::SeqCst);
+        });
         p.asked = Some(0);
         return false;
     };
@@ -2870,7 +2883,7 @@ pub(crate) mod tests {
             for _ in 0..2 {
                 w.run_system_once(pictures).unwrap();
             }
-            w.flush();
+            w.run_system_once(crate::picture::take).unwrap();
             let mut q = w.query_filtered::<Entity, With<Screenshot>>();
             q.single(w).unwrap()
         };
