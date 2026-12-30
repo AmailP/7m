@@ -5,7 +5,7 @@
 //! mid-wheelbase on the centreline at design ride height. Corner geometry is given for
 //! the right-hand side and mirrored.
 
-pub use crate::axle::{Axle, DeDion, DoubleWishbone, FourLink, Joint, LeafAxle, MacPherson, SemiTrailing, SeparateDamper, SteeredLeafAxle, StrutFriction, Suspension, SwingAxle, TransverseLeaf, TwinTrailingArm, TwistBeam};
+pub use crate::axle::{Axle, DeDion, DoubleWishbone, FourLink, Joint, LeafAxle, MacPherson, PanhardAxle, SemiTrailing, SeparateDamper, SteeredLeafAxle, StrutFriction, Suspension, SwingAxle, TransverseLeaf, TwinTrailingArm, TwistBeam};
 use serde::{Deserialize, Serialize};
 use crate::driveline::{BrakeParams, DriveLayout, DrivelineParams};
 use crate::engine::EngineParams;

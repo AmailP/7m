@@ -1,0 +1,7 @@
+  la Cassapanca launch: 3 s full throttle -> 38.4 km/h in gear 1, at x = -65.8 m, rear wheel slip up to 3.80 (over 0.3 for 0.12 s); traction aid off: 41.5 km/h, slip up to 4.82 (over 0.3 for 1.94 s)
+  la Cassapanca slalom: 7 cones 10 m apart at 23 km/h in 23.0 s, peak lateral 0.75 g, off the line by up to 0.26 m, 0.01 m off the centre line after the last cone, cones touched 0
+  la Cassapanca brake: 0-80 km/h in 8.1 s, stop in 32.3 m (2.8 s), wheels locked (FL FR RL RR) [1, 1, 0, 1] in the order FR at 0.20 s, FL at 0.20 s, RR at 0.70 s, heading at rest -0.7 deg (straight ahead: 0)
+  la Cassapanca constant radius 16 m: held up to 0.86 g within 1 m of the line, at most 4.0 m wide; ended 4 m wide after 34.1 s; inside rear wheel slip up to 0.19 (at 0.80 g; over 0.3 for 0.0 s)
+  la Cassapanca speed bump 30 km/h: 7.2 s, max 28.5 km/h, wheel ground max [0.060 0.060 0.060 0.060] m, peak Fz [7067 6675 7969 7569] N, underbody 0 N, end (1.4, 48.2) up 1.000, origin -0.003 m above ground
+  la Cassapanca square 120 mm kerb at walking pace, front wheels: 8.0 s, max 4.6 km/h, wheel ground max [0.120 0.120 0.000 0.000] m, peak Fz [5946 5537 4847 4118] N, underbody 0 N, end (88.0, 15.5) up 0.999, origin -0.058 m above ground
+  la Cassapanca totals: 104.8 s simulated, max speed 80 km/h, max lat 0.88 g, lowest frame node 0.092 m, max beam strain 9.7e-5, NaN resets 0, physics faults 0

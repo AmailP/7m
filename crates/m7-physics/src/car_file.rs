@@ -671,7 +671,7 @@ impl CarFile {
         add("chassis: contact:", Named::Pair, c.contact.points.iter().map(|q| q.0.as_str()).chain(c.contact.skin.iter().map(|q| q.0.as_str())).collect());
         for (end, axle) in [("front", &p.front), ("rear", &p.rear)] {
             for (field, n) in axle.suspension.node_names() {
-                add(&format!("{end} suspension: {field}"), if matches!(field, "windup_node" | "box_node") { Named::One } else { Named::Pair }, vec![n]);
+                add(&format!("{end} suspension: {field}"), if matches!(field, "windup_node" | "box_node" | "panhard_node") { Named::One } else { Named::Pair }, vec![n]);
             }
         }
         for (place, on) in self.mounts() {

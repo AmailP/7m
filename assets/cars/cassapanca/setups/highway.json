@@ -1,0 +1,7 @@
+{
+  "car": "cassapanca",
+  "values": {
+    "tyre.front.pressure": 2.5,
+    "tyre.rear.pressure": 2.5
+  }
+}

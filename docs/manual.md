@@ -9,7 +9,7 @@ what the help has no room for. Building, testing and the developer tools are in
 
 ## Choosing a car
 
-Fourteen cars can be driven:
+Fifteen cars can be driven:
 
 - **la Scheggia**, the roadster (barchetta; the default): a light open-wheeler with a spaceframe, a 2.0 l (or
   1.6 l) twin-cam, five gears, rear drive with a limited-slip differential;
@@ -71,6 +71,10 @@ Fourteen cars can be driven:
 - **la Briciola** (utilitaria sport), the smallest: a square two-door saloon of 1964, 3.05 m long and about 715 kg with its driver, a 1275 cc pushrod four of
   76 bhp across the front, four gears, front drive, rubber cones for springs and no anti-roll bars, front discs and rear drums with a
   servo, 145 R10 tyres. Left-hand drive. It tops out at about 164 km/h, corners at about 0.74 g and rolls about 9 degrees per g.
+- **la Cassapanca** (familiare), the long square estate: a five-door of 1987, 4.84 m long and about 1450 kg with its driver, a 2.3 litre four of
+  115 PS, five gears, rear drive, struts in front, a live axle on trailing arms, coils and a Panhard rod behind, discs all round,
+  assisted steering, 185 R14 tyres. Left-hand drive. It tops out at about 179 km/h, corners at about 0.7 g and rolls about
+  11 degrees per g.
 
 La Lepre, la Scatoletta, la Zeppa and la Codamozza have a chapter together, [four cars](#la-lepre-la-scatoletta-la-zeppa-and-la-codamozza), and the cars
 after il Soffione [another](#the-newest-cars).
@@ -83,10 +87,10 @@ and hold there beyond, while the rim slides through them. Parked cars are empty.
 Change car with O (the next car; remappable, **next car** in the Keyboard tab), with the
 **Car** row at the top of the drawer's **Engine & setups** tab, or for one run with
 `7m --car NAME`: `scheggia`, `camoscio`, `piera`, `peperina`, `paciosa`, `berta`, `gipippa`, `lepre`,
-`scatoletta`, `zeppa`, `codamozza`, `soffione`, `visiera` or `briciola` (the web build:
+`scatoletta`, `zeppa`, `codamozza`, `soffione`, `visiera`, `briciola` or `cassapanca` (the web build:
 `?car=NAME`).
 O goes la Scheggia, il Camoscio, la Piera, la Peperina, la Paciosa, la Berta, la Gipippa, la Lepre, la Scatoletta, la Zeppa,
-la Codamozza, il Soffione, la Visiera, la Briciola, and round.
+la Codamozza, il Soffione, la Visiera, la Briciola, la Cassapanca, and round.
 The new car takes the old one's place: where it stood, facing the same way, stopped, on
 its default setup, set down on the ground there (on a road scene and in the places
 outside the lot from a little higher, so no wheel starts below a slope or a bump; on a
@@ -522,10 +526,14 @@ one run. The first of each is the car as it comes:
 |---|---|---|---|
 | la Visiera | `190`, 190 PS; `240`, 240 PS, the rally tune | `70`; `50` (205/50 R15 in front, 225/50 R15 behind) | `orange_red`, `light_blue`, `yellow`, `white`, `light_green`, `dark_blue` |
 | la Briciola | `1275`, 76 bhp; `1071`, 70 bhp; `970`, 65 bhp | `145`; `165` (165/70 R10) | `deep_red`, `dark_green`, `pale_blue`, `cream`, `pale_yellow`, `smoke_grey` |
+| la Cassapanca | `2.3`, 115 PS; `2.3hc`, 131 PS | `185`; `70` (185/70 R14) | `dark_red`, `bright_red`, `dark_green`, `mid_blue`, `grey_blue`, `silver`, `beige`, `white` |
+
 | | 0 to 100 km/h | Top speed |
 |---|---|---|
 | la Visiera 190 / 240 | 6.9 / 6.3 s | 242 / 263 km/h |
 | la Briciola 1275 / 1071 / 970 | 11.1 / 12.6 / 13.8 s | 164 / 162 / 155 km/h |
+| la Cassapanca 2.3 / 2.3hc | 12.8 / 12.1 s | 179 / 187 km/h |
+
 **La Visiera** has 61 % of her weight on the rear wheels and her engine close to the middle: she answers the steering wheel at once. In a
 bend she turns in a little more as you go faster, so she needs small, smooth movements at speed. Lift off in
 a fast bend and her tail comes round, slowly at first: steer against it at once, for after half a second it is mostly too late. Above 230 km/h a hard jerk of the
@@ -534,6 +542,10 @@ wheel spins her. In a stop her front wheels lock first. Her setup, **highway**, 
 **La Briciola** has a wheel at each corner and little weight to move. She drives her front wheels and runs a little wide when you ask too
 much. Her springs are cones of rubber that stiffen as they are loaded, so she rides alike with one aboard or four; the drawer has a row
 for each cone's rate. Her setup, **hills**, has the shorter final drive.
+
+**La Cassapanca** leans more than any other but la Gipippa, and takes her time. In a hard stop her front wheels lock
+first: ease the pedal when you need to steer. Her handbrake holds her on a hill and does not lock the rear wheels
+in a straight line. She is fastest in fourth; fifth is for quiet roads. Her setup, **highway**, has firmer tyres.
 
 ### The 4x4 lever
 
@@ -857,7 +869,7 @@ with a run-up of about 25 m, every car gets back over, square on or at 45°, on 
 scrape their floor on the crest. How it goes depends on the place: the windrows' height
 wanders (about 15 to 39 cm as the ground has them). Left astride a windrow, the floor on its crest, most cars drove off
 within 5 s where it was tried, la Berta in 10 s, la Gipippa with the lever out and il Soffione in 28 s, la Briciola in 33 s; la Peperina on slicks, la Paciosa,
-la Zeppa and la Visiera stayed beached.
+la Zeppa, la Visiera and la Cassapanca stayed beached.
 The windrows have no gaps: R brings a car back onto the way it left (5 s with the clock
 running).
 
@@ -911,6 +923,7 @@ into the bog and up the climb:
 | il Soffione | 2:25.7 | 27.8 s | 19.8 s |
 | la Visiera | 2:25.2 | 27.7 s | 19.8 s |
 | la Briciola | 2:27.6 | 28.6 s | 19.9 s |
+| la Cassapanca | 2:26.6 | 27.5 s | 20.0 s |
 
 (The Trial's and the carousel's times run from where the Trial leaves the lap to where it
 is back on it.)
@@ -2304,7 +2317,7 @@ Keyboard tab on the iPad).
 **The touch menu** (MENU, or a controller's Menu button) pauses the game while it is open.
 It opens on the current car. Its rows:
 
-- **Car**: the fourteen cars; **Scene**: the parking lot and the real road (when its scene is
+- **Car**: the fifteen cars; **Scene**: the parking lot and the real road (when its scene is
   installed). Picking one changes to it and drives on, as O and G; the scene not during a
   timed run (see [Timed runs](#timed-runs)).
 - **Globe**: opens the globe of the world scene (see
@@ -3008,7 +3021,7 @@ passes: their cost on a real graphics card has not been measured yet.
 | chosen car (`car.json`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
 | cars of your own, read at the next launch, each a folder `cars/<key>/` with its `car.ron` and its model `<key>.glb`. Copy one of the game's (`assets/cars/<key>/`) under a new name (small letters, digits and `-`), change its `label`, `order` and figures, rename the model to the new name, and it is one more car to choose; until you change the `saved` words in it, its paint, tyres and roof are remembered together with the first car's. Under a game car's own name your folder is driven instead of the game's, and what it lacks is taken from the game's; times you drive in it are kept with the others. A car with a mistake in its file is left out, and the terminal the game was started from says what and where | `~/Library/Application Support/7m/cars/` | `$XDG_DATA_HOME/7m/cars/` (default `~/.local/share/7m/cars/`) |
 | touch help seen (`touch.json`, `{"help_seen": true}`; touch controls only) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
-| saved setups (`setups/*.json`; each car's in the folder of its key, `setups/camoscio/`, `piera`, `peperina`, `paciosa`, `berta`, `gipippa`, `lepre`, `scatoletta`, `zeppa`, `codamozza`, `soffione`, `visiera`, `briciola`; la Scheggia's in the folder itself) | `~/Library/Application Support/7m/setups/` | `$XDG_DATA_HOME/7m/setups/` (default `~/.local/share/7m/setups/`) |
+| saved setups (`setups/*.json`; each car's in the folder of its key, `setups/camoscio/`, `piera`, `peperina`, `paciosa`, `berta`, `gipippa`, `lepre`, `scatoletta`, `zeppa`, `codamozza`, `soffione`, `visiera`, `briciola`, `cassapanca`; la Scheggia's in the folder itself) | `~/Library/Application Support/7m/setups/` | `$XDG_DATA_HOME/7m/setups/` (default `~/.local/share/7m/setups/`) |
 | best times on the Scrub Loop and in the Test Yard (`best_times.json`) | `~/Library/Application Support/7m/` | `$XDG_DATA_HOME/7m/` (default `~/.local/share/7m/`) |
 | the coast road's records (`road_records.json`) | `~/Library/Application Support/7m/` | `$XDG_DATA_HOME/7m/` (default `~/.local/share/7m/`) |
 | the ghosts, one per place and car, on the coast road also per set-up (`ghosts/*.json`, about 60 KB a minute; the web build keeps the last one) | `~/Library/Application Support/7m/ghosts/` | `$XDG_DATA_HOME/7m/ghosts/` (default `~/.local/share/7m/ghosts/`) |

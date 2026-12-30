@@ -40,6 +40,7 @@ Each was searched on the web on 19 December 2026 and found to be nobody's car.
 | wedge saloon | **la Zeppa** (`zeppa`) | berlina sport | A zeppa is a wedge. Named by the owner on 23 December 2026. |
 | short wedge coupé | **la Visiera** (`visiera`) | berlinetta | A helmet's visor: her windscreen wraps round the cabin like one. Searched on 29 December 2026. |
 | smallest two-door saloon | **la Briciola** (`briciola`) | utilitaria sport | The crumb. Searched on 29 December 2026. |
+| long square estate | **la Cassapanca** (`cassapanca`) | familiare | The chest that is also a bench: long, square, and everything goes inside. Searched on 29 December 2026. |
 
 ## Where a car's name lives
 

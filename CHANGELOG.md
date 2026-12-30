@@ -37,6 +37,9 @@
   65 bhp, two sizes of tyre, six paints and a setup of her own, `hills`.
 - A car's spring can be of rubber, stiffer the more it carries (`rubber`); a double wishbone's spring can stand on the upper arm
   (`spring_at`) and its damper by itself (`damper`).
+- **La Cassapanca**, a long square estate of 1987 with a live rear axle on coils. Two engines (L), 115 and 131 PS, two sizes of tyre, eight
+  paints and a setup of her own, `highway`.
+- A car can have a live axle held sideways by a Panhard rod (`PanhardAxle`).
 - A car's file can bring its own paints, by name and colour (`own_colours`).
 - `7m --headless [S]` lets the car drive itself without a window or a picture and prints how it went: where it left the
   asphalt, what it hit, where ground is missing. `--log FILE` keeps the recording.

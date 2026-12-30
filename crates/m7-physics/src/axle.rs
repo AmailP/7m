@@ -61,6 +61,13 @@
 //!   the rest), separate dampers on the axle. Anti-squat, wind-up, roll steer and the roll
 //!   centre follow from the links; with [`crate::driveline::DiffMount::Axle`] the drive
 //!   reaction acts on the axle and goes into the body through them.
+//! * [`PanhardAxle`]: rigid (live) axle on two trailing arms under it, two near-parallel
+//!   torque rods over it (one link in the middle stands for the pair) and a Panhard rod
+//!   across, which alone holds it sideways and is the one part of the kinds here that is not
+//!   mirrored; 4 links, 2 coordinates. Coil springs and dampers stand on the trailing arms,
+//!   each reaching the axle in its own lever ratio, the arm's front pivot taking the rest.
+//!   The roll axis runs parallel to the arms through the point where the Panhard rod
+//!   crosses the car's middle.
 //! * [`TwinTrailingArm`]: two trailing arms of equal length, one above the other, each
 //!   turning about a transverse axis (a torsion tube's end) and carrying the kingpin
 //!   carrier on a pin at its rear end; 5 links, 1 coordinate. The arms and the carrier
@@ -445,6 +452,48 @@ pub struct FourLink {
     pub inertia: Vector3<f64>,
 }
 
+/// Rigid (live) axle on two trailing arms, two torque rods and a Panhard rod (right-hand
+/// points given and mirrored, the Panhard rod as it stands). Every rod is a pin-ended link,
+/// its bushes taken as spherical joints and their compliance left out.
+///
+/// The torque rods run fore and aft over the axle, one a side, near-parallel, and keep it
+/// from turning with the wheels' torque. The arms' and both rods' lengths would be one more
+/// than the axle's freedom allows: the real one rolls because the bushes give. So one link
+/// in the car's middle stands for the pair, from the middle of the two body ends to the
+/// middle of the two axle ends; what the bushes add to the roll stiffness is left out.
+///
+/// Spring and damper stand on the trailing arm: the arm is a lever about its front pivot, so
+/// each reaches the axle at the arm's axle end in its lever ratio `f` (its seat's distance
+/// from the pivot over the axle end's, along X; above 1 behind the axle), and the pivot takes
+/// the rest. As in [`FourLink`], each unit acts at the arm's axle end towards the point
+/// between its top and the pivot that is straight above the axle end, with its rate times f²
+/// (the axle's `CoilOver`): the body then has the unit's own force at its top and `f − 1` of
+/// it at the pivot. The tops stand straight above their seats on the arm.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PanhardAxle {
+    pub wheel_centre: Vector3<f64>,
+    /// Trailing arm: its bush on the axle and the frame node (base name) of its front pivot.
+    pub arm_axle: Vector3<f64>,
+    pub arm_node: String,
+    /// Torque rod: its bush on the axle and the frame node (base name) of its body end.
+    pub rod_axle: Vector3<f64>,
+    pub rod_node: String,
+    /// Panhard rod, not mirrored: its bush on the axle and the frame node (full name) of its
+    /// body end, on the other side.
+    pub panhard_axle: Vector3<f64>,
+    pub panhard_node: String,
+    /// Frame node (base name) of the coil spring's top.
+    pub spring_node: String,
+    /// Frame node (base name) of the damper's top.
+    pub damper_node: String,
+    /// Axle housing with the differential, half shafts, hubs, brakes, wheels and tyres,
+    /// shares of the arms, rods, springs and dampers.
+    pub mass: f64,
+    pub cg: Vector3<f64>,
+    pub inertia: Vector3<f64>,
+}
+
 /// Twin trailing arms (right-hand side given; the left is the mirror image). The kingpin
 /// runs from `lower_joint` to `upper_joint` on the carrier, which each arm carries on a
 /// pin at its rear end (the pin's centre and the kingpin's end taken as one point). Each
@@ -518,6 +567,7 @@ pub enum Suspension {
     SemiTrailing(SemiTrailing),
     TwistBeam(TwistBeam),
     FourLink(FourLink),
+    PanhardAxle(PanhardAxle),
     TwinTrailingArm(TwinTrailingArm),
     SwingAxle(SwingAxle),
 }
@@ -584,6 +634,8 @@ impl Suspension {
             Suspension::LeafAxle(_) | Suspension::SteeredLeafAxle(_) | Suspension::TwistBeam(_) => None,
             // No rear bar on the four-link axle as built (a bar would need its own mounts).
             Suspension::FourLink(_) => None,
+            // No bar on this axle as built.
+            Suspension::PanhardAxle(_) => None,
             // A bar between the lower arms: reacted at the torsion tubes' ends.
             Suspension::TwinTrailingArm(tt) => Some(vec![
                 side_name(&tt.lower_pivot_node, true),
@@ -607,6 +659,7 @@ impl Suspension {
             Suspension::SemiTrailing(s) => s.wheel_centre,
             Suspension::TwistBeam(s) => s.wheel_centre,
             Suspension::FourLink(s) => s.wheel_centre,
+            Suspension::PanhardAxle(s) => s.wheel_centre,
             Suspension::TwinTrailingArm(s) => s.wheel_centre,
             Suspension::SwingAxle(s) => s.wheel_centre,
         }
@@ -641,6 +694,7 @@ impl Suspension {
             }
             Suspension::TwistBeam(s) => vec![("bush_node", s.bush_node.as_str()), ("spring_node", s.spring_node.as_str()), ("damper_node", s.damper_node.as_str())],
             Suspension::FourLink(s) => vec![("lower_node", s.lower_node.as_str()), ("upper_node", s.upper_node.as_str()), ("spring_node", s.spring_node.as_str()), ("damper_node", s.damper_node.as_str())],
+            Suspension::PanhardAxle(s) => vec![("arm_node", s.arm_node.as_str()), ("rod_node", s.rod_node.as_str()), ("panhard_node", s.panhard_node.as_str()), ("spring_node", s.spring_node.as_str()), ("damper_node", s.damper_node.as_str())],
             Suspension::TwinTrailingArm(s) => vec![("upper_pivot_node", s.upper_pivot_node.as_str()), ("lower_pivot_node", s.lower_pivot_node.as_str()), ("rack_node", s.rack_node.as_str()), ("damper_node", s.damper_node.as_str())],
             Suspension::SwingAxle(s) => vec![("inner_node", s.inner_node.as_str()), ("plate_node", s.plate_node.as_str()), ("damper_node", s.damper_node.as_str())],
         }
@@ -765,6 +819,7 @@ impl Axle {
             Suspension::SemiTrailing(d) => 2.0 * d.mass,
             Suspension::TwistBeam(d) => 2.0 * d.mass,
             Suspension::FourLink(d) => d.mass,
+            Suspension::PanhardAxle(d) => d.mass,
             Suspension::TwinTrailingArm(d) => 2.0 * d.mass,
             Suspension::SwingAxle(d) => 2.0 * d.mass,
         }
@@ -1154,6 +1209,33 @@ impl Axle {
                     strut: None,
                 }]
             }
+            Suspension::PanhardAxle(pa) => {
+                let arm = [false, true].map(|r| at.pickup(&side_name(&pa.arm_node, r)));
+                let rod = at.blend(&[false, true].map(|r| (side_name(&pa.rod_node, r), 0.5)));
+                let across = at.pickup(&pa.panhard_node);
+                let z = Vector3::zeros();
+                let pickups = [
+                    (arm[0].0, arm[0].1, z, false),
+                    (arm[1].0, arm[1].1, z, false),
+                    (rod.0, rod.1, z, false),
+                    (across.0, across.1, z, false),
+                ];
+                let body = [
+                    mirror(pa.arm_axle, false),
+                    pa.arm_axle,
+                    Vector3::new(pa.rod_axle.x, pa.rod_axle.y, 0.0),
+                    pa.panhard_axle,
+                ];
+                let def = build_assembly(
+                    &pickups,
+                    &body,
+                    &[mirror(pa.wheel_centre, false), pa.wheel_centre],
+                    pa.cg,
+                    pa.mass,
+                    Matrix3::from_diagonal(&pa.inertia),
+                );
+                vec![BuiltAssembly { def, name: if front { "front" } else { "rear" }, sides: [false, true], strut: None }]
+            }
             Suspension::TwinTrailingArm(tt) => {
                 let mut out = Vec::new();
                 for right in [false, true] {
@@ -1420,6 +1502,22 @@ impl Axle {
                     v.push(d);
                 }
                 v
+            }
+            Suspension::PanhardAxle(pa) => {
+                // Both on the trailing arm, as units at its axle end shared between their own
+                // top and the arm's pivot (see `PanhardAxle`).
+                let on_arm = |right: bool, top: &str, law: UnitLaw| SpringMount {
+                    assembly: 0,
+                    right,
+                    body: mirror(pa.arm_axle, right),
+                    top: side_name(top, right),
+                    second: Some(side_name(&pa.arm_node, right)),
+                    offset: Vector3::zeros(),
+                    lever_z: false,
+                    law,
+                };
+                let units = [(&pa.spring_node, UnitLaw::Spring), (&pa.damper_node, UnitLaw::Damper)];
+                units.iter().flat_map(|(top, law)| [false, true].map(|right| on_arm(right, top, *law))).collect()
             }
             Suspension::TwinTrailingArm(tt) => {
                 let mut v: Vec<SpringMount> = Vec::new();

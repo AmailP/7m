@@ -144,6 +144,7 @@ fn roll_stiffness(car: &Car) -> f64 {
             Suspension::LeafAxle(la) => 2.0 * k * la.seat.z.powi(2) + la.leaf_twist,
             Suspension::SteeredLeafAxle(s) => 2.0 * k * s.axle.seat.z.powi(2) + s.axle.leaf_twist,
             Suspension::FourLink(fl) => 2.0 * k * fl.lower_axle.z.powi(2),
+            Suspension::PanhardAxle(pa) => 2.0 * k * pa.arm_axle.z.powi(2),
             Suspension::DeDion(dd) => {
                 let line = (dd.coilover_body - node(&dd.coilover_node)).normalize();
                 let r = (dd.coilover_body - dd.a_frame_apex).cross(&line).x;

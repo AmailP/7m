@@ -238,7 +238,7 @@ pub fn driven(kind: CarKind) -> Contract {
     if matches!(kind.file().physics.front.suspension, Suspension::SteeredLeafAxle(_)) {
         parts.push("axle_front");
     }
-    if matches!(kind.file().physics.rear.suspension, Suspension::LeafAxle(_) | Suspension::FourLink(_)) {
+    if matches!(kind.file().physics.rear.suspension, Suspension::LeafAxle(_) | Suspension::FourLink(_) | Suspension::PanhardAxle(_)) {
         parts.push("axle_rear");
     }
     let roof = roof_opens(kind);
