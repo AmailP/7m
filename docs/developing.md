@@ -504,6 +504,9 @@ know is a fault.
   full pedal, the pressure at which it cuts in, what it lets on of the rise beyond (0 a limiter, 1 no valve), and, for one that feels
   the load, how the cut-in rises with the rear wheels' travel. Pressures in Pa; `rear_max` is then the torque without the valve.
   A share above 1 is a fault, and so is a fixed cut-in the line's pressure never passes.
+  An engine with `turbo: (..)` has a turbocharger (`m7_physics::turbo::Turbo`); its `wot` is then the torque at the pressure the
+  wastegate holds. The fields, their units and where to find each: `docs/superpowers/specs/2026-12-29-soffione-design.md`,
+  "The turbocharger".
 - `game:` (`cars::game::Game`): the rest.
 
 | In `game:` | What it says |

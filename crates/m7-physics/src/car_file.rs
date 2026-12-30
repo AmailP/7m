@@ -15,6 +15,7 @@ use crate::engine::EngineParams;
 use crate::frame::{FrameDef, FrameParams, TubeKind};
 use crate::occupants::{node_on, seat_passenger, NoPassengerSeat, Occupants, Seat};
 use crate::params::{Aero, Axle, Body, BodyContact, CarParams, CoilOver, Rim, Steering, Suspension};
+use crate::turbo::P0;
 use crate::tyre::TyreParams;
 use nalgebra::Vector3;
 use serde::{Deserialize, Serialize};
@@ -437,6 +438,50 @@ impl CarFile {
             let place = format!("engine \"{}\"", e.id);
             let above = [("inertia", e.inertia), ("idle_rpm", e.idle_rpm), ("limiter_rpm", e.limiter_rpm), ("limiter_band", e.limiter_band), ("manifold_tau", e.manifold_tau)];
             bad.signs(Some(&e.id), &place, &above, &[("throttle_flow_k", e.throttle_flow_k)]);
+            let Some(t) = &e.turbo else { continue };
+            let place = format!("engine \"{}\": turbo", e.id);
+            let above = [
+                ("rotor_inertia", t.rotor_inertia),
+                ("compressor: inlet", t.compressor.inlet),
+                ("compressor: outlet", t.compressor.outlet),
+                ("turbine: wheel", t.turbine.wheel),
+                ("turbine: throat", t.turbine.throat),
+                ("wastegate: band", t.wastegate.band),
+                ("intake_volume", t.intake_volume),
+                ("displacement", t.displacement),
+                ("filling", t.filling),
+                ("charge_temp", t.charge_temp),
+                ("exhaust_temp", t.exhaust_temp),
+            ];
+            bad.signs(Some(&e.id), &place, &above, &[("wastegate: valve", t.wastegate.valve), ("bearing_drag", t.bearing_drag)]);
+            let boost = &t.wastegate.boost;
+            if boost.is_empty() || boost.windows(2).any(|w| w[1].0.partial_cmp(&w[0].0) != Some(std::cmp::Ordering::Greater)) {
+                bad.say(Some(&e.id), format!("{place}: wastegate: boost needs a point or more, by rising rpm"));
+            }
+            for (_, p) in boost.iter().filter(|(_, p)| *p < P0) {
+                bad.say(Some(&e.id), format!("{place}: wastegate: boost: {p} Pa is below the ambient {P0}"));
+            }
+            // (The integration follows a decay of up to 2.78 a step.)
+            if t.intake_volume > 0.0 && t.stiffness() * n.max_step > 2.0 {
+                bad.say(Some(&e.id), format!("{place}: intake_volume is too small for a step of {} s", n.max_step));
+            }
+            if t.compressor.inlet >= t.compressor.outlet {
+                bad.say(Some(&e.id), format!("{place}: compressor: inlet is wider than the outlet"));
+            }
+            // A slipped decimal in the rotor's inertia shows in the lag alone. (Four times either way: a choice, wide of any shape of wheel.)
+            let by_size = t.inertia_by_size();
+            if t.rotor_inertia > 0.0 && t.compressor.outlet > 0.0 && t.turbine.wheel > 0.0 && !(0.25..4.0).contains(&(t.rotor_inertia / by_size)) {
+                bad.say(Some(&e.id), format!("{place}: rotor_inertia is {}, and wheels of these diameters have about {by_size:.6}", t.rotor_inertia));
+            }
+            // Many other slips show in what the whole does: with sound figures it holds the pressure named for the speed of the
+            // engine's most power.
+            let most = e.wot.iter().max_by(|a, b| (a.0 * a.1).total_cmp(&(b.0 * b.1)));
+            if let (Some(&(rpm, _)), true) = (most, bad.0.is_empty()) {
+                let (p, held) = (t.settled(rpm, n.max_step), t.held(rpm));
+                if !((p / held - 1.0).abs() < 0.05) {
+                    bad.say(Some(&e.id), format!("{place}: it settles at {p:.0} Pa at {rpm} rpm, and its wastegate is to hold {held:.0}"));
+                }
+            }
         }
         let g = &p.gearbox;
         let above = [("reverse", g.reverse), ("final_drive", g.final_drive), ("efficiency_indirect", g.efficiency_indirect), ("efficiency_direct", g.efficiency_direct), ("clutch_capacity", g.clutch_capacity), ("constraint_tau", g.constraint_tau)];
@@ -534,7 +579,7 @@ impl CarFile {
         }
         for (end, axle) in [("front", &p.front), ("rear", &p.rear)] {
             if axle.anti_roll_bar != 0.0 && axle.suspension.anti_roll_nodes().is_none() {
-                bad.say(None, format!("{end} suspension: nothing takes its anti_roll_bar (a DeDion says where in bar_nodes; other kinds may have no bar)"));
+                bad.say(None, format!("{end} suspension: nothing takes its anti_roll_bar (a DeDion or a SemiTrailing says where in bar_nodes; other kinds may have no bar)"));
             }
             if let Suspension::LeafAxle(la) | Suspension::SteeredLeafAxle(crate::axle::SteeredLeafAxle { axle: la, .. }) = &axle.suspension {
                 if !(la.leaf_twist >= 0.0 && la.leaf_twist.is_finite()) {

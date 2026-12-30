@@ -46,7 +46,8 @@ const MQD: usize = MQ + MAX_FLEX; // modal rates (MAX_FLEX)
 /// Length of the flat state vector as `Car::state` gives it.
 pub const STATE_LEN: usize = MQD + MAX_FLEX;
 const DUG: usize = STATE_LEN; // ground dug out under each wheel on soil [m] (4; see `soil`)
-const N_X: usize = DUG + 4;
+const TURBO: usize = DUG + 4; // turbocharger: rotor speed [rad/s], pressure before the throttle above the ambient [Pa] (2)
+const N_X: usize = TURBO + 2;
 type State = [f64; N_X];
 
 /// Driver inputs. All in the stated ranges.
@@ -109,6 +110,9 @@ pub struct Telemetry {
     pub throttle_actual: f64,
     /// Net engine torque on the crank [Nm].
     pub engine_torque: f64,
+    /// With a turbocharger: the pressure before the throttle above the ambient [Pa], and the rotor's speed [rpm]. 0 without.
+    pub boost: f64,
+    pub turbo_rpm: f64,
     /// Accelerometer at the sprung CG in chassis axes [g] (at rest vert = +1).
     pub long_g: f64,
     pub lat_g: f64,
@@ -1255,7 +1259,8 @@ impl Model {
         let dl = &p.driveline;
         let w_e = x[ENG];
         let manifold = x[MAN];
-        let t_eng = eng.torque(w_e, manifold, inp.fuel);
+        let t_eng = eng.torque_blown(w_e, manifold, inp.fuel, x[TURBO + 1]);
+        let blown = eng.blow(w_e, manifold, inp.fuel, x[TURBO], x[TURBO + 1]);
         let dw = self.driven_wheels;
         let carrier = 0.5 * (x[SPIN + dw[0]] + x[SPIN + dw[1]]);
         let w_in = inp.ratio.map(|r| r * carrier).unwrap_or(0.0);
@@ -1742,6 +1747,7 @@ impl Model {
         dx[RACK] = rack.1;
         dx[ENG] = ro.domega[0];
         dx[MAN] = dman;
+        (dx[TURBO], dx[TURBO + 1]) = blown.map_or((0.0, 0.0), |b| (b.rotor, b.pressure));
         for m in 0..self.flex.n_modes {
             let w = self.flex.omega[m];
             dx[MQ + m] = x[MQD + m];
@@ -1772,6 +1778,8 @@ impl Model {
             t.rpm = w_e / RPM_TO_RADS;
             t.throttle_actual = manifold;
             t.engine_torque = t_eng;
+            t.boost = x[TURBO + 1];
+            t.turbo_rpm = x[TURBO] / RPM_TO_RADS;
             t.long_g = spec.x;
             t.vert_g = spec.y;
             t.lat_g = spec.z;
@@ -2668,6 +2676,7 @@ impl Car {
         let origin = Vector3::new(pos.x, origin0.y + pos.y + ground, pos.z);
         let cg = origin + q * self.model.r_cg;
         self.x = rest;
+        self.no_boost_without_turbo();
         self.x[P..P + 3].copy_from_slice(cg.as_slice());
         let qc = q.quaternion();
         self.x[Q] = qc.w;
@@ -2882,6 +2891,13 @@ impl Car {
     /// speed state carries over; the installed mass is not changed.
     pub fn set_engine(&mut self, engine: crate::engine::EngineParams) {
         self.model.p.engine = engine;
+        self.no_boost_without_turbo();
+    }
+
+    fn no_boost_without_turbo(&mut self) {
+        if self.model.p.engine.turbo.is_none() {
+            self.x[TURBO..TURBO + 2].fill(0.0);
+        }
     }
 
     pub fn params(&self) -> &CarParams {
@@ -3001,6 +3017,7 @@ impl Car {
                 return Err("the steering's rods do not reach at full lock".into());
             }
             if self.check_finite() {
+                self.no_boost_without_turbo();
                 self.step_inputs_telemetry();
                 return Ok(());
             }
@@ -3038,7 +3055,7 @@ impl Car {
         x[P] = o[P];
         x[P + 2] = o[P + 2];
         x[P + 1] = nr[P + 1] + (o[P + 1] - or[P + 1]);
-        for k in (V..V + 6).chain(RACK..RACK + 1).chain(SPIN..SPIN + 8).chain(EX..EX + 8).chain(ENG..ENG + 2).chain(SD..SD + 4).chain(DUG..DUG + 4) {
+        for k in (V..V + 6).chain(RACK..RACK + 1).chain(SPIN..SPIN + 8).chain(EX..EX + 8).chain(ENG..ENG + 2).chain(SD..SD + 4).chain(DUG..DUG + 4).chain(TURBO..TURBO + 2) {
             x[k] = o[k];
         }
         for k in S..S + 4 {
@@ -3057,6 +3074,7 @@ impl Car {
         new.soil_rut = self.soil_rut;
         new.time = self.time;
         new.model.terrain = self.model.terrain.clone();
+        new.no_boost_without_turbo();
         if !new.check_finite() {
             return Err("carried-over state is not consistent with the new set-up".into());
         }

@@ -1617,6 +1617,12 @@ Out of the tread model's range (both added after a crash recording ended in NaN)
 
 - WOT torque table vs rpm; closed-throttle friction and pumping; throttle → manifold
   first-order lag; butterfly part-throttle airflow; idle controller; fuel-cut limiter.
+- **Turbocharger** (`turbo`, `EngineParams::turbo`; an engine without it is unchanged): two states in the RK4 step, the rotor's
+  speed and the pressure between compressor and throttle, driven by the exhaust the engine makes at its throttle, speed and
+  fuel, held by a wastegate at a pressure named for each engine speed. The engine's torque follows that pressure over the one its
+  full-load table is for, so the lag and the speed at which the boost comes are results. The two states follow
+  the state that `Car::state` gives and the regression trace hashes. Law, constants and format:
+  `docs/superpowers/specs/2026-12-29-soffione-design.md`.
 - Clutch, LSDs, the part-time transfer and brakes are **saturated constraint torques**
   (the transfer unbounded): the torque that would bring
   the relative speed to zero over a few ms, clamped to the current capacity, solved

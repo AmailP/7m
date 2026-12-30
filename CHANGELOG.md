@@ -15,6 +15,8 @@
   cut-off tail, which so far stood parked at the roadside; **la Scatoletta**, a plain box-shaped hatchback of 1980; and **la Zeppa**, a
   wedge-shaped V6 saloon of 1987 with her gearbox at the rear axle. Each has two or three engines (L), two sizes of tyre and
   paints of her own.
+- **Turbochargers.** An engine in a car's file can have one (`turbo:`): the rotor's speed and the boost follow from the exhaust, so the
+  boost comes late at low revs and quickly at high ones. No car had one before; the others drive as they did.
 - A car's file can bring its own paints, by name and colour (`own_colours`).
 - `7m --headless [S]` lets the car drive itself without a window or a picture and prints how it went: where it left the
   asphalt, what it hit, where ground is missing. `--log FILE` keeps the recording.

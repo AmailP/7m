@@ -1,6 +1,7 @@
 //! Engine: WOT torque table, closed-throttle friction/pumping, throttle → manifold lag,
 //! idle controller and fuel-cut rev limiter.
 
+use crate::turbo::{Flow, Turbo};
 use serde::{Deserialize, Serialize};
 use std::f64::consts::PI;
 
@@ -41,6 +42,9 @@ pub struct EngineParams {
     /// value over the cycle (no torque pulsation per firing).
     pub cylinders: u32,
     pub firing_deg: Vec<f64>,
+    /// A turbocharger. `wot` is then the torque at the pressure its wastegate holds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turbo: Option<Turbo>,
 }
 
 impl EngineParams {
@@ -66,13 +70,35 @@ impl EngineParams {
         mag * (omega / 2.0).tanh()
     }
 
-    /// Net torque on the crank: `m` is the manifold state (0..1), `fuel` 0..1 (shift cut).
+    /// Net torque on the crank: `m` is the manifold state (0..1), `fuel` 0..1 (shift cut). With a turbocharger, at the pressure its
+    /// wastegate holds.
     pub fn torque(&self, omega: f64, m: f64, fuel: f64) -> f64 {
+        self.charged_torque(omega, m, fuel, 1.0)
+    }
+
+    /// As [`Self::torque`], with the pressure before the throttle `gauge` [Pa] above the ambient on an engine with a turbocharger.
+    pub fn torque_blown(&self, omega: f64, m: f64, fuel: f64, gauge: f64) -> f64 {
+        let charge = self.turbo.as_ref().map_or(1.0, |t| t.charge(omega.max(0.0) / RPM_TO_RADS, gauge));
+        self.charged_torque(omega, m, fuel, charge)
+    }
+
+    fn charged_torque(&self, omega: f64, m: f64, fuel: f64, charge: f64) -> f64 {
         let rpm = omega.max(0.0) / RPM_TO_RADS;
         let fric = self.friction_torque(omega);
-        let cut = ((self.limiter_rpm + self.limiter_band - rpm) / self.limiter_band).clamp(0.0, 1.0);
-        let combustion = (self.wot_torque(rpm) + fric.max(0.0)) * m.clamp(0.0, 1.0) * fuel * cut;
+        let combustion = (self.wot_torque(rpm) + fric.max(0.0)) * m.clamp(0.0, 1.0) * fuel * self.limiter_cut(rpm) * charge;
         combustion - fric
+    }
+
+    /// Share of the fuel the limiter lets through.
+    fn limiter_cut(&self, rpm: f64) -> f64 {
+        ((self.limiter_rpm + self.limiter_band - rpm) / self.limiter_band).clamp(0.0, 1.0)
+    }
+
+    /// What the turbocharger does with the engine at this speed, throttle and fuel, its rotor at `rotor` [rad/s] and the pressure
+    /// `gauge` [Pa] above the ambient; `None` without one.
+    pub fn blow(&self, omega: f64, m: f64, fuel: f64, rotor: f64, gauge: f64) -> Option<Flow> {
+        let rpm = omega.max(0.0) / RPM_TO_RADS;
+        self.turbo.as_ref().map(|t| t.flow(rpm, m.clamp(0.0, 1.0), fuel * self.limiter_cut(rpm), rotor, gauge))
     }
 
     /// Steady manifold filling (torque fraction) for a pedal position at engine speed `omega`.
@@ -149,6 +175,22 @@ mod tests {
         }
         let rpm = w / RPM_TO_RADS;
         assert!((rpm - 900.0).abs() < 80.0, "idle {rpm}");
+    }
+
+    /// Without a turbocharger the pressure says nothing, to the bit; with one, the combustion follows it and the friction does not.
+    #[test]
+    fn the_torque_follows_the_charge() {
+        let mut e = engine("2.0");
+        let w = 4000.0 * RPM_TO_RADS;
+        assert_eq!(e.torque_blown(w, 0.7, 1.0, 5e4).to_bits(), e.torque(w, 0.7, 1.0).to_bits());
+        e.turbo = Some(crate::turbo::tests::turbo());
+        let held = e.turbo.as_ref().unwrap().held(4000.0);
+        let fric = e.friction_torque(w);
+        let full = e.torque(w, 1.0, 1.0);
+        assert!((e.torque_blown(w, 1.0, 1.0, held - crate::turbo::P0) - full).abs() < 1e-9);
+        let none = e.torque_blown(w, 1.0, 1.0, 0.0);
+        assert!((none - ((full + fric) * crate::turbo::P0 / held - fric)).abs() < 1e-9, "{none}");
+        assert!((e.torque_blown(w, 0.0, 1.0, 5e4) + fric).abs() < 1e-9);
     }
 
     #[test]
