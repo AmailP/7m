@@ -1833,17 +1833,11 @@ mod tests {
     }
 
     /// A made-up country's bricks opened (`world_folders`), the car put down at its first village.
-    /// The guard is held for as long as the test drives there: a region open twice is one world, and what
-    /// stands about goes to the simulation that asks first.
-    #[must_use]
-    fn to_the_country(sim: &mut Sim) -> std::sync::MutexGuard<'static, ()> {
-        static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
-        let one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    fn to_the_country(sim: &mut Sim) {
         let root = crate::world_folders::country();
         let region = area_named(root, crate::world_folders::VILLAGES[0]).expect("the region with the village");
         sim.set_world_at(root, &region).unwrap();
         crate::lot_brick::settle(sim);
-        one
     }
 
     /// The lot, a world of bricks, the lot again. A folder that is not there is refused, and
@@ -1855,7 +1849,7 @@ mod tests {
         assert!(cones > 0);
         assert!(sim.set_world_at(std::path::Path::new("/no/such/folder"), "nowhere").is_err());
         assert_eq!((sim.scene, sim.cones.len()), (SceneId::Lot, cones));
-        let _one = to_the_country(&mut sim);
+        to_the_country(&mut sim);
         assert_eq!(sim.scene, SceneId::World);
         assert!(sim.cones.is_empty(), "no cones on the road");
         assert!(!sim.layout.obstacles.is_empty(), "guard rails and barriers");
@@ -1986,7 +1980,7 @@ mod tests {
     #[test]
     fn a_car_change_in_place_in_a_world() {
         let mut sim = Sim::new();
-        let _one = to_the_country(&mut sim);
+        to_the_country(&mut sim);
         let hold = RawInput {
             brake: 1.0,
             direct_pedals: true,
@@ -2130,7 +2124,7 @@ mod tests {
     #[test]
     fn the_chosen_start_in_a_world() {
         let mut sim = Sim::new();
-        let _one = to_the_country(&mut sim);
+        to_the_country(&mut sim);
         let place = crate::world_folders::VILLAGES[1].to_string();
         let mut names = sim.start_names();
         names.sort();
