@@ -1,7 +1,7 @@
-piera, at rest | b82fc283975f64a5 cc811d4577e0ed39
-piera, see-through | b6a75a88b27596d6 b92191d8e017749b
-piera, moved | ec5d8841d55e4bf1 5c7f82185cfa4263
-piera, roof open, at rest | b5f9f34008dda437 cc811d4577e0ed39
-piera, roof open, see-through | 23ced9331b9fb3e9 b92191d8e017749b
-piera, roof open, moved | 82d36281d94f5054 5c7f82185cfa4263
-piera, roof half-way, at rest | e739af6889129031 cc811d4577e0ed39
+piera, at rest | 745014ba9c87b210 cc811d4577e0ed39
+piera, see-through | 10d53165432b9341 b92191d8e017749b
+piera, moved | be6c9d00b0907f2a 5c7f82185cfa4263
+piera, roof open, at rest | b11e0db9dc4fbf27 cc811d4577e0ed39
+piera, roof open, see-through | 462bf49392a6e82c b92191d8e017749b
+piera, roof open, moved | aa6bbf8268a4ae30 5c7f82185cfa4263
+piera, roof half-way, at rest | f9ca4d40be315519 cc811d4577e0ed39
