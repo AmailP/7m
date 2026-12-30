@@ -523,6 +523,10 @@ A copy says of itself what the car it was copied from says, so the setups and re
 No car is named in the code: `crates/m7-app/tests/no_car_names.rs` reads the folders' names and labels and the code of the
 game, the physics, the tuning server and the web page, and fails on one it finds outside comments and tests.
 
+The simulation and the bricks in memory name nothing that draws, shows or listens, nor the engine, but for what
+`crates/m7-app/tests/module_directions.ron` lists. `cargo test --release -p m7-app --test module_directions` holds it
+and says what to do when it fails. A module that is new in the simulation gets a line under `below` in that file.
+
 To try a car without a build, copy a folder under a new key into the player's folder of cars, change its
 `label` and `order`, and start `7m --car <key>`. Its model may keep the root name of the car it was copied
 from.

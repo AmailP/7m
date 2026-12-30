@@ -226,6 +226,12 @@ The modules of `m7-app` fall into five groups. The simulation core in the middle
 a Bevy app: it is the same code the window, the self-test, `--replay`, `--where`, the road
 evaluation and the control channel's tests run.
 
+The core and the bricks in memory are to name nothing above them: nothing that draws, shows or
+listens, nor the engine. They still do in places, the engine's log, clock and key names among
+them. `crates/m7-app/tests/module_directions.ron` says which modules these are and lists what they
+still name above them; a test (`module_directions.rs`) reads the code, fails on a new name and says what to
+do about it. The list only gets shorter.
+
 ```mermaid
 flowchart TB
     subgraph input["Input (Bevy)"]
@@ -864,7 +870,10 @@ the same flag. Builds without the real sky (web, iPad, hole checks) see `sky::su
    `rail_tests`, ...) live in `src/` behind `#[cfg(test)]`. Most
    modules name each other in one circle, so none of them can be taken out alone. *Change:* a
    `m7-sim` crate holding the core (sim, the controllers and the shaping, contact, cones, the places, tuning, `control::handle`, the physics half of
-   each car's `game:` part); the game keeps the plugins. What that saves in build time is not measured.
+   each car's `game:` part); the game keeps the plugins. The way there is the list in
+   `crates/m7-app/tests/module_directions.ron`: with it empty, the core's game code can move
+   out; its tests that name modules above stay behind. What that saves in build time is not
+   measured.
 4. **`m7-mcp` typed the car list by hand** (fixed). Its tool descriptions name no car, engine or
    tyre set: they point to what `car_status` and `list_tunables` say of the car driven.
 5. **"La Scheggia must not change" is checked by hand.** The regression trace's hashes
