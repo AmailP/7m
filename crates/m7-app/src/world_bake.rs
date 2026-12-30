@@ -414,10 +414,131 @@ pub(crate) struct Land<'a> {
     /// Whether the ground may have gaps: scene bricks have no far field where the set
     /// ends, and the panorama is drawn there. A whole area's has none.
     pub(crate) gaps: bool,
+    /// For a patch on finer cells: its heights, and the coarse ground it goes over into.
+    fine: Option<&'a Fine<'a>>,
 }
 
-impl Land<'_> {
+/// The cells of the middle view's ground under what is seen from far [m]. (Chosen from pictures of a castle on a crag, beside
+/// 16 m cells and a sheet of its own: on 64 m the crag is a hill, and the castle hangs in the air.)
+pub(crate) const FINE_CELL: f64 = 8.0;
+/// How far round such a part the patches are on finer cells [m]: one cell of the coarse ground, which smears a crag that far.
+/// (With 30 m a coarse patch beside the crag drew what it smeared as a cone at its foot.)
+pub(crate) const FINE_ROUND: f64 = MID_CELL;
+/// Within this of a patch on coarse cells a finer one goes over into the coarse ground [m]: less than `FINE_ROUND`, so that
+/// no part stands on the way there.
+const SOFT: f64 = 28.0;
+const _: () = assert!(SOFT < FINE_ROUND && SOFT > 1.5 * FINE_CELL);
+
+/// What a middle object carries that is seen from far (`Landmark`s, `world_bricks`).
+pub(crate) struct Carried {
+    pub ground: crate::world_folders::Measured,
+    /// The patches on finer cells, by their cells' ids.
+    pub fine: std::collections::BTreeSet<u64>,
+    /// The parts, each in the patch of its chunk (`landmarks::chunk_of`).
+    pub parts: Vec<(u64, crate::placed::Surface)>,
+}
+
+/// The ground of a patch on finer cells.
+struct Fine<'a> {
+    coarse: &'a Land<'a>,
+    measured: &'a crate::world_folders::Measured,
+    /// The outlines of the patches beside it on coarse cells.
+    beside: Vec<[[f64; 2]; 4]>,
+    /// The coarse lattice's nodes asked for so far.
+    nodes: std::cell::RefCell<std::collections::HashMap<(i64, i64), V>>,
+}
+
+impl<'a> Fine<'a> {
+    fn of(coarse: &'a Land<'a>, all: &'a Carried, f: &S2Frame, c: Cell) -> Fine<'a> {
+        let beside = c.neighbours().into_iter().flatten().filter(|n| !all.fine.contains(&n.id())).map(|n| f.corners(n)).collect();
+        Fine { coarse, measured: &all.ground, beside, nodes: Default::default() }
+    }
+
+    /// How much of a place is the finer ground's: none beside a coarse patch, up to a cell's diagonal from it (so that the
+    /// nodes of every cell the border cuts lie on the coarse ground), and all of it from `SOFT` on.
+    fn share(&self, x: f64, z: f64) -> f64 {
+        let d = self.beside.iter().map(|k| crate::landmarks::off([x, z], k)).fold(f64::INFINITY, f64::min);
+        let from = FINE_CELL * std::f64::consts::SQRT_2;
+        ((d - from) / (SOFT - from)).clamp(0.0, 1.0)
+    }
+
+    /// The coarse ground as it is drawn: on its lattice's triangles (`Land::patch`).
+    fn drawn(&self, x: f64, z: f64) -> V {
+        let (u, w) = (x / self.coarse.cell, z / self.coarse.cell);
+        let (i, k) = (u.floor(), w.floor());
+        let (s, t) = (u - i, w - k);
+        let node = |a: i64, b: i64| {
+            let n = (i as i64 + a, k as i64 + b);
+            *self.nodes.borrow_mut().entry(n).or_insert_with(|| self.coarse.node(n.0, n.1))
+        };
+        let (a, c, b) = (node(0, 0), node(1, 1), if s >= t { node(1, 0) } else { node(0, 1) });
+        let (far, by) = (s.min(t), (s - t).abs());
+        std::array::from_fn(|j| a[j] + (b[j] - a[j]) * by + (c[j] - a[j]) * far)
+    }
+
     fn height(&self, x: f64, z: f64) -> f64 {
+        let share = self.share(x, z);
+        let own = || Some(self.measured.at([x, z])).filter(|y| !y.is_nan()).unwrap_or_else(|| self.coarse.height(x, z));
+        match share {
+            1.0 => own(),
+            0.0 => self.drawn(x, z)[1],
+            _ => share * own() + (1.0 - share) * self.drawn(x, z)[1],
+        }
+    }
+
+    /// The colours of `v`, a node of the finer ground, with their share of the coarse ground's.
+    fn blended(&self, v: V) -> V {
+        let share = self.share(v[0], v[2]);
+        if share == 1.0 {
+            return v;
+        }
+        let c = self.drawn(v[0], v[2]);
+        std::array::from_fn(|j| if j < 3 { v[j] } else { share * v[j] + (1.0 - share) * c[j] })
+    }
+}
+
+/// The normal of a triangle in a picture, which has one: the mean of its corners', or its face's where they point so far
+/// apart that their mean says nothing or lies behind the face.
+fn one_normal(tri: &[[f64; 3]], corners: &[[f32; 3]]) -> bevy::math::Vec3 {
+    use bevy::math::{DVec3, Vec3};
+    let p = |k: usize| DVec3::from(tri[k]);
+    let face = (p(1) - p(0)).cross(p(2) - p(0)).normalize_or_zero().as_vec3();
+    let mean = corners.iter().map(|n| Vec3::from(*n)).sum::<Vec3>() / 3.0;
+    if mean.length() > 0.5 && mean.dot(face) > 0.0 { mean.normalize() } else { face }
+}
+
+impl Carried {
+    /// The patch of cell `c`: its ground on finer cells where it is one of those, and the parts that come and go with it.
+    fn patch(&self, land: &Land, f: &S2Frame, c: Cell, b: &mut MeshBuilder) {
+        if self.fine.contains(&c.id()) {
+            let fine = Fine::of(land, self, f, c);
+            Land { road: land.road, cell: FINE_CELL, gaps: land.gaps, fine: Some(&fine) }.patch(f, c, b);
+        } else {
+            land.patch(f, c, b);
+        }
+        for s in self.parts.iter().filter(|p| p.0 == c.id()).map(|p| &p.1) {
+            for (t, tri) in s.corners.chunks_exact(3).enumerate() {
+                let n = one_normal(tri, &s.normals[3 * t..3 * t + 3]);
+                for (k, p) in tri.iter().enumerate() {
+                    let [x, z] = crate::meshes::to_f32(p[0], p[2]);
+                    b.pos.push([x, p[1] as f32, z]);
+                    b.nor.push(n.into());
+                    b.col.push(s.colours[3 * t + k]);
+                }
+            }
+        }
+    }
+}
+
+impl<'a> Land<'a> {
+    pub(crate) fn new(road: &'a RoadScene, cell: f64, gaps: bool) -> Land<'a> {
+        Land { road, cell, gaps, fine: None }
+    }
+
+    fn height(&self, x: f64, z: f64) -> f64 {
+        if let Some(f) = self.fine {
+            return f.height(x, z);
+        }
         let t = self.road.terrain.as_ref();
         let g = t.grid();
         let pano = &self.road.scene.panorama;
@@ -465,7 +586,8 @@ impl Land<'_> {
         };
         let jit = 0.5 + 0.5 * (road_view::hash((x / 16.0).round() as i64, (z / 16.0).round() as i64) - 0.5);
         let col = road_view::hillside_detail(road_view::ground_colour(base, shown, &tint, slope, y as f32, jit), base, slope, x, z, y as f32, f32::NAN);
-        [x, y, z, col[0] as f64, col[1] as f64, col[2] as f64, col[3] as f64]
+        let v = [x, y, z, col[0] as f64, col[1] as f64, col[2] as f64, col[3] as f64];
+        self.fine.map_or(v, |f| f.blended(v))
     }
 
     /// The lowest ground along an edge between two nodes, a quarter of the lattice's step to either
@@ -566,17 +688,22 @@ pub(crate) fn lakes_from(road: &RoadScene, origin: [f64; 2]) -> MeshBuilder {
 
 /// A distant object of cell `c` (mid or far): a patch of `land`'s ground per child of
 /// `patch_level`, and for a far object the lakes' surfaces in it (`lakes`, built from the
-/// cell's build origin, `build_origin`); `kids`, its children's checksums.
-pub(crate) fn distant_object(land: &Land, f: &S2Frame, c: Cell, kind: Kind, patch_level: u8, lakes: Option<&MeshBuilder>, kids: Vec<u64>) -> MeshObject {
-    crate::meshes::with_origin(build_origin(f, c), || distant_object_here(land, f, c, kind, patch_level, lakes, kids))
+/// cell's build origin, `build_origin`); `kids`, its children's checksums; `carried`, what is seen from far in a middle object.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn distant_object(land: &Land, f: &S2Frame, c: Cell, kind: Kind, patch_level: u8, lakes: Option<&MeshBuilder>, kids: Vec<u64>, carried: Option<&Carried>) -> MeshObject {
+    crate::meshes::with_origin(build_origin(f, c), || distant_object_here(land, f, c, kind, patch_level, lakes, kids, carried))
 }
 
-fn distant_object_here(land: &Land, f: &S2Frame, c: Cell, kind: Kind, patch_level: u8, lakes: Option<&MeshBuilder>, kids: Vec<u64>) -> MeshObject {
+#[allow(clippy::too_many_arguments)]
+fn distant_object_here(land: &Land, f: &S2Frame, c: Cell, kind: Kind, patch_level: u8, lakes: Option<&MeshBuilder>, kids: Vec<u64>, carried: Option<&Carried>) -> MeshObject {
     let r = reference_of(f, c);
     let mut ground = Part { group: 0, ..Default::default() };
     for child in c.children(patch_level - c.level) {
         let mut b = MeshBuilder::new();
-        land.patch(f, child, &mut b);
+        match carried {
+            Some(all) => all.patch(land, f, child, &mut b),
+            None => land.patch(f, child, &mut b),
+        }
         let first = ground.nor.len() as u32;
         part_of(&b, r, &mut ground);
         ground.ranges.push((first, ground.nor.len() as u32 - first, child.id()));
@@ -959,7 +1086,7 @@ mod tests {
         let (road, f) = (&road, &f);
         let m = middle();
         for (cell, level) in [(MID_CELL, CHUNK_LEVEL), (FAR_CELL, MID_LEVEL)] {
-            let land = Land { road, cell, gaps: false };
+            let land = Land::new(road, cell, false);
             let a = f.cell(m[0] + 150.0, m[1] - 80.0, level);
             let b = a.neighbours()[4].unwrap();
             // (both from one origin, so that equal points are equal bits)
@@ -989,6 +1116,67 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_triangle_whose_normals_part_has_its_faces() {
+        let tri = [[70_000.0, 5.0, 0.0], [70_000.0, 5.0, 2.0], [70_002.0, 5.0, 0.0]];
+        let up = [0.0, 1.0, 0.0];
+        let near = |n: [[f32; 3]; 3], want: [f32; 3]| (one_normal(&tri, &n) - bevy::math::Vec3::from(want)).length() < 1e-3;
+        assert!(near([up; 3], up) && near([[0.6, 0.8, 0.0], [0.6, 0.8, 0.0], [0.6, 0.8, 0.0]], [0.6, 0.8, 0.0]));
+        // (that add up to nothing, and that lie behind the face)
+        assert!(near([[1.0, 0.0, 0.0], [-0.5, 0.0, 0.866], [-0.5, 0.0, -0.866]], up) && near([[0.0, -1.0, 0.0]; 3], up));
+    }
+
+    /// Beside a patch on coarse cells the nodes of a finer one lie on the coarse ground as it is drawn, on its lattice's
+    /// triangles, also where that folds; away from it they are the measured heights.
+    #[test]
+    fn a_finer_patch_meets_the_coarse_ground_on_its_folds() {
+        let (t, at) = (m7_scene::geo::Tangent::cells(37.98, 14.23), [1000.0, 700.0]);
+        let (mut road, f) = crate::world_bricks::tests::made_up_area(t, at, 1200.0, false, (at, [1.0, 0.0], 100.0));
+        // (a coarse field that rises and falls from node to node both ways; the measured ground lies 30 m over it)
+        let hilly = |x: f64, z: f64| 200.0 + 25.0 * (x / 70.0).sin() + 18.0 * (z / 55.0).cos();
+        let scene = Arc::get_mut(&mut road.scene).unwrap();
+        let g = &mut scene.grid;
+        let far = &mut g.far;
+        for n in 0..far.h.len() {
+            far.h[n] = hilly(far.x0 + (n % far.nx) as f64 * far.cell, far.z0 + (n / far.nx) as f64 * far.cell) as f32;
+        }
+        let (x0, z0, nx, nz) = (g.fine.x0, g.fine.z0, g.fine.nx, g.fine.nz);
+        g.fine = m7_scene::lattice::Lattice::new(x0, z0, 2.0, nx, nz, m7_scene::format::GRID_TILE);
+        road.terrain = Arc::new(m7_scene::SceneTerrain::new(&road.scene));
+        let c = f.cell(at[0], at[1], CHUNK_LEVEL);
+        let bb = f.bbox(c).map(|v| (v / 2.0) as i64);
+        let nodes = m7_open_format::Nodes::of([bb[0] - 20, bb[2] - 20, bb[1] + 20, bb[3] + 20], |i, k| Some(((hilly(i as f64 * 2.0, k as f64 * 2.0) + 30.0) * 100.0).round() as i32));
+        let all = Carried { ground: crate::world_folders::Measured::of(m7_open_format::Ground { nodes, ..Default::default() }, f), fine: [c.id()].into(), parts: Vec::new() };
+        let land = Land::new(&road, MID_CELL, true);
+        let (mut coarse, mut finer) = (MeshBuilder::new(), MeshBuilder::new());
+        let tris = |b: &MeshBuilder| -> Vec<[[f64; 3]; 3]> { b.pos.chunks_exact(3).map(|t| [0, 1, 2].map(|k| [wx(t[k][0]), t[k][1] as f64, wz(t[k][2])])).collect() };
+        let _back = crate::meshes::origin_from(build_origin(&f, c));
+        land.patch(&f, c, &mut coarse);
+        all.patch(&land, &f, c, &mut finer);
+        let (coarse, finer) = (tris(&coarse), tris(&finer));
+        let beside: Vec<_> = c.neighbours().into_iter().flatten().map(|n| f.corners(n)).collect();
+        let (mut on, mut own, mut off_line) = (0, 0, 0.0f64);
+        for p in finer.iter().flatten() {
+            let q = [p[0], p[2]];
+            // (the lattice's nodes; a skirt's foot lies under one)
+            if q.iter().any(|v| (v / FINE_CELL).fract() != 0.0) {
+                continue;
+            }
+            let d = beside.iter().map(|k| crate::landmarks::off(q, k)).fold(f64::INFINITY, f64::min);
+            if d <= FINE_CELL {
+                let Some(want) = crate::landmarks::tests::drawn_at(&coarse, q) else { continue };
+                assert!((p[1] - want).abs() < 0.01, "{:.3} m from the coarse ground, {d:.1} m from its patch", p[1] - want);
+                off_line = off_line.max((want - hilly(q[0], q[1])).abs());
+                on += 1;
+            } else if d > SOFT {
+                assert!((p[1] - hilly(q[0], q[1]) - 30.0).abs() < 0.01, "{:.2}", p[1] - hilly(q[0], q[1]));
+                own += 1;
+            }
+        }
+        println!("{on} corners on the coarse ground, which is drawn up to {off_line:.1} m off its field there; {own} on the measured heights");
+        assert!(on > 200 && own > 1000 && off_line > 1.0);
+    }
+
     /// At a cliff between two nodes of a distant ground its edge stands over the ground beside it, which
     /// is drawn there from its own nodes: the skirt under it reaches that ground, so no sky shows between.
     #[test]
@@ -1007,7 +1195,7 @@ mod tests {
         let (x0, z0, nx, nz) = (g.fine.x0, g.fine.z0, g.fine.nx, g.fine.nz);
         g.fine = m7_scene::lattice::Lattice::new(x0, z0, 2.0, nx, nz, m7_scene::format::GRID_TILE);
         road.terrain = Arc::new(m7_scene::SceneTerrain::new(&road.scene));
-        let land = Land { road: &road, cell: MID_CELL, gaps: true };
+        let land = Land::new(&road, MID_CELL, true);
         let c = f.cell(edge, at[1], CHUNK_LEVEL);
         let mut b = MeshBuilder::new();
         crate::meshes::with_origin(build_origin(&f, c), || {

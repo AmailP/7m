@@ -74,6 +74,8 @@ pub struct Sim {
     /// since when it waits. Any other move of the car drops it (`place`,
     /// `teleport_level`).
     pub world_place: Option<(String, Goal, bevy::platform::time::Instant)>,
+    /// The place waited for is a reset in place's (`reset_in_place`): it counts once the car is put there.
+    reset_waits: bool,
     /// The world scene: another region was opened and player 1's car is not put down in it
     /// yet: where it stands is in the metres of the region it left.
     pub world_left: bool,
@@ -203,6 +205,7 @@ impl Sim {
             world_hold: false,
             world_note: None,
             world_place: None,
+            reset_waits: false,
             world_left: false,
             went: None,
             world_give_up: crate::globe_jump::GIVE_UP,
@@ -297,7 +300,7 @@ impl Sim {
             }
         }
         self.scene = id;
-        self.world_place = None;
+        self.drop_world_place();
         self.world_left = id == SceneId::World;
         self.world_said = None;
         self.take_in_hint_cones();
@@ -447,7 +450,7 @@ impl Sim {
     fn place_or_not(&mut self, i: usize, at: &str) -> Result<String, String> {
         // (a place still waiting for its ground is dropped: this one is where the car goes)
         if i == 0 {
-            self.world_place = None;
+            self.drop_world_place();
         }
         // (a place by name in another area of the folder: that one opened first, for player 1,
         // round whom the world is read)
@@ -610,8 +613,24 @@ impl Sim {
             Some((q, y, level)) => self.teleport_level(i, q, y, level),
             None => self.teleport(i, p, yaw),
         }
-        let c = &mut self.cars[i];
-        c.resets_in_place = c.resets_in_place.wrapping_add(1);
+        self.count_reset_in_place(i);
+    }
+
+    /// Car `i` was reset in place: counted beside its `resets`, now, or once the ground it waits for is read and it is put
+    /// down.
+    fn count_reset_in_place(&mut self, i: usize) {
+        if i == 0 && self.world_place.is_some() {
+            self.reset_waits = true;
+        } else {
+            let c = &mut self.cars[i];
+            c.resets_in_place = c.resets_in_place.wrapping_add(1);
+        }
+    }
+
+    /// The place player 1's car waits for is no longer asked for, nor a reset that was to end there.
+    fn drop_world_place(&mut self) {
+        self.world_place = None;
+        self.reset_waits = false;
     }
 
     /// The roads of the scene bricks in memory (None on the lot).
@@ -759,7 +778,7 @@ impl Sim {
     pub fn teleport_level(&mut self, i: usize, p: [f64; 2], yaw: f64, level: f64) {
         // (a place still waiting for its ground is dropped: the car is put here instead)
         if i == 0 {
-            self.world_place = None;
+            self.drop_world_place();
         }
         // The world scene, the ground at `p` not read (the area's start after a far place,
         // say): player 1's car goes there once it is (`advance`, on the spot), not into the
@@ -1226,11 +1245,17 @@ impl Sim {
             let mut ready = w.ready_within(p, reach);
             if let (true, Some((goal, waited))) = (ready, target) {
                 let (at, _, _) = self.world_place.take().unwrap();
+                let reset = std::mem::take(&mut self.reset_waits);
                 if waited > self.world_give_up && goal.reach() > crate::world_store::HOLD_REACH {
                     bevy::log::warn!("world: {at}: the bricks within {:.0} m could not all be read in {:.0} s: the nearest road among those that were", goal.reach(), self.world_give_up);
                 }
                 match self.put(0, &at, goal) {
-                    Ok(_) => bevy::log::info!("world: the ground at {at} is read: the car is there"),
+                    Ok(_) => {
+                        bevy::log::info!("world: the ground at {at} is read: the car is there");
+                        if reset {
+                            self.count_reset_in_place(0);
+                        }
+                    }
                     Err(e) => {
                         // (the car stays where it was, or goes to the start of a region just
                         // opened; the restart key goes to the area's start)
@@ -1808,17 +1833,11 @@ mod tests {
     }
 
     /// A made-up country's bricks opened (`world_folders`), the car put down at its first village.
-    /// The guard is held for as long as the test drives there: a region open twice is one world, and what
-    /// stands about goes to the simulation that asks first.
-    #[must_use]
-    fn to_the_country(sim: &mut Sim) -> std::sync::MutexGuard<'static, ()> {
-        static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
-        let one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    fn to_the_country(sim: &mut Sim) {
         let root = crate::world_folders::country();
         let region = area_named(root, crate::world_folders::VILLAGES[0]).expect("the region with the village");
         sim.set_world_at(root, &region).unwrap();
         crate::lot_brick::settle(sim);
-        one
     }
 
     /// The lot, a world of bricks, the lot again. A folder that is not there is refused, and
@@ -1830,7 +1849,7 @@ mod tests {
         assert!(cones > 0);
         assert!(sim.set_world_at(std::path::Path::new("/no/such/folder"), "nowhere").is_err());
         assert_eq!((sim.scene, sim.cones.len()), (SceneId::Lot, cones));
-        let _one = to_the_country(&mut sim);
+        to_the_country(&mut sim);
         assert_eq!(sim.scene, SceneId::World);
         assert!(sim.cones.is_empty(), "no cones on the road");
         assert!(!sim.layout.obstacles.is_empty(), "guard rails and barriers");
@@ -1961,7 +1980,7 @@ mod tests {
     #[test]
     fn a_car_change_in_place_in_a_world() {
         let mut sim = Sim::new();
-        let _one = to_the_country(&mut sim);
+        to_the_country(&mut sim);
         let hold = RawInput {
             brake: 1.0,
             direct_pedals: true,
@@ -2105,7 +2124,7 @@ mod tests {
     #[test]
     fn the_chosen_start_in_a_world() {
         let mut sim = Sim::new();
-        let _one = to_the_country(&mut sim);
+        to_the_country(&mut sim);
         let place = crate::world_folders::VILLAGES[1].to_string();
         let mut names = sim.start_names();
         names.sort();

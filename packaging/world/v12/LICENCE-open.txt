@@ -1,11 +1,11 @@
 7m world scene, scene bricks: licence of the objects in this folder (open/)
 
-These objects are the measured ground of the world scene of the driving game 7m
+These objects are the ground of the world scene of the driving game 7m
 (https://github.com/baol/7m), brick by brick: the ground's heights on a 2 m and a 16 m grid,
 how high the surface model stands over it, the highest points of what stands on it, the
 heights of the flat surfaces over it, the steps in it (terrace walls), and a coarser model of
 the ground round about and where the finer one has no data; and, on the coast, outlines of
-houses with how high the surface model stands in them. They hold data from the elevation
+houses with how high the surface model stands in them, where there is one. They hold data from the elevation
 models and the technical map below and nothing from any other source. Each object names the ones
 it was made from. Where an object has a level platform, or the outline of an area in which
 something is switched on, that part is our own: it comes from the rule file the authors of the
@@ -16,7 +16,8 @@ decimetres.
   Energetica - Geoportale Nazionale, CC BY 4.0. https://gn.mase.gov.it
   Modified: resampled onto a 2 m grid in the frame of its S2 level-5 cell, small holes and
   skipped rows filled from the ground beside them; the steps found in it; the heights over it,
-  the highest points and the flat surfaces found with the surface model.
+  the highest points and the flat surfaces found with the surface model; the ground made from
+  the map 1:10,000 below starts at its heights and leaves them within 60 m.
 - LiDAR PAT 2014 / 2018 (terrain model and first-return surface model): Provincia Autonoma
   di Trento, Servizio Geologico, CC BY 4.0. https://siat.provincia.tn.it/geonetwork/
   Modified: averaged from 0.5 m onto a 2 m grid in the frame of its S2 level-5 cell, small
@@ -29,12 +30,16 @@ decimetres.
   any liability for any use of the Copernicus WorldDEM-30. Whoever passes these objects on
   passes on this notice and this sentence with them.
   Modified: for the ground seen from far, means of two by two posts in whole decimetres; round
-  the holes of the finer models, its posts in whole centimetres.
+  the holes of the finer models, its posts in whole centimetres; where the lidar has no ground,
+  joined with the technical map below into a ground on nodes 2 m apart.
 - Carta Tecnica Regionale 1:10.000, 2012-2013: Regione Siciliana - SITR, CC BY 4.0.
   https://www.sitr.regione.sicilia.it
   Modified: the outlines of buildings and huts alone, on whole centimetres in the frame of
   their S2 level-5 cell, without their courtyards; those in which the lidar shows nothing
-  standing, or of under 1 m2, left out.
+  standing, or of under 1 m2, left out. Where the lidar has no ground, cut to a window: of its
+  contours, spot heights, roads, walls and streams the heights, and of its houses and bridges
+  the places, joined with the Copernicus model into a ground on nodes 2 m apart, in whole
+  centimetres, and the steps found in that ground.
 
 CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
 

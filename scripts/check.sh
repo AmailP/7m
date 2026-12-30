@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The full round of checks, once per change and last (AGENTS.md, "Running and checking"): the
+# The full round of checks, once a day on main and before a release (AGENTS.md, "Running and checking"): the
 # build, every test, the self-test, and the web build beside the tests. A warning fails a step.
 #
 #   scripts/check.sh

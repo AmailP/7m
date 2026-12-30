@@ -14,7 +14,7 @@
 #
 # Only main saves a cache. One saved by a pull request is read by that pull request alone,
 # and theirs took half of the 10 GB GitHub keeps for the repository. One set of main's (both
-# jobs) is up to 1.6 GB; past 10 GB GitHub removes the ones read longest ago, so the set the
+# jobs) was 2.6 GB on 29 Dec 2026; past 10 GB GitHub removes the ones read longest ago, so the set the
 # pull requests read goes last.
 #
 # Actions minutes are paid: these are Linux ARM runners (cheaper than x86-64, $0.005 a
@@ -29,10 +29,10 @@
 # stops a run that hangs ($0.30 for that job).
 #
 # The game's four longest tests are skipped here, by name in the Tests step: each many drives
-# over the lot's courses or the coast road, 45% of the tests' working time. They run in the
-# Mac's full round before every push (AGENTS.md, "Running and checking"); the list and
-# the reasons are in docs/developing.md. A test renamed there runs here again until its new
-# name is in the list.
+# over the lot's courses or the coast road, 45% of the tests' working time. They run on a Mac:
+# in the list of tests before every push and in the daily full round on main (AGENTS.md,
+# "Running and checking"); the list and the reasons are in docs/developing.md. A test renamed
+# there runs here again until its new name is in the list.
 #
 # The roadster's regression trace (crates/m7-physics/tests/regression.rs) is skipped here:
 # its hashes are of a macOS build, and Linux's maths library differs in the last digits
@@ -74,7 +74,7 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # Settings, setups and notes of the run go to a scratch folder.
       - name: Folders
         run: echo "M7_HOME=$RUNNER_TEMP/m7home" >> "$GITHUB_ENV"
@@ -91,7 +91,7 @@ jobs:
           echo "version=$(rustc --version | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
       - name: Cargo cache
         id: cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: ${{ env.CACHED }}
           # A target folder built by another compiler is rebuilt whole, so the compiler's
@@ -112,7 +112,7 @@ jobs:
         run: target/release/7m --selftest | tee "$RUNNER_TEMP/selftest.txt" && tail -n 1 "$RUNNER_TEMP/selftest.txt" | grep -qx "SELFTEST PASSED"
       - name: Save main's cache
         if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: ${{ env.CACHED }}
           key: ${{ steps.cache.outputs.cache-primary-key }}
@@ -125,7 +125,7 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Folders
         run: echo "M7_HOME=$RUNNER_TEMP/m7home" >> "$GITHUB_ENV"
       - name: Rust
@@ -136,7 +136,7 @@ jobs:
           echo "version=$(rustc --version | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
       - name: Cargo cache
         id: cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: ${{ env.CACHED }}
           key: ci-crates-${{ runner.os }}-${{ runner.arch }}-rust${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock') }}
@@ -152,7 +152,7 @@ jobs:
         run: cargo check --release --target wasm32-unknown-unknown -p m7-app --bin 7m
       - name: Save main's cache
         if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: ${{ env.CACHED }}
           key: ${{ steps.cache.outputs.cache-primary-key }}
