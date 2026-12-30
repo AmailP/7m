@@ -190,26 +190,58 @@ fn over_the_line(r: &Resolved) -> Vec<([f64; 2], [f64; 2])> {
     along(&pts, 1.0, 0.0)
 }
 
-/// The start box is all on asphalt.
-#[test]
-#[ignore = "known issue: sand and grass on the new bricks, whose map has no forecourt there"]
-fn the_start_box_is_on_asphalt() {
-    use crate::road_course::BOX_SIDE;
-    use m7_scene::Surface;
-    let Some(mut g) = bricks() else { return };
-    let (m, yaw) = g.course().box_at;
-    let w = g.sim.world.clone().unwrap();
-    let h = 0.5 * BOX_SIDE - 1e-6;
-    let mut wrong = std::collections::BTreeMap::new();
+/// What lies in a start box, its middle and its turn as given, that is no asphalt: how many of 169 places, by the surface
+/// there. The rule for start boxes is that there is none. (The ground round it is read.)
+pub(crate) fn off_asphalt(w: &crate::world_store::World, (m, yaw): ([f64; 2], f64)) -> BTreeMap<String, usize> {
+    let h = 0.5 * road_course::BOX_SIDE - 1e-6;
+    let mut wrong = BTreeMap::new();
     for (i, j) in (0..=12).flat_map(|i| (0..=12).map(move |j| (i, j))) {
         let [u, v] = [i, j].map(|k| -h + 2.0 * h * k as f64 / 12.0);
         let p = [m[0] + u * yaw.cos() + v * yaw.sin(), m[1] - u * yaw.sin() + v * yaw.cos()];
-        g.read(p);
         let on = w.terrain.tile_at(p[0], p[1]).expect("a tile").terrain.surface(p[0], p[1]).0;
-        if on != Surface::Asphalt {
+        if on != m7_scene::Surface::Asphalt {
             *wrong.entry(format!("{on:?}")).or_insert(0) += 1;
         }
     }
+    wrong
+}
+
+/// The set of `M7_WORLD` with the repository's own overrides in the place of its own, which may be older or none: a folder of
+/// links. None, with a word why, where the set is no folder.
+#[cfg(unix)]
+fn with_our_overrides(name: &str) -> Option<std::path::PathBuf> {
+    let root = crate::world_store::folder().map(|r| crate::world_fetch::version_root(&r)).filter(|r| r.join("open").is_dir());
+    let Some(root) = root else {
+        eprintln!("*** SKIPPED: M7_WORLD is no folder of bricks: the repository's overrides cannot be put over it ***");
+        return None;
+    };
+    let to = std::env::temp_dir().join(format!("7m-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&to);
+    std::fs::create_dir_all(&to).unwrap();
+    let own = m7_scene::overrides::FOLDER;
+    for e in std::fs::read_dir(std::fs::canonicalize(root).unwrap()).unwrap().map(|e| e.unwrap()).filter(|e| e.file_name() != own) {
+        std::os::unix::fs::symlink(e.path(), to.join(e.file_name())).unwrap();
+    }
+    std::os::unix::fs::symlink(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/overrides"), to.join(own)).unwrap();
+    Some(to)
+}
+
+/// The start box of the long race is all on asphalt, with the forecourt that the repository's overrides give it: the map has none.
+#[cfg(unix)]
+#[test]
+fn the_start_box_is_on_asphalt() {
+    if std::env::var_os("M7_WORLD").is_none() {
+        eprintln!("no bricks (M7_WORLD), skipped");
+        return;
+    }
+    let Some(root) = with_our_overrides("forecourt") else { return };
+    let first = crate::world_store::World::open(&root, None).expect("the bricks");
+    let area = road_course::region(&first, &long()).expect("no region of these bricks holds the race");
+    let mut g = Ground::of(in_world(&root, Some(&area)), &long());
+    let at = g.course().box_at;
+    g.read(at.0);
+    let wrong = off_asphalt(&g.sim.world.clone().unwrap(), at);
+    let _ = std::fs::remove_dir_all(&root);
     assert!(wrong.is_empty(), "of 169 points: {wrong:?}");
 }
 

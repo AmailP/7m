@@ -5,6 +5,9 @@
 - **Every picture the game saves says where it was taken**: latitude, longitude and compass heading at the bottom edge, clear of
   the dials and cards, ready to paste into a map. The `.txt` beside a screenshot has them for the car, the camera and each
   note, and so has the line copied to the clipboard.
+- **The globe is a map close in.** Under some 400 km the coloured squares go over into the country itself: mountains, whole lakes,
+  the coast and the main roads, and lower down the streets, tracks, fields and houses. A line shows where you can drive, green on this machine
+  and orange online. The plate **light | dark** at the top left changes its colours; it starts dark.
 - Beaches are a thin layer of loose sand over firm, damp sand, no longer loose sand without a bottom. Every car pulls away
   on them, and gets going again after spinning its wheels; before, hardly any did. They roll more freely there; the
   five cars measured need 3 to 8 m more to stop from 50 km/h. The off-road area's sand is as deep as it was.
@@ -177,6 +180,10 @@
   "Which trees grow where", has the form.
 - For developers: a places' file of `overrides/` may give the ground its colours in an area (`look`): by the kind of ground, the green of slopes and the bare earth
   of steep ground, near and far, fading in from its outline. A saved colour shows while the game runs, and nothing shown goes before its successor is there, for a tree's model too.
+- The start box of the coast run stands on an asphalt forecourt that the street runs into; it stood on sand and grass. It comes with a set of scene bricks
+  that has the folder `overrides/`.
+- For developers: a places' file of `overrides/` may say what kind of ground lies in an area (`look`, `ground`): sand, grass, rock, an orchard and others of the map's
+  kinds, or paving, asphalt or setts, that a street joins. `docs/developing.md`, "How the ground looks in an area", has the form.
 - On the coast the castle of Castel di Tusa, the restaurant on the Lampare beach with its canopy and tables, Torre Selichente with its
   yard, the sculpture in the riverbed, the steel pyramid on the hill and, in Cefalù, the block at the fork with the club stand as models
   of their own, solid. The map's plain buildings there make room for them: `assets/overrides/osm/tusa-castle.json`, `lampare.json`,

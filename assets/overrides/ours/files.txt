@@ -1,5 +1,6 @@
 # path, bytes, checksum (tabs between)
 busa.ron	687	c16d96efb1d9479f
+lampare-forecourt.ron	655	d15858acd483d10e
 models/broom.glb	3760	0b0d4a4af67210b4
 models/citrus.glb	6552	4469d0c90efce665
 models/cypress.glb	4028	fff561af67a4a0ab

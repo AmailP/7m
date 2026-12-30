@@ -1437,9 +1437,11 @@ the screen says why. Drag (or the
 arrow keys) turns the earth. The mouse wheel, or two fingers on a trackpad, goes closer or
 farther about the pointer: the place under it stays under it. PgUp and PgDn do the same about
 the middle of the picture, and so does the wheel with the pointer off the earth.
-Home goes over an area's start (the next area at each press), and Esc closes it. Close in
-it shows the bricks as coloured squares, those on this machine and those online apart; click a
-place on one and press Enter, and the view dives onto the place and comes down behind the car on the nearest road. Every challenge on the earth
+Home goes over an area's start (the next area at each press), and Esc closes it. From far up
+the bricks are coloured squares, those on this machine and those online apart. Under some 400 km the squares go over into a map of
+the country: mountains, lakes and main roads, lower down the streets, tracks, fields and houses. A line round the bricks, green for
+this machine and orange for online, says where you can drive; click a
+place inside it and press Enter, and the view dives onto the place and comes down behind the car on the nearest road. Every challenge on the earth
 whose run is in the world has a gold ring at its start box, named beside it close in;
 click inside the ring and press Enter, and the car lands in the box itself, facing the
 way the run goes.
@@ -1466,6 +1468,12 @@ starts on this machine, or on the address the game was started with. The switch
 changes the globe alone: the car stays on the ground it is on until you drive to a place,
 and then stands on the ground of the side shown. If the online bricks cannot be read, the
 globe says so, and Space goes back.
+
+The plate under it, **light | dark**, changes the colours of the globe and its map with a click: dark, as it is at first, with the game's own
+colours of the ground, or light, as a printed map. The choice is kept. It takes the mouse or
+a finger: no key and no controller's button changes it. The map is drawn from the bricks as you come
+over a place, so a cell can stay a square for a moment. Online the ground, the streets and the houses round the bricks are fetched from some 90 km down (about 3 MB
+over Arco). The roads end where the bricks' map ends, and a wood the map does not have is not on it.
 
 With a gamepad the left stick or the d-pad turns the earth, the right trigger goes closer and
 the left one farther, about the crosshair in the middle of the picture; A drives to the place
@@ -2926,6 +2934,7 @@ passes: their cost on a real graphics card has not been measured yet.
 | the driving aids' figures as you set them (`controls/aids.json`) | `~/Library/Application Support/7m/controls/` | `$XDG_CONFIG_HOME/7m/controls/` (default `~/.config/7m/controls/`) |
 | the wheel's figures as you set them (`wheels/wheel.json`) | `~/Library/Application Support/7m/wheels/` | `$XDG_CONFIG_HOME/7m/wheels/` (default `~/.config/7m/wheels/`) |
 | graphics quality, the size the scene is drawn at, full screen, reverse view and the ghost's choice (`graphics.json`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
+| the globe light or dark (`globe.json`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
 | time of day shift (`sky.json`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
 | chosen car (`car.json`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
 | cars of your own, read at the next launch, each a folder `cars/<key>/` with its `car.ron` and its model `<key>.glb`. Copy one of the game's (`assets/cars/<key>/`) under a new name (small letters, digits and `-`), change its `label`, `order` and figures, rename the model to the new name, and it is one more car to choose; until you change the `saved` words in it, its paint, tyres and roof are remembered together with the first car's. Under a game car's own name your folder is driven instead of the game's, and what it lacks is taken from the game's; times you drive in it are kept with the others. A car with a mistake in its file is left out, and the terminal the game was started from says what and where | `~/Library/Application Support/7m/cars/` | `$XDG_DATA_HOME/7m/cars/` (default `~/.local/share/7m/cars/`) |

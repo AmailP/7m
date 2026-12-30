@@ -11,9 +11,12 @@
 //! What is drawn, from below: the sea (a sphere, the only part that writes depth, 3 km
 //! under the rest so that the land's flat triangles never dip below it), the land, the
 //! water on it and its islands (`m7_scene::globe::Globe`, made once by the pack tool: no
-//! triangle is computed here), the lit tiles, the coast and the shores, the grid. All but
+//! triangle is computed here), the map close in ([`map`]), the lit tiles where it is not, the
+//! outline of what can be driven to, the coast and the shores, the grid. All but
 //! the sea are blended layers drawn in that order whatever their depth; the sea's depth
 //! hides the far side of each.
+//!
+//! It has two looks, dark and light ([`change_look`]).
 //!
 //! What exists comes from the world itself (`globe_world`: the lists of its scene
 //! bricks), read in the background from one of two sources (`world_fetch::Side`):
@@ -59,6 +62,9 @@ use m7_scene::globe as g;
 use m7_scene::s2cell::{self, Cell};
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
+
+mod map;
+pub use map::coming;
 
 /// The earth's land and water (`cargo run -p m7-scene --example globe_pack`).
 const EARTH: &[u8] = include_bytes!("../../m7-scene/globe/earth.m7globe");
@@ -655,6 +661,8 @@ pub struct Globe {
     pub loaded: bool,
     /// The source shown.
     pub side: Side,
+    /// The dark look, or the light one.
+    pub dark: bool,
     /// This frame's click or touch.
     tap: Option<Tap>,
     /// A controller is the device in use: the crosshair is shown, and it is the place the
@@ -681,6 +689,7 @@ impl Globe {
             shot: None,
             loaded: false,
             side,
+            dark: false,
             tap: None,
             // (for pictures)
             aim: std::env::var_os("M7_GLOBE_AIM").is_some(),
@@ -740,6 +749,8 @@ struct Crosshair;
 enum Plate {
     /// The switch: this machine or online.
     Source,
+    /// The look: light or dark.
+    Look,
     /// Drive there and Close, for a touch screen: no keys.
     Drive,
     Close,
@@ -761,6 +772,7 @@ impl Plugin for GlobePlugin {
             .init_resource::<Left>()
             .insert_resource(Globe::new(self.open, self.jump, start_side()))
             .init_resource::<Ask>()
+            .init_resource::<map::Drawn>()
             .init_resource::<Hands>()
             .init_resource::<crate::globe_jump::Jump>()
             .init_resource::<crate::globe_ahead::Ahead>()
@@ -782,7 +794,7 @@ impl Plugin for GlobePlugin {
                         drive_there,
                         shot,
                         place_camera,
-                        overlay,
+                        (change_look, map::view_size.pipe(map::stream), overlay).chain(),
                         labels,
                         challenge_labels,
                         copy_place,
@@ -860,6 +872,9 @@ struct Readout;
 /// A side's word on the switch's plate: lit when the globe shows that side.
 #[derive(Component)]
 struct SideWord(Side);
+/// A look's word on its plate (true: dark).
+#[derive(Component)]
+struct LookWord(bool);
 /// A place's name on the globe (one of a fixed number, used again as the view moves): the
 /// node, and the text in it.
 #[derive(Component)]
@@ -944,6 +959,8 @@ struct GlobeImage(Handle<Image>);
 /// The materials of what is made again with the view.
 #[derive(Resource)]
 struct OverlayLook {
+    /// The sea, the land, the water on it, its islands, and the coasts' lines.
+    earth: [Handle<StandardMaterial>; 5],
     cells: Handle<StandardMaterial>,
     lines: Handle<StandardMaterial>,
 }
@@ -1038,7 +1055,10 @@ fn setup(
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut fonts: ResMut<Assets<Font>>,
     touch: Res<crate::touch_view::TouchMode>,
+    mut globe: ResMut<Globe>,
+    offscreen: Option<Res<crate::camera::OffscreenTarget>>,
 ) {
+    globe.dark = map::starts_dark(offscreen.is_none());
     let accented = accented_font(&mut fonts);
     let image = images.add(Image::new_target_texture(
         64,
@@ -1345,6 +1365,32 @@ fn setup(
                         l.spawn(words(&fixed_first(Function::GlobeSource)));
                     }
                 });
+                // The look, under the switch.
+                let high = if touch.enabled { FINGER + 8.0 } else { 38.0 };
+                p.spawn((
+                    Plate::Look,
+                    plate(Node {
+                        left: Val::Px(14.0),
+                        top: Val::Px(SWITCH_TOP + high),
+                        min_height: if touch.enabled { Val::Px(FINGER) } else { Val::Auto },
+                        ..default()
+                    }),
+                ))
+                .with_children(|l| {
+                    l.spawn(words("map:"));
+                    for (dark, name) in [(false, "light"), (true, "dark")] {
+                        l.spawn((
+                            LookWord(dark),
+                            words(name),
+                            Node {
+                                padding: UiRect::axes(Val::Px(8.0), Val::Px(3.0)),
+                                border_radius: BorderRadius::all(Val::Px(4.0)),
+                                ..default()
+                            },
+                            BackgroundColor(Color::NONE),
+                        ));
+                    }
+                });
                 // A touch screen has no keys: Drive there and Close.
                 if touch.enabled {
                     p.spawn(Node {
@@ -1378,19 +1424,21 @@ fn setup(
             g::Globe::default()
         }
     };
-    let mut part = |mesh: Mesh, material: StandardMaterial| {
+    let mut part = |mesh: Mesh, material: StandardMaterial| -> Handle<StandardMaterial> {
+        let material = materials.add(material);
         commands.spawn((
             Mesh3d(meshes.add(mesh)),
-            MeshMaterial3d(materials.add(material)),
+            MeshMaterial3d(material.clone()),
             Transform::default(),
             RenderLayers::layer(LAYER),
             bevy::light::NotShadowCaster,
             bevy::light::NotShadowReceiver,
         ));
+        material
     };
     let rgb = |c: [f32; 3]| Color::srgb(c[0], c[1], c[2]);
     // The sea: the one opaque part.
-    part(
+    let sea = part(
         Sphere::new((R - SEA_UNDER) as f32).mesh().uv(180, 90),
         StandardMaterial {
             base_color: rgb(SEA),
@@ -1399,9 +1447,9 @@ fn setup(
             ..default()
         },
     );
-    part(fill_mesh(&earth.land), layer(rgb(LAND), -6.0));
-    part(fill_mesh(&earth.water), layer(rgb(SEA), -5.0));
-    part(fill_mesh(&earth.islands), layer(rgb(LAND), -4.0));
+    let ground = part(fill_mesh(&earth.land), layer(rgb(LAND), -6.0));
+    let water = part(fill_mesh(&earth.water), layer(rgb(SEA), -5.0));
+    let islands = part(fill_mesh(&earth.islands), layer(rgb(LAND), -4.0));
     let dirs = |lines: &Vec<Vec<[f32; 2]>>| -> Vec<Vec<[f64; 3]>> {
         lines
             .iter()
@@ -1413,7 +1461,7 @@ fn setup(
             .collect()
     };
     let (coast, shore) = (dirs(&earth.coast), dirs(&earth.shore));
-    part(
+    let coasts = part(
         line_mesh(
             coast
                 .iter()
@@ -1423,6 +1471,7 @@ fn setup(
         layer(Color::WHITE, 0.0),
     );
     commands.insert_resource(OverlayLook {
+        earth: [sea, ground, water, islands, coasts],
         cells: materials.add(layer(Color::WHITE, -3.0)),
         lines: materials.add(layer(Color::WHITE, 0.0)),
     });
@@ -2050,6 +2099,7 @@ fn overlay(
     hud: HudCams,
     old: Query<Entity, With<Overlay>>,
     mut meshes: ResMut<Assets<Mesh>>,
+    drawn: Res<map::Drawn>,
 ) {
     if !globe.open {
         return;
@@ -2076,10 +2126,16 @@ fn overlay(
     let (mut pos, mut nor, mut col, mut idx) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let (cloud, disk) = (linear(CLOUD), linear(DISK));
     for (c, on_disk) in lit_cells(&tiles, cell_level, middle, cap) {
+        // (none under the map)
+        let much = drawn.square(c, v.height);
+        if much <= 0.0 {
+            continue;
+        }
         // (a piece of a cell no longer than a degree, as the lines')
         let n = (cell_km(c.level) / R).to_degrees().ceil().max(1.0) as usize;
         let (square, frame) = g::cell_inset(c, n, on_disk as f64);
         for (parts, colour) in [(frame, cloud), (square, disk)] {
+            let colour = [colour[0], colour[1], colour[2], colour[3] * much];
             for (p, t) in parts {
                 let base = pos.len() as u32;
                 pos.extend(p.iter().map(|&d| vertex(d, R)));
@@ -2088,6 +2144,13 @@ fn overlay(
                 idx.extend(t.iter().map(|i| i + base));
             }
         }
+    }
+    for (k, colour) in map::outline(&tiles, v, h, cap, globe.dark) {
+        let base = pos.len() as u32;
+        pos.extend(k.map(|d| vertex(d, R)));
+        nor.extend(k.map(|d| vertex(d, 1.0)));
+        col.extend([colour; 4]);
+        idx.extend([0, 1, 2, 0, 2, 3].map(|i| base + i));
     }
     if !idx.is_empty() {
         let mesh = Mesh::new(
@@ -2122,7 +2185,10 @@ fn overlay(
         // (the finest level shown is the faintest)
         let alpha =
             s * (0.62 - 0.13 * (rank - 1) as f32).max(0.22) * if shown == 1 { 0.7 } else { 1.0 };
-        let c = linear([GRID[0], GRID[1], GRID[2], alpha]);
+        // (faint over the map)
+        let alpha = alpha * (1.0 - 0.7 * map::seen_from(v.height)) * if globe.dark { 0.5 } else { 1.0 };
+        let grid = map::Ink::of(globe.dark).grid;
+        let c = linear([grid[0], grid[1], grid[2], alpha]);
         lines.extend(
             g::grid_lines(middle, cap, l, piece)
                 .into_iter()
@@ -2603,10 +2669,40 @@ fn crosshair(globe: Res<Globe>, mut node: Query<&mut Node, With<Crosshair>>) {
     }
 }
 
-/// The switch's words: the side shown is lit.
-fn switch_look(globe: Res<Globe>, mut words: Query<(&SideWord, &mut BackgroundColor, &mut TextColor)>) {
-    for (side, mut back, mut ink) in &mut words {
-        let (b, i) = match side.0 == globe.side {
+/// The look's plate, clicked: the other look, kept for the next run; and the earth's own colours in the look shown.
+fn change_look(
+    mut globe: ResMut<Globe>,
+    look: Option<Res<OverlayLook>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    jump: Res<crate::globe_jump::Jump>,
+    mut shown: Local<bool>,
+) {
+    // (not on the way to a place, as the switch)
+    let still = globe.shot.is_none() && !jump.pending();
+    if globe.open && still && globe.tap == Some(Tap::On(Plate::Look)) {
+        globe.dark = !globe.dark;
+        // (a test leaves the player's settings alone)
+        if !cfg!(test) {
+            map::keep_dark(globe.dark);
+        }
+    }
+    let Some(look) = look.filter(|_| *shown != globe.dark) else { return };
+    *shown = globe.dark;
+    globe.drawn = None;
+    let ink = map::Ink::of(globe.dark);
+    let rgb = |c: [f32; 3]| Color::srgb(c[0], c[1], c[2]);
+    for (h, c) in look.earth.iter().zip([rgb(ink.sea), rgb(ink.land), rgb(ink.sea), rgb(ink.land), ink.coast]) {
+        if let Some(mut m) = materials.get_mut(h) {
+            m.base_color = c;
+        }
+    }
+}
+
+/// The words of the switch and of the look: the side and the look shown are lit.
+fn switch_look(globe: Res<Globe>, mut words: Query<(Option<&SideWord>, Option<&LookWord>, &mut BackgroundColor, &mut TextColor), Or<(With<SideWord>, With<LookWord>)>>) {
+    for (side, dark, mut back, mut ink) in &mut words {
+        let lit = side.is_some_and(|s| s.0 == globe.side) || dark.is_some_and(|d| d.0 == globe.dark);
+        let (b, i) = match lit {
             true => (Color::srgb(LAND[0], LAND[1], LAND[2]), Color::srgb(INK[0], INK[1], INK[2])),
             false => (Color::NONE, Color::srgb(0.86, 0.89, 0.93)),
         };
@@ -2618,6 +2714,31 @@ fn switch_look(globe: Res<Globe>, mut words: Query<(&SideWord, &mut BackgroundCo
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A click on the look's plate, and on nothing else, changes the look, and the earth's colours with it.
+    #[test]
+    fn the_plate_changes_the_look() {
+        let mut app = App::new();
+        app.insert_resource(Globe::for_tests()).init_resource::<Assets<StandardMaterial>>().init_resource::<crate::globe_jump::Jump>().add_systems(Update, change_look);
+        let earth: [_; 5] = std::array::from_fn(|_| app.world_mut().resource_mut::<Assets<StandardMaterial>>().add(layer(Color::WHITE, 0.0)));
+        let sea = earth[0].clone();
+        app.insert_resource(OverlayLook { earth, cells: Handle::default(), lines: Handle::default() });
+        let mut tapped = |tap| {
+            app.world_mut().resource_mut::<Globe>().tap = tap;
+            app.update();
+            let c = app.world().resource::<Assets<StandardMaterial>>().get(&sea).unwrap().base_color;
+            (app.world().resource::<Globe>().dark, c)
+        };
+        let of = |dark| {
+            let c = map::Ink::of(dark).sea;
+            (dark, Color::srgb(c[0], c[1], c[2]))
+        };
+        assert!(!tapped(None).0);
+        assert_eq!(tapped(Some(Tap::On(Plate::Look))), of(true));
+        assert_eq!(tapped(None), of(true));
+        assert_eq!(tapped(Some(Tap::On(Plate::Source))), of(true));
+        assert_eq!(tapped(Some(Tap::On(Plate::Look))), of(false));
+    }
 
     #[test]
     fn view_values() {

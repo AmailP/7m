@@ -1044,8 +1044,13 @@ impl Roads {
     }
 
     /// The surface of a piece of a junction: at the roads' own surfaces weighed by how near
-    /// each passes, going over to the ground beyond the paving.
-    pub fn patch(&self, j: &Piece, land: &Land) -> Patch {
+    /// each passes, going over to the ground beyond the paving. `yard`: how far a place lies outside paving of ours [m]
+    /// ([`super::meets::MOST`] and more: that): there it goes over to the ground from a road's edge on. (A square of the map lies at
+    /// a road's level as far as the road's points reach, and rises to the ground within a metre there: a ledge.)
+    pub fn patch(&self, j: &Piece, land: &Land, yard: impl Fn(P2) -> f64) -> Patch {
+        /// So far past a road's edge paving of ours has come to the ground [m]: a metre less than the road's points reach.
+        const EASE: f64 = 5.0;
+        let smooth = |t: f64| t.clamp(0.0, 1.0).powi(2) * (3.0 - 2.0 * t.clamp(0.0, 1.0));
         const N: usize = (SIDE / NET) as usize + 1;
         const M: usize = SIDE as usize + 1;
         let b = box_of(j.square);
@@ -1087,15 +1092,26 @@ impl Roads {
             // (the ground as a very light road of its own: no jump where the last road's
             // reach ends)
             let ground = if ground.is_finite() { ground } else if w > 0.0 { y / w } else { 0.0 };
-            let road = (y + 1e-5 * ground) / (w + 1e-5);
+            let mut road = (y + 1e-5 * ground) / (w + 1e-5);
+            let off = yard(p);
+            if off < MOST {
+                let past = self.around(p).filter(|(r, i, _)| !self.off_ground[*r][*i]).map(|(r, i, d)| {
+                    let s = &self.roads[r].samples[i];
+                    d - s.hw[((p[0] - s.p[0]) * s.n[0] + (p[1] - s.p[1]) * s.n[1] >= 0.0) as usize]
+                });
+                road += smooth(past.fold(EASE, f64::min) / EASE) * (1.0 - smooth(off / FADE)) * (ground - road);
+            }
             let t = (j.sdf[n] as f64 / FADE).clamp(0.0, 1.0);
             let t = t * t * (3.0 - 2.0 * t);
             *h = (road + t * (ground - road)) as f32;
             if j.sdf[n] > -0.5 && (j.sdf[n] as f64) < MOST {
                 if let Some((r, i)) = close.nearest(p) {
                     let s = &self.roads[r].samples[i];
-                    let k = ((p[0] - s.p[0]) * s.n[0] + (p[1] - s.p[1]) * s.n[1] >= 0.0) as usize;
-                    if s.kerb[k] > 0.0 {
+                    let across = (p[0] - s.p[0]) * s.n[0] + (p[1] - s.p[1]) * s.n[1];
+                    let k = (across >= 0.0) as usize;
+                    // (beside paving of ours a pavement is as wide as it is drawn; round a junction of the map it is
+                    // felt as far as the paving's distances reach)
+                    if s.kerb[k] > 0.0 && (off >= MOST || across.abs() <= s.hw[k] + s.kerb[k]) {
                         kerb[n] = crate::terrain::KERB_UP as f32;
                         kerbed = true;
                     }

@@ -1453,9 +1453,10 @@ impl Ring {
 
 /// Trees and bushes at the tops the lidar shows, where neither a road, a house, a wall, a
 /// track nor water is, nor what is kept `clear`, nor a wall of rock (but for listed ones); rows in the orchards. `ours`: which of them grow in an area of ours, and
-/// trees that stand in an outline in the place of the lidar's.
+/// trees that stand in an outline in the place of the lidar's. `laid`: how many of the last pieces of the map's land are areas
+/// of ours ([`super::Records::kinds`]).
 #[allow(clippy::too_many_arguments)]
-pub fn trees(frame: &S2Frame, map: &Brick, tops: &[Top], land: &Land, roads: &Roads, cover: &CoverGrid, houses: &[Building], walls: &[Wall], clear: &[Vec<P2>], ours: &Trees) -> Vec<Tree> {
+pub fn trees(frame: &S2Frame, map: &Brick, tops: &[Top], land: &Land, roads: &Roads, cover: &CoverGrid, houses: &[Building], walls: &[Wall], clear: &[Vec<P2>], ours: &Trees, laid: usize) -> Vec<Tree> {
     let w = land.win;
     let mut taken = vec![1e9f32; w.len()];
     let stood = || houses.iter().map(|h| &h.pts).chain(clear);
@@ -1567,8 +1568,12 @@ pub fn trees(frame: &S2Frame, map: &Brick, tops: &[Top], land: &Land, roads: &Ro
     }
     // Orchards: rows along their longest side, 5.5 m apart, a tree every 5 m (as groves are
     // commonly planted; estimate), on the frame's own places so that two bricks agree.
-    for l in map.land.iter().filter(|l| l.kind == land::ORCHARD) {
+    let window = b;
+    for (n, l) in map.land.iter().enumerate().filter(|(_, l)| l.kind == land::ORCHARD) {
         let r = rings(&l.rings);
+        // (an area of ours has its own rows, whatever orchard lies under it)
+        let upper = &map.land[(n + 1).max(map.land.len() - laid)..];
+        let upper: Vec<Vec<P2>> = upper.iter().filter(|o| o.kind == land::ORCHARD).map(|o| metres(&o.rings[0])).collect();
         // (a side along the edge of a brick is where the orchard was cut)
         let own = |&(a, b): &(P2, P2)| {
             let (m, l) = ([0.5 * (a[0] + b[0]), 0.5 * (a[1] + b[1])], dist(a, b).max(1e-9));
@@ -1581,15 +1586,22 @@ pub fn trees(frame: &S2Frame, map: &Brick, tops: &[Top], land: &Land, roads: &Ro
         // (to 5 degrees: its parts in two bricks have the same rows in most cases)
         let turn = ((heading([b[0] - a[0], b[1] - a[1]]).to_degrees() / 5.0).round() * 5.0).rem_euclid(180.0);
         let u = [turn.to_radians().cos(), -turn.to_radians().sin()];
-        let turned: Vec<Vec<P2>> = r.iter().map(|r| r.iter().map(|p| [(p[0] * u[0] + p[1] * u[1]) / 5.0, (p[1] * u[0] - p[0] * u[1]) / 5.5]).collect()).collect();
+        let turned = |p: &P2| [(p[0] * u[0] + p[1] * u[1]) / 5.0, (p[1] * u[0] - p[0] * u[1]) / 5.5];
+        // (the rows are laid out from all of it and walked where this brick has ground: it may be as wide as a country)
+        let here = bounds(&[[0, 2], [1, 2], [1, 3], [0, 3]].map(|[i, k]| turned(&[window[i], window[k]])));
+        let turned: Vec<Vec<P2>> = r.iter().map(|r| r.iter().map(turned).collect()).collect();
         let e = bounds(turned.iter().flatten());
+        let e = [e[0].max(here[0]), e[1].min(here[1]), e[2].max(here[2]), e[3].min(here[3])];
+        if e[0] > e[1] || e[2] > e[3] {
+            continue;
+        }
         let rows = Win::over(e, 1.0, 0.0, 1);
         fill(&turned, &rows, |n| {
             let (i, k) = rows.node(n);
             let mut d = Draw::of([i, k, 3]);
             let (s, t) = (5.0 * i as f64 + 0.35 * (d.next() - 0.5), 5.5 * k as f64 + 0.35 * (d.next() - 0.5));
             let p = [s * u[0] - t * u[1], s * u[1] + t * u[0]];
-            if cover.at(p[0], p[1]) == Cover::Orchard {
+            if cover.at(p[0], p[1]) == Cover::Orchard && !upper.iter().any(|r| inside(r, p)) {
                 if let Some(y) = clear(p, 2.0) {
                     out.push(Tree { p: [p[0] as f32, y as f32, p[1] as f32], height: (3.0 + 1.5 * d.next()) as f32, kind: 4 });
                 }

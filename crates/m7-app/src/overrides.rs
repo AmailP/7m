@@ -639,10 +639,6 @@ fn unused(f: &placed::File) -> Vec<&'static str> {
     let not = [
         ("ground", f.ground.is_empty()),
         ("faces", f.faces.is_empty()),
-        (
-            "kinds of ground by area",
-            f.look.iter().all(|l| l.ground.is_none()),
-        ),
     ];
     not.iter().filter(|s| !s.1).map(|s| s.0).collect()
 }
@@ -672,7 +668,7 @@ pub(crate) fn of(root: &Path) -> Arc<Overrides> {
         }
         made.look(places.looks());
         if places.unanswered.is_empty() {
-            say_outside(root, &made.look, &places.rules);
+            say_outside(root, &made.look, &places);
         }
         made.places = Arc::new(places);
         Kept {
@@ -718,7 +714,7 @@ pub(crate) fn places(root: &Path) -> Result<Arc<Places>, String> {
         ..(*kept.made).clone()
     };
     made.look(places.looks());
-    say_outside(root, &made.look, &places.rules);
+    say_outside(root, &made.look, &places);
     // (what was drawn before the answer came has the colours of before)
     let other = made.look.stamp() != kept.made.look.stamp();
     kept.made = Arc::new(made);
@@ -729,15 +725,29 @@ pub(crate) fn places(root: &Path) -> Result<Arc<Places>, String> {
 }
 
 /// Says which of the areas lie nowhere in the set at `root`, nor beside its ground.
-fn say_outside(root: &Path, look: &Areas, rules: &Rules) {
-    if look.is_empty() && rules.areas.is_empty() {
+fn say_outside(root: &Path, look: &Areas, places: &Places) {
+    // (those with colours are the look's)
+    let looks = places
+        .files
+        .iter()
+        .flat_map(|(name, f)| f.1.look.iter().map(move |l| (name, l)));
+    let kinds: Vec<_> = looks
+        .filter(|(_, l)| l.ground.is_some() && l.colours.is_empty())
+        .collect();
+    if look.is_empty() && places.rules.areas.is_empty() && kinds.is_empty() {
         return;
     }
-    let far = |a: &&tree_rules::Area, c: &[Cell]| !c.iter().any(|c| near(&a.outline, *c));
+    let far = |outline: &[[f64; 2]], c: &[Cell]| !c.iter().any(|c| near(outline, *c));
     let names = crate::world_folders::cells(root).map_or(Vec::new(), |c| {
-        let trees = rules.areas.iter().filter(|a| far(a, &c));
+        let trees = places.rules.areas.iter().filter(|a| far(&a.outline, &c));
         let trees = trees.map(|a| format!("{}: {}", rel(Part::Ours, TREES), a.label));
-        look.outside(&c).into_iter().chain(trees).collect()
+        let kinds = kinds.iter().filter(|(_, l)| far(&l.outline, &c));
+        let kinds = kinds.map(|(name, l)| format!("{name}: {}", l.label));
+        look.outside(&c)
+            .into_iter()
+            .chain(trees)
+            .chain(kinds)
+            .collect()
     });
     if !names.is_empty() {
         bevy::log::info!(
@@ -1528,14 +1538,14 @@ pub(crate) mod tests {
         for text in [PLACE, &always, grove] {
             assert!(unused(&placed::of(text).unwrap()).is_empty(), "{text}");
         }
-        // (of a look the colours are used, and a kind of ground is not)
+        // (of a look the colours are used, and a kind of ground)
         let look = hill("B9B4A8", 100.0);
-        assert!(unused(&placed::of(&look).unwrap()).is_empty());
         let yard = look.replace("fade_m", "ground: Rock, fade_m");
-        assert_eq!(
-            unused(&placed::of(&yard).unwrap()),
-            ["kinds of ground by area"]
-        );
+        for text in [look, yard] {
+            assert!(unused(&placed::of(&text).unwrap()).is_empty(), "{text}");
+        }
+        let faces = "(drawn_from: \"a test\", faces: [(label: \"a cliff\", list: \"cliff.tsv\")])";
+        assert_eq!(unused(&placed::of(faces).unwrap()), ["faces"]);
     }
 
     #[test]

@@ -1,0 +1,12 @@
+// Read by the game (m7_scene::placed): the ground in it is what it says. The form: docs/developing.md, "How the ground
+// looks in an area".
+(
+    drawn_from: "Our own choice: a plain rectangle round the start box of the coast run (assets/challenges/coast.json), in whole steps of 0.00001 degrees, large enough to reach the street the run leaves by. Drawn on no map, no heights and no photograph.",
+    look: [
+        (
+            label: "the forecourt at the start of the coast run",
+            ground: Paved(Asphalt),
+            outline: [(38.01060, 14.25089), (38.01060, 14.25108), (38.01073, 14.25108), (38.01073, 14.25089)],
+        ),
+    ],
+)

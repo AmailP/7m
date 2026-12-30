@@ -182,7 +182,8 @@ pub(crate) fn meet(a: &[P2], b: &[P2]) -> bool {
     !(apart(a) || apart(b))
 }
 
-fn bounds(p: &[P2]) -> [f64; 4] {
+/// The box round points [x0, x1, z0, z1].
+pub(crate) fn bounds(p: &[P2]) -> [f64; 4] {
     p.iter().fold([f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY], |b, p| [b[0].min(p[0]), b[1].max(p[0]), b[2].min(p[1]), b[3].max(p[1])])
 }
 
