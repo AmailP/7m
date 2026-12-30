@@ -4,125 +4,10 @@
 //! tests may name the cars they are about.
 
 use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
 
-fn root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
-}
-
-/// Rust source with its comments blanked, and the same with its strings and characters blanked too
-/// (to count brackets in); both as long as the source.
-fn without_comments(src: &str) -> (Vec<u8>, Vec<u8>) {
-    let s = src.as_bytes();
-    let (mut code, mut bare) = (s.to_vec(), s.to_vec());
-    let blank = |to: &mut [u8]| to.iter_mut().filter(|c| **c != b'\n').for_each(|c| *c = b' ');
-    let at = |i: usize, what: &[u8]| s[i..].starts_with(what);
-    let mut i = 0;
-    while i < s.len() {
-        let from = i;
-        let in_a_name = i > 0 && (s[i - 1].is_ascii_alphanumeric() || s[i - 1] == b'_');
-        if at(i, b"//") {
-            while i < s.len() && s[i] != b'\n' {
-                i += 1;
-            }
-            blank(&mut code[from..i]);
-        } else if at(i, b"/*") {
-            let mut deep = 0;
-            loop {
-                (deep, i) = match () {
-                    () if at(i, b"/*") => (deep + 1, i + 2),
-                    () if at(i, b"*/") => (deep - 1, i + 2),
-                    () => (deep, i + 1),
-                };
-                if deep == 0 || i >= s.len() {
-                    break;
-                }
-            }
-            blank(&mut code[from..i]);
-        } else if s[i] == b'r' && !in_a_name && (at(i, b"r\"") || at(i, b"r#")) {
-            let hashes = s[i + 1..].iter().take_while(|c| **c == b'#').count();
-            i += 1 + hashes;
-            if s.get(i) != Some(&b'"') {
-                continue; // (a raw name, r#type)
-            }
-            let end = [b"\"".as_slice(), &b"#".repeat(hashes)].concat();
-            i += 1;
-            while !at(i, &end) {
-                i += 1;
-            }
-            i += end.len();
-        } else if s[i] == b'"' {
-            i += 1;
-            while s[i] != b'"' {
-                i += if s[i] == b'\\' { 2 } else { 1 };
-            }
-            i += 1;
-        } else if s[i] == b'\'' {
-            // (A character, or the start of a lifetime.)
-            let width = src[i + 1..].chars().next().map_or(1, char::len_utf8);
-            if s[i + 1] == b'\\' {
-                i += 3;
-                while s[i] != b'\'' {
-                    i += 1;
-                }
-                i += 1;
-            } else if s.get(i + 1 + width) == Some(&b'\'') {
-                i += width + 2;
-            } else {
-                i += 1;
-                continue;
-            }
-        } else {
-            i += 1;
-            continue;
-        }
-        blank(&mut bare[from..i]);
-    }
-    (code, bare)
-}
-
-/// The code of a source file without its comments and what is only built for tests, and the modules
-/// among that which are files of their own (`x`, or `x.rs` where the code names the file itself).
-fn game_code(src: &str) -> (String, Vec<String>) {
-    let (mut code, bare) = without_comments(src);
-    let mut files = Vec::new();
-    let text = String::from_utf8_lossy(&bare).into_owned();
-    let mut done = 0;
-    for mark in ["#[cfg(test)]", "#[test]", "#[cfg(all(test,"] {
-        for (from, _) in text.match_indices(mark) {
-            let (mut i, mut deep) = (from + text[from..].find(']').unwrap() + 1, 0);
-            let item = i;
-            while i < bare.len() {
-                match bare[i] {
-                    b'{' | b'(' | b'[' => deep += 1,
-                    b'}' | b')' | b']' if deep == 0 => break,
-                    b'}' if deep == 1 => {
-                        i += 1;
-                        break;
-                    }
-                    b'}' | b')' | b']' => deep -= 1,
-                    // (A field or a variant ends with a comma; a function's type may have one.)
-                    b',' if deep == 0 && text[item..i].contains("fn ") => {}
-                    b';' | b',' if deep == 0 => {
-                        i += 1;
-                        break;
-                    }
-                    _ => {}
-                }
-                i += 1;
-            }
-            if let Some(name) = text[item..i].trim().strip_suffix(';') {
-                let name = name.split_whitespace().skip_while(|w| *w != "mod").nth(1);
-                let path = src[item..i].split_once("#[path = \"").and_then(|(_, p)| p.split('"').next());
-                files.extend(path.or(name).map(str::to_string));
-            }
-            code[from..i].iter_mut().filter(|c| **c != b'\n').for_each(|c| *c = b' ');
-            done += 1;
-        }
-    }
-    assert_eq!(done, text.matches("#[cfg(test)]").count() + text.matches("#[test]").count() + text.matches("#[cfg(all(test,").count());
-    (String::from_utf8(code).expect("whole characters blanked"), files)
-}
+#[path = "common/source.rs"]
+mod source;
+use source::{game_code, game_files, root};
 
 /// The words of a line, small: `CarKind::BigTruck` and `big_truck` have "big" and "truck".
 fn words(line: &str) -> Vec<String> {
@@ -159,17 +44,6 @@ fn names() -> BTreeSet<String> {
     names
 }
 
-fn sources(folder: &Path, out: &mut Vec<PathBuf>) {
-    for e in std::fs::read_dir(folder).unwrap() {
-        let path = e.unwrap().path();
-        if path.is_dir() {
-            sources(&path, out);
-        } else if path.extension().is_some_and(|x| x == "rs") {
-            out.push(path);
-        }
-    }
-}
-
 /// What the map's data calls a thing beside the road, in words a car's name is one of, and the
 /// crates that read the map.
 const ON_THE_MAP: &str = " bus stop ";
@@ -191,42 +65,17 @@ fn found(file: &str, code: &str, names: &BTreeSet<String>) -> Vec<String> {
 fn no_car_is_named_in_the_games_code() {
     let names = names();
     assert!(names.len() >= 9, "the cars' folders were read: {names:?}");
-    let mut files = Vec::new();
+    let mut folders = Vec::new();
     // (Every crate, a new one too; a crate's `tests` folder is tests.)
     for a_crate in std::fs::read_dir(root().join("crates")).unwrap() {
         let a_crate = a_crate.unwrap().path();
-        for folder in ["src", "examples", "benches"].map(|f| a_crate.join(f)) {
-            if folder.is_dir() {
-                sources(&folder, &mut files);
-            }
-        }
-        files.extend(Some(a_crate.join("build.rs")).filter(|f| f.is_file()));
+        folders.extend(["src", "examples", "benches", "build.rs"].map(|f| a_crate.join(f)));
     }
-    assert!(files.len() > 100, "the code was read: {} files", files.len());
-    let mut read = Vec::new();
-    let mut only_tests = BTreeSet::new();
-    for path in files {
-        let (code, tests) = game_code(&std::fs::read_to_string(&path).unwrap());
-        // (`mod x;` in a/b.rs is a/b/x.rs, in a/mod.rs or a/main.rs a/x.rs.)
-        let folder = match path.file_stem().unwrap().to_str().unwrap() {
-            "mod" | "main" | "lib" => path.parent().unwrap().to_path_buf(),
-            stem => path.with_file_name(stem),
-        };
-        for name in tests {
-            if name.ends_with(".rs") {
-                only_tests.insert(path.with_file_name(name));
-                continue;
-            }
-            only_tests.insert(folder.join(format!("{name}.rs")));
-            only_tests.insert(folder.join(&name));
-        }
-        read.push((path, code));
-    }
+    let code = game_files(&folders);
+    assert!(code.len() > 100, "the code was read: {} files", code.len());
     let mut wrong = Vec::new();
-    for (path, code) in read {
-        if !path.ancestors().any(|p| only_tests.contains(p)) {
-            wrong.extend(found(&path.strip_prefix(root()).unwrap().display().to_string(), &code, &names));
-        }
+    for (path, code) in code {
+        wrong.extend(found(&path.strip_prefix(root()).unwrap().display().to_string(), &code, &names));
     }
     for file in ["web/index.html", "web/build.sh"] {
         wrong.extend(found(file, &std::fs::read_to_string(root().join(file)).unwrap(), &names));

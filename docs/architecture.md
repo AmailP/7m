@@ -10,8 +10,8 @@ types are still marked experimental and lay out poorly, so the C4 levels are dra
 flowcharts with the C4 conventions: boxes for people, systems and containers, a dashed
 edge for what lies outside, labelled arrows in the direction of use.
 
-Line counts and module lists are as of main `2511065` (18 December 2026, with the ground set's
-second stage); they are there to give a sense of scale and will drift.
+Line counts and module lists are as of main `0c56ad88` (30 December 2026), tests and comments
+included; they are there to give a sense of scale and will drift.
 
 ## 1. System context
 
@@ -102,9 +102,9 @@ the join (`m7_scene::join`), in this order for one brick:
 | Module | From | Makes |
 | --- | --- | --- |
 | `houses` | both folders, of the brick and of those beside it | the houses in use: the map's, or the open technical map's where a cell of level 14 has none of the map's; every later step takes them as the map's. Once the streets are laid out, an open house is cut along the edge of the paving it reaches onto |
+| `land` | both folders | the finished ground, the sea |
 | `laid` | the map of the brick and of those beside it | the roads in plan: smooth lines, widths, pavements |
 | `meets` | the roads in plan | the junctions in squares of 32 m, each made by the one brick whose cell holds its middle, and their paint |
-| `land` | both folders | the finished ground, the sea |
 | `roads` | the roads in plan and the ground | heights, decks, tunnels, walls, the junctions' surfaces |
 | `seat` | the houses, the roads, the ground and the walls that stand | the ground before and under a house beside a road, cut down to the road's level, not behind a wall of the map that stands between, nor, for an open house, across its street; last, every house's walls go down to the lowest ground beside it |
 | `held` | the roads, the ground, the railway and the houses | which of the map's walls stand, with the ground before them level with the road (`things::walls`, before the junctions are made of that ground); then retaining walls where no bank of earth fits |
@@ -182,14 +182,14 @@ flowchart TB
 
 | Container | Kind | Depends on | Size |
 | --- | --- | --- | --- |
-| `m7-physics` | library | `nalgebra`, `serde`, `ron` | about 12 000 lines |
+| `m7-physics` | library | `nalgebra`, `serde`, `ron` | about 13 000 lines |
 | `m7-cells` | library | `miniz_oxide` | about 1 900 |
 | `m7-osm-format`, `m7-open-format` | libraries | `m7-cells` | about 2 000 together |
-| `m7-inputs` | library | `ron`, `serde` (the sources' description) | about 630 |
+| `m7-inputs` | library | `ron`, `serde` (the sources' description) | about 660 |
 | `m7-osm` | library + `m7-osm` | `m7-cells`, `m7-osm-format`, `m7-inputs`, `serde_json`; a test holds these lists | about 2 500 |
-| `m7-open` | library + `m7-open` | `m7-cells`, `m7-open-format`, `m7-inputs`; `tiff`, `flate2`, `ruzstd` and `weezl` (GeoTIFF: numbers, compression), `proj4rs` and `crs-definitions` (coordinate systems), `ron` and `serde` (its rule file) | about 5 400 |
-| `m7-scene` | library | `m7-physics`, `m7-cells`, `m7-osm-format`, `m7-open-format`, `serde`, `serde_json`, `ron` (what stands in a place), `miniz_oxide` | about 22 000, of which the join (`join/`) about 6 700 and the ground set (`ground.rs`) about 3 600 |
-| `m7-app` (`7m`) | binary | `m7-physics`, `m7-scene`, `m7-osm-format`, `m7-open-format`, Bevy, egui, `hidapi` (native), `libm` (force feedback's maths, pinned), `ctrlc` (native: stopping a trace replay's force), `keepawake` (macOS, Windows, Linux: the screen kept on), `wasm-bindgen` (web), `winresource` (build script: the icon in `7m.exe`), `miniz_oxide` (the ghosts' files), `gltf` (reads car models from GLB files); `gilrs-core`, under Bevy's gamepads, is the copy in `vendor/` (below) | about 183 000 |
+| `m7-open` | library + `m7-open` | `m7-cells`, `m7-open-format`, `m7-inputs`; `tiff`, `flate2`, `ruzstd` and `weezl` (GeoTIFF: numbers, compression), `proj4rs` and `crs-definitions` (coordinate systems), `ron` and `serde` (its rule file) | about 5 900 |
+| `m7-scene` | library | `m7-physics`, `m7-cells`, `m7-osm-format`, `m7-open-format`, `serde`, `serde_json`, `ron` (what stands in a place), `miniz_oxide` | about 25 000, of which the join (`join/`) about 7 700 and the ground set (`ground.rs`) about 3 600 |
+| `m7-app` (`7m`) | binary | `m7-physics`, `m7-scene`, `m7-osm-format`, `m7-open-format`, Bevy, egui, `hidapi` (native), `libm` (force feedback's maths, pinned), `ctrlc` (native: stopping a trace replay's force), `keepawake` (macOS, Windows, Linux: the screen kept on), `wasm-bindgen` (web), `winresource` (build script: the icon in `7m.exe`), `miniz_oxide` (the ghosts' files), `gltf` (reads car models from GLB files); `gilrs-core`, under Bevy's gamepads, is the copy in `vendor/` (below) | about 216 000, nearly half of them tests |
 | `m7-mcp` | binary | `serde_json` | about 380 |
 
 `m7-mcp` shares no code with the game, only the control channel's protocol: it reads and
@@ -222,9 +222,15 @@ format there goes on reading JSON too.
 
 ## 3. Components of the game
 
-The modules of `m7-app` fall into five groups. The simulation core in the middle imports
-no Bevy: it is the same code the window, the self-test, `--replay`, `--where`, the road
+The modules of `m7-app` fall into five groups. The simulation core in the middle runs without
+a Bevy app: it is the same code the window, the self-test, `--replay`, `--where`, the road
 evaluation and the control channel's tests run.
+
+The core and the bricks in memory are to name nothing above them: nothing that draws, shows or
+listens, nor the engine. They still do in places, the engine's log, clock and key names among
+them. `crates/m7-app/tests/module_directions.ron` says which modules these are and lists what they
+still name above them; a test (`module_directions.rs`) reads the code, fails on a new name and says what to
+do about it. The list only gets shorter.
 
 ```mermaid
 flowchart TB
@@ -237,12 +243,12 @@ flowchart TB
     subgraph svc["Services"]
         direction LR
         control["control · control_web · qr<br/>MCP lines and the tuning page,<br/>handle() on Sim; the last notes<br/>written (notes, course_map)"]
-        tele["telemetry · rewind<br/>drivelog · road_records<br/>(the coast road's records)"]
-        tools["selftest · replay · where<br/>snapshot · notes · last_drive · bench<br/>results_demo<br/>challenge_watch (--watch-challenges:<br/>the list and the challenges' files read again)<br/>overrides_watch (a changed file of<br/>overrides/ read again)<br/>world_bake (pictures) · world_bricks (bricks)"]
+        tele["telemetry · rewind<br/>drivelog · road_records<br/>(the records of the races on the roads)"]
+        tools["selftest · incidents (--where)<br/>last_drive (--replay)<br/>snapshot · notes · bench<br/>results_demo<br/>challenge_watch (--watch-challenges:<br/>the list and the challenges' files read again)<br/>overrides_watch (a changed file of<br/>overrides/ read again)<br/>world_bake (pictures) · world_bricks (bricks)"]
         store["store · paths · cli<br/>data_file (data files read with<br/>file, line and field in their errors)"]
     end
 
-    subgraph core["Simulation core: plain Rust, no Bevy"]
+    subgraph core["Simulation core: runs without a Bevy app"]
         direction LR
         simc["<b>Sim</b> (sim.rs): the world and its cars (SimCar)<br/>tick: controller → contact → Car::step, 1 ms, per car<br/>advance: accumulator, catch-up ≤ 50 ms"]
         shaping["controls: a Controller per car<br/>(CarSide in, Controls out)<br/>shaping: keyboard · stick · wheel<br/>over rate · curve · pedals<br/>traction (the player's aid)<br/>settings (each device's and the aid's<br/>figures: the player's file, else the<br/>game's in assets/), read by device_file<br/>bindings (the keyboard file's layouts,<br/>fixed and reserved keys)<br/>own_keys · saved_keys (the player's keys<br/>in their keyboard file; those an older<br/>game saved, moved there once)<br/>players (whose each layout is)<br/>driver (a player's layouts merged)"]
@@ -257,7 +263,7 @@ flowchart TB
         v1["world · road_view · scenery_view<br/>rails_view (guard rails as bent)<br/>pushed_view (parked cars moved)<br/>structures_view · junction_view<br/>training/circuit/yard/course views · sky<br/>dusk (the night over the day's light)<br/>engine_fixes (three faults of the engine's<br/>drawing, mended from outside)"]
         v3["stream: 256 m chunks on<br/>worker threads, far field<br/>place (a chunk cut in bricks,<br/>near and mid detail)<br/>choice · sight (what each view shows<br/>and what casts in it)<br/>origin · view_place · meshes"]
         v4["car_view · vehicles<br/>lamps (the cars' lights, said by the<br/>model files; assets/beams, lamps.json)<br/>lamp_supply (what feeds them: the engine<br/>is read, nothing goes back to it)<br/>opening_roof (moves the roof that a model<br/>file has, and its daylight)<br/>parking"]
-        v6["model_export · glb · models<br/>model_contract · model_car<br/>model_extras (what a file says<br/>beside its shapes)<br/>(car models as GLB files, written<br/>by --export-models, read by --models)<br/>model_files (the cars' from their<br/>folders; people, compiled in)<br/>overrides · tree_models (the trees' models<br/>of a set of bricks)<br/>area_look (the ground's colours by<br/>area, of the same files)<br/>region_trees (which trees grow where,<br/>of the same files, for the join)<br/>figure · figure_contract<br/>(the people in the cars: read,<br/>checked and seated)<br/>landmark_models · placed (a landmark's<br/>parts at their places; not called yet)"]
+        v6["model_export · glb · models<br/>model_contract · model_car<br/>model_extras (what a file says<br/>beside its shapes)<br/>(car models as GLB files, written<br/>by --export-models, read by --models)<br/>model_files (the cars' from their<br/>folders; people, compiled in)<br/>overrides · tree_models (the trees' models<br/>of a set of bricks)<br/>area_look (the ground's colours by<br/>area, of the same files)<br/>region_trees (which trees grow where,<br/>of the same files, for the join)<br/>figure · figure_contract<br/>(the people in the cars: read,<br/>checked and seated)<br/>landmark_models · placed (a landmark's<br/>parts at their places)"]
         v5["course_map (its camera, course and notes)<br/>hud · instruments · dash · minimap · help<br/>drawer · effects · camera · views<br/>course_run · run_hud · name_prompt<br/>ghost (the best run, recorded and raced)<br/>start_arrow (the run HUD, its start<br/>and the way to it)<br/>try_card (the Try this card,<br/>on qr::card_frame)<br/>records_pane · road_board<br/>(the challenges and their halls of fame)<br/>esc (one Esc stack, the quit card,<br/>a card's own pause)"]
     end
 
@@ -295,10 +301,15 @@ Points that hold the design together:
   moves, and the words for its places), player 1's first. A method acting on
   one car takes its index (`sim.teleport(0, ..)`); readers name it (`sim.cars[0]`). A tick
   shapes and resolves each car in turn, steps the cones among all of them, then steps each
-  car. Bevy holds it as the `SimRes` resource. It moves in `Stage::Physics` alone; what the
+  car. Bevy holds it as the `SimRes` resource. The cars move in `Stage::Physics` alone; what the
   player asks of it is done by `input::act` in `Stage::Input` (shifts, resets, another car
   or scene) and by the screens with controls of their own (the dash, the drawer, the touch
-  menu, the globe), an MCP client's by the control system. The other views only read it.
+  menu, the globe, the records pane, the course map), what a run's rules ask by `course_run` (the
+  car at its start, the cones set again), an MCP client's by the control system. `view_place`
+  brings in the ground and the cones of a held view. Two things that are drawn are written into
+  it: the tyre marks (`effects`) and the cars' lamps, whose stalks and relays `lamps` works once
+  a frame. The other views only read it while a player drives (`--shots` and `--show-vehicle`
+  place things for their pictures).
 - **One rule for Esc, one notion of a card's pause.** What can be open over the game is
   one stack in `esc.rs` (`Layer::STACK`, topmost first): Esc closes the topmost, and with
   nothing open shows the quit card; a layer whose Esc is its own word (a text field, the
@@ -401,8 +412,8 @@ Points that hold the design together:
   only parked is a folder without `physics`. No car's name stands in the code: a test
   (`tests/no_car_names.rs`) reads it and fails on one.
 - **One view place.** Where the view is, is one resource, `view_place::ViewPlace`: the
-  render origin (`origin::rebase`) and the world's bricks (`world_view`) read it and nothing
-  else. It follows the car shown; a view that is not a car's holds it (`hold`, `release`)
+  render origin (`origin::rebase`) and the world's bricks (`world_view`) follow it, and `choice` takes
+  the near detail from a held one. It follows the car shown; a view that is not a car's holds it (`hold`, `release`)
   and holds the simulation still, and the view place then asks the store
   for the ground round the held place and round the live car, and stands the scene's cones
   there as the simulation does while it runs. The course map
@@ -547,7 +558,8 @@ Points that hold the design together:
   world's origin for a scene, the brick's corner for a scene brick's pictures
   (`world_bake::build_origin`), which lie up to 200 km from their frame's centre.
 - **One store.** User files go through `store`: plain files natively, `localStorage` in
-  the browser.
+  the browser. The pictures and texts of notes and snapshots, which the
+  browser does not keep, are written as files directly.
 - **Timed runs are data in the core, drawn outside it.** A run's rules, penalties, best
   times and laps are plain data (`courses`, `laps`, `results`); `course_run` watches the
   car after each physics step and queues what the run HUD shows, `run_hud` draws it in egui
@@ -617,7 +629,7 @@ Points that hold the design together:
 - **One list of what a drive changes.** The scene is as it was baked; what any car has changed
   in it is in `Sim::changes` (`changes.rs`): how far each rail node is bent (written by the
   contact), the tyre marks (by `effects`, since a mark lies at the height of the ground as
-  drawn: the one thing a view writes into the simulation), the cones come to rest (by the
+  drawn), the cones come to rest (by the
   tick), the parked cars that were pushed (by `pushed`, as they move). A change is named by its place: a rail by its two ends and heights, a cone by its
   spot, a parked car by where it was parked, a mark by its number, never by an obstacle's number, which depends on the order the
   ground was read in. A reader keeps the count it has read up to and asks for what is new. What
@@ -703,8 +715,8 @@ Points that hold the design together:
   ground in memory; a scene held whole (one part, as the tests make it) and the scene bricks (a part per felt tile) say only
   which parts those are, and where the places are listed. `Sim::roads` hands out whichever the run is on. On it:
   the reset to the road, the surface under a tyre, the globe's landing, the street and
-  kilometre readout, `--at`, the drive log and `--where`, autodrive. The timed run is not
-  yet. The game looks for a road 2 km round (`roads::AROUND`, the ground the
+  kilometre readout, `--at`, the drive log and `--where`, autodrive, the timed run on a race's
+  course, the course map and its editor. The game looks for a road 2 km round (`roads::AROUND`, the ground the
   bricks keep in memory). A road is known by its own number and stations, never by its place in a list.
 - **Scenes differ by data, not by code.** No place is named in the running code: a test reads
   the names from the data files and looks for them there (`place_names_tests.rs`). The
@@ -788,9 +800,9 @@ sequenceDiagram
     participant V as View · Camera · Hud
     participant W as stream workers
 
-    C->>P: up to 8 queued requests run on the Sim
     I->>I: devices → seat (gather_input), then what was pressed (act)
     I->>P: the seat's RawInput for this frame
+    C->>P: up to 8 queued requests run on the Sim, before its ticks
     loop n ≈ dt / 1 ms (dt capped at 50 ms)
         P->>P: controllers (shaping) → contact forces → Car::step
     end
@@ -832,10 +844,10 @@ the same flag. Builds without the real sky (web, iPad, hole checks) see `sky::su
 | Choice | Why it pays |
 | --- | --- |
 | Physics on `nalgebra`, f64; its one file is a car's, read before anything moves | Deterministic, testable alone; the hashed regression trace is possible at all. |
-| A `Sim` with no Bevy in it | The self-test, replays, `--where`, the road evaluation and the control handler run headless on the code the game runs. |
+| A `Sim` that needs no Bevy app | The self-test, replays, `--where`, the road evaluation and the control handler run headless on the code the game runs. |
 | The `Terrain` trait at the bottom | Real roads plug into the physics without the physics knowing about maps. |
 | One folder per car | The rest of the game is car-agnostic; command-line flags cannot fall behind; a car needs no build. |
-| Floating render origin | 15 km scenes in f64, small f32 numbers on the GPU. |
+| Floating render origin | A frame up to 200 km from its centre in f64, small f32 numbers on the GPU. |
 | Chunk streaming with hysteresis and a lead point | Worker threads natively, a time-boxed main-thread stand-in on the web, one job queue. |
 | One ground set, drawn and felt | What a wheel stands on is the triangle the picture shows, for the parts moved into the set so far; a survey test counts where the two still differ. |
 | MCP over a protocol, not a link | The relay stays tiny and never touches files; the game owns all state. |
@@ -852,14 +864,16 @@ the same flag. Builds without the real sky (web, iPad, hole checks) see `sky::su
    other guards.
 2. **The baker shipped inside the game** (fixed). The game and the scene crate depend on no
    baker: what they drew with stands in `m7_scene::shapes`.
-3. **`m7-app` is one binary crate with no library inside.** About 92 modules sit flat
-   under `main.rs`. The Bevy-free core compiles with Bevy, so its tests build the whole
+3. **`m7-app` is one binary crate with no library inside.** About 150 modules, and some 30 more of
+   tests, sit flat under `main.rs`. The core compiles with Bevy, so its tests build the whole
    engine, and test-only modules (`road_eval`, `stream_tests`, `village`, `crash_tests`,
-   `rail_tests`, ...) live in `src/` behind `#[cfg(test)]`. `sim` is imported by 41
-   files. *Change:* a `m7-sim` crate holding the core (sim, the controllers and the
-   shaping, contact, cones, the places, tuning, `control::handle`, the physics half of
-   each car's `game:` part); the game keeps the plugins. Its size is an estimate until it is
-   tried.
+   `rail_tests`, ...) live in `src/` behind `#[cfg(test)]`. Most
+   modules name each other in one circle, so none of them can be taken out alone. *Change:* a
+   `m7-sim` crate holding the core (sim, the controllers and the shaping, contact, cones, the places, tuning, `control::handle`, the physics half of
+   each car's `game:` part); the game keeps the plugins. The way there is the list in
+   `crates/m7-app/tests/module_directions.ron`: with it empty, the core's game code can move
+   out; its tests that name modules above stay behind. What that saves in build time is not
+   measured.
 4. **`m7-mcp` typed the car list by hand** (fixed). Its tool descriptions name no car, engine or
    tyre set: they point to what `car_status` and `list_tunables` say of the car driven.
 5. **"La Scheggia must not change" is checked by hand.** The regression trace's hashes
@@ -876,7 +890,9 @@ the same flag. Builds without the real sky (web, iPad, hole checks) see `sky::su
    thread would decouple them, but the web build is single-threaded and rewind, the
    control channel and snapshots rely on the simple order. Still to measure: the heaviest
    car's physics time per frame in the browser.
-7. **A few very large files.** `road_view.rs`, `scenery_view.rs`, and `car.rs` in the physics.
+7. **A few very large files.** Over 3 500 lines: `road_view.rs`, `scenery_view.rs`, `course_run.rs`,
+   `model_car.rs`, `globe.rs`, `world.rs` (the lot's picture), `terrain.rs` and `ground.rs` in
+   `m7-scene`, and `car.rs` in the physics.
    (`vehicles.rs`, once about 7 500 lines, is small since the bodies come from files; its old
    builders are `vehicles/in_code.rs`, built for the tests alone.)
 
