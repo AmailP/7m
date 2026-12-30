@@ -38,6 +38,7 @@ Each was searched on the web on 19 December 2026 and found to be nobody's car.
 | sloping-hatch small hatchback (once "shoebox") | **la Scatoletta** (`scatoletta`) | | A scatoletta is a little box or tin. Its trade word is left for the owner. |
 | 2+2 coupé | **il Soffione** (`soffione`) | coupé | The dandelion's clock, a steam vent, a big puff of breath: for the turbocharger. |
 | wedge saloon | **la Zeppa** (`zeppa`) | berlina sport | A zeppa is a wedge. Named by the owner on 23 December 2026. |
+| short wedge coupé | **la Visiera** (`visiera`) | berlinetta | A helmet's visor: her windscreen wraps round the cabin like one. Searched on 29 December 2026. |
 
 ## Where a car's name lives
 

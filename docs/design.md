@@ -742,6 +742,17 @@ published figures.
 - He is slower than the tests from rest (6.6 s to 60 mph beside 6.30 and 5.9) and has less grip on a circle than owners say (0.84 g beside
   0.88 to 0.91).
 
+## Vehicle data (la Visiera)
+
+Original designs inspired by the cars of their time, each with a design note of its own that has the sources and what comes out beside the
+published figures: `docs/superpowers/specs/2026-12-29-<key>-design.md`.
+
+- **La Visiera**, a mid-engined two-seater of 1974: the V6 lies across the car, double wishbones in front, struts on three rods behind.
+  Sizes, gears, engine and brakes are from a homologation form; springs, bars, dampers, joints and drag are estimates. No valve in the
+  rear brake line was found, and she has none. From rest she is beside her road test to 100 km/h (6.9 s, 6.8) and quicker
+  to 160 (14.8 s, 16.0); she is faster at the top (242 km/h beside 237 and 225). At 235 km/h she steadies by herself after a small nudge of the steering; a harder one
+  spins her (`she_steadies_after_a_nudge_at_speed`).
+
 ## Car description (`params`, `axle`, `driveline`, `car_file`)
 
 A car is data: `CarParams`, read from its file `assets/cars/<key>/car.ron` (`car_file::CarFile`).
@@ -1368,6 +1379,7 @@ and faster and faster; every wheel locked from 50 km/h):
 | la Zeppa | 0.58 / 0.59 | 0.54 / 0.55 | 0.50 / 0.54 | 0.39 / 0.39 | 0.46 / 0.56 |
 | la Codamozza | 0.56 / 0.60 | 0.53 / 0.56 | 0.49 / 0.55 | 0.39 / 0.39 | 0.46 / 0.57 |
 | il Soffione | 0.59 / 0.61 | 0.56 / 0.56 | 0.52 / 0.55 | 0.41 / 0.39 | 0.46 / 0.56 |
+| la Visiera | 0.61 / 0.62 | 0.58 / 0.58 | 0.54 / 0.56 | 0.42 / 0.40 | 0.43 / 0.55 |
 
 *A dry beach is loose only on top.* 5 cm of the dry sand (`terrain::BEACH_DRY`) over a
 rigid bottom, wherever the cover is `Sand`; the wet beach stays the LETE sand, without a
@@ -1413,6 +1425,7 @@ drag in g, the probe above):
 | la Zeppa | 29.2 | 25.7 | 15.8 | 0.34 | 0.63 | 0.09, 0.15, 0.31 |
 | la Codamozza | 40.0 | 29.6 | 16.8 | 0.36 | 0.62 | 0.09, 0.16, 0.33 |
 | il Soffione | 39.0 | 31.2 | 20.3 | 0.36 | 0.62 | 0.09, 0.15, 0.28 |
+| la Visiera | 44.0 | 31.2 | 31.1 | 0.29 | 0.64 | 0.10, 0.16, 0.28 |
 
 Up 10 % la Scheggia hardly moves.
 
@@ -1462,7 +1475,7 @@ at 7.5, 10 and 20 %; the fit 0.43, 0.53 and 0.78) and faster on the sandy loam (
 dry-sand records of wheeled vehicles collected by Mason et al. (2018) gross
 traction is largest beyond 10 % slip. On the dry sand the pull
 of one driven wheel is largest near 20-30 % slip, little more than what a
-2WD car's undriven wheels need (0.11-0.16 each): most 2WD cars on the deep dry sand get 3 to 16
+2WD car's undriven wheels need (0.11-0.16 each): most 2WD cars on the deep dry sand get 3 to 21
 metres in ten seconds on the flat, the car's own figures agreeing (−2 to +5 %).
 
 Climbing from rest: the steepest grade on which the best of a driver feathering the throttle against wheelspin and
@@ -1487,6 +1500,7 @@ model's steady state, not a published figure). 30 % is the steepest tried.
 | la Zeppa | flat only (0 %) | 15 % (21 %) | 15 % (15 %) |
 | la Codamozza | flat only (0 %) | 15 % (26 %) | 10 % (19 %) |
 | il Soffione | flat only (0 %) | 20 % (22 %) | 15 % (16 %) |
+| la Visiera | 5 % (5 %) | 25 % (28 %) | 15 % (22 %) |
 
 On the flat, metres in 10 s from rest:
 
@@ -1507,6 +1521,7 @@ On the flat, metres in 10 s from rest:
 | la Zeppa | 6.2 | 84 | 61 | 32 | 4.8 | 0.2 |
 | la Codamozza | 3.2 | 79 | 51 | 26 | 6.2 | 0.3 |
 | il Soffione | 6.6 | 77 | 67 | 39 | 7.7 | 0.2 |
+| la Visiera | 21 | 96 | 85 | 55 | 12 | 0.2 |
 
 In deep mud no car moves: the cars rest on their floors. La Peperina on her slicks
 is the worst of all on soft sand (no grooves, the heaviest wheel loads of the
@@ -2570,13 +2585,14 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   | la Zeppa | 2:25.8 | 27.8 s (+7.9 s) | 19.9 s |
   | la Codamozza | 2:27.7 | 28.3 s (+8.4 s) | 19.9 s |
   | il Soffione | 2:25.7 | 27.8 s (+7.9 s) | 19.8 s |
+  | la Visiera | 2:25.2 | 27.7 s (+7.9 s) | 19.8 s |
 
   The Trial's driver (`TRIAL_PACE`, choices) asks 6 m/s into the bog and up the climb and
   4 down; the Trial's and the carousel's times run from the fork to the join. Over the
   Trial every car that gets through but la Gipippa touches her floor (la Peperina
-  for 2.5 s on slicks and 1.4 s on road tyres, il Soffione for 1.4 s, la Paciosa for 1.1 s, la Zeppa for 0.7 s, the others for at most 0.24 s). Too fast into the bowl
+  for 2.5 s on slicks and 1.4 s on road tyres, la Visiera for 1.8 s, il Soffione for 1.4 s, la Paciosa for 1.1 s, la Zeppa for 0.7 s, the others for at most 0.24 s). Too fast into the bowl
   (`the_bowls_berm_gives_a_car_back`, the careful lap with the sand asked at 10, 12 and
-  14 m/s): at 10 m/s no car goes more than 1.8 m off its line; at 12 they hold the bend within 3.7 m; at 14 m/s
+  14 m/s): at 10 m/s no car goes more than 1.8 m off its line; at 12 they hold the bend within 3.9 m; at 14 m/s
   they slide 4.9 to 6.4 m wide onto the berm, off the way for up to 1.0 s, and
   come back; la Piera, who goes no faster than some 13 m/s there, stays within 3.6 m. None is left on it.
 - **Windrows driven** (`course_tests.rs`, all eight rows, beside the first straight of
@@ -2591,7 +2607,7 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   floor square on). Left astride a windrow's crest, the floor on it
   (`a_car_left_on_a_windrow_gets_off`, `BEACHED_ASTRIDE`): most cars get off in 2.5 to 4.4 s,
   la Berta in 10 s, la Gipippa with the lever out and il Soffione in 28 s; la Peperina on
-  slicks, la Paciosa and la Zeppa stay beached. The windrows'
+  slicks, la Paciosa, la Zeppa and la Visiera stay beached. The windrows'
   crests as the field has them stand at 71 to 100 % of their height, by where its 1 m
   cells' nodes fall across the 2.5 m base: with `ROW_VARY`, about 0.15 to 0.39 m. No
   careful lap leaves a car on one; R brings it back.

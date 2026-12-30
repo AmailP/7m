@@ -31,6 +31,8 @@
   boost comes late at low revs and quickly at high ones. You hear it: a faint whistle that climbs as the rotor spins up, the rush of the air,
   and a quiet one when you lift off, in a replay too. No car had one before; the others drive and sound as they did.
 - Semi-trailing arms can carry an anti-roll bar.
+- **La Visiera**, a very short wedge coupé of the 1970s with a V6 across the car behind her two seats. Two engines (L), 190 and 240 PS, two sizes of
+  tyre, six paints and a setup of her own, `highway`.
 - A car's file can bring its own paints, by name and colour (`own_colours`).
 - `7m --headless [S]` lets the car drive itself without a window or a picture and prints how it went: where it left the
   asphalt, what it hit, where ground is missing. `--log FILE` keeps the recording.

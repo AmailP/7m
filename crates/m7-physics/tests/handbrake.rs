@@ -620,6 +620,25 @@ fn soffione_handbrake_holds_and_turns() {
     assert!(r.yaw_deg.abs() > 120.0, "{:.0} deg", r.yaw_deg);
 }
 
+/// The mid-engined wedge: cables to the rear calipers; in gear the engine holds the wheels up until the clutch lets go.
+/// From 35 km/h and not the others' 30: at 30 she is between first and second. The wheels stop while the box is in neutral, and the
+/// engine, still at 5300 rpm, turns them again for half a second as second takes hold (traced on 31 December 2026).
+#[test]
+fn visiera_handbrake_locks_the_rears_only() {
+    check(
+        "la Visiera",
+        &car("visiera"),
+        &[35.0, 60.0, 100.0],
+        &Bands {
+            in_gear: 1.2,
+            clutch_down: 0.55,
+            front_slip: 0.02,
+            turn_deg: 120.0,
+            decel: (0.35, 0.60),
+        },
+    );
+}
+
 /// The minibus: 250 mm drums at the rear, leading and trailing shoes; rear engine and rear
 /// drive through the hub gears. The drums are on the wheels' side of the hub gears (they
 /// turn with the wheels), so the handbrake's torque is the wheels' with no ratio between.
