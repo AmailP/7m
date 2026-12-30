@@ -105,11 +105,11 @@ Packages:
   (theirs would be read by themselves alone). Main's cache is missing after a new stable
   Rust, after a week in which nothing read it or when the run on main failed: the workflow
   is then started by hand on main (Actions, ci, Run workflow), about $0.25. GitHub keeps
-  10 GB of caches; one set of main's is up to 1.6 GB, and past the limit the ones read
+  10 GB of caches; one set of main's was 2.6 GB on 29 December 2026, and past the limit the ones read
   longest ago are removed first.
-  What it does not cover. The first three are run on a Mac before every push; the street drives and the web
+  What it does not cover. The first three are in the fixed list before every push, and run on a Mac before the merge; the street drives and the web
   build's link are in the daily full round; the rest is run by hand where a change touches it
-  (`AGENTS.md`, "Running and checking"):
+  ([How to submit a pull request](submitting-a-pull-request.md)):
   - the tests whose exact values are of a Mac with Apple silicon. On Linux they compare within
     a tolerance, or one of them nothing, and pass: `the_self_test_prints_the_saved_lines`,
     `the_cypress_is_drawn_as_before`, `what_each_car_draws`, `todays_shaping_is_reproduced`,
@@ -118,7 +118,8 @@ Packages:
     `without_a_look_the_ground_is_as_it_was`, `a_changed_colour_is_drawn_without_a_new_start` and, of
     `m7-scene`, `without_rules_the_trees_are_those_of_before`; and
     `old_jobs_are_forgotten`, which needs a Mac's graphics unit and is not compiled there. A new
-    test of this kind is added here and to the list of `AGENTS.md`, "Running and checking", step 4;
+    test of this kind is added here and to the fixed list of
+    [How to submit a pull request](submitting-a-pull-request.md), step 4;
   - la Scheggia's regression trace, skipped by name in the workflow. Any system can run it
     ("Records and maths libraries" below); its hashes, to the last bit, need a Mac with
     Apple silicon;
@@ -126,7 +127,8 @@ Packages:
     they are 45% of the working time of the game's tests on GitHub's four cores (24
     December 2026; working time is all cores added up), each of them many drives over the
     same ground. They are plain tests, so the full round on the Mac runs them, and so
-    does the list before a push (`AGENTS.md`, "Running and checking", step 4).
+    does the fixed list before a push
+    ([How to submit a pull request](submitting-a-pull-request.md), step 4).
     A test renamed here is renamed there and in the workflow too, or it runs on GitHub again:
 
     | Test | What it holds | Working time |
@@ -188,7 +190,8 @@ Workspace:
 - `crates/m7-open`: the CC Baker, from open elevation data and outlines of houses to the folder `open/`:
   `cargo run --release -p m7-open -- OUT_DIR OPEN_SOURCES packaging/inputs/open.txt packaging/inputs/open-sources.ron packaging/inputs/open-rules.ron [BRICK...]`.
   `OSM_SOURCES` and `OPEN_SOURCES` are the bakers' input folders (`sources/osm`, `sources/open`), which
-  `scripts/fetch-sources.sh sources [AREA]` downloads (930 MB in all; `--list` names the areas, `--check` compares a folder
+  `scripts/fetch-sources.sh sources [AREA]` downloads (944 MB in all; `--list` names the areas; the area `coast` comes without `hill`, the map that
+  the ground behind it is made from: fetch both; `--check` compares a folder
   with the lists; `tools/test-fetch-sources.sh` tests it without the network). A `BRICK` is a cell's token (`13173bc`); without one all are baked (heights: 42 s and 4 GB of
   memory on eighteen cores; one brick 16 s). A brick is the same bytes either way.
 - `crates/m7-inputs`: what lets a file into a baker. An input folder has a list, `sources.txt`: for each
@@ -201,8 +204,8 @@ Workspace:
   its credit to the licence file it writes where `packaging/world/v12/` does not have it yet. Heights are GeoTIFFs of whole or floating-point numbers of 16 bits or more
   (stored plain, deflate, LZW, PackBits or zstd; strips or tiles; TIFF or BigTIFF) in degrees or on
   a map of WGS84 or ETRS89 and the like by its EPSG code; what a file does not say of itself its source's description
-  says, and the baker stops where neither does. A surveyed map with heights (folder kind `surveyed`) is shapefiles, cut to the
-  region and otherwise as they were published; its description says which codes are contours, roads, houses and so on. Regions within 0.1° of each other are read as one grid, of 2^28 nodes
+  says, and the baker stops where neither does. A surveyed map with heights (folder kind `surveyed`) is shapefiles cut to the
+  region, their heights and places as published; its description says which codes are contours, roads, houses and so on. Regions within 0.1° of each other are read as one grid, of 2^28 nodes
   at the most (32 km by 32 km, as the box round them all). Outlines of houses are text, written by `tools/house-outlines.py ZIP LAYER FIELD
   "CODE ..." ZONE BOX OUT` from an open technical map's shapefiles ([real-roads.md](real-roads.md), "Two folders, two bakers"); a file of them lies in the
   folder of a region with ground, and the baker names one that does not and stops. The map never goes into `sources/open/`, nor anything made from it.
@@ -834,7 +837,8 @@ CAR=scheggia cargo run -p m7-physics --release --example report     # handling m
 ```
 
 `scripts/check.sh` is the full round, run once a day on main and before a release; what a change
-passes before it goes up is shorter (`AGENTS.md`, "Running and checking"). It builds
+passes before it goes up is shorter
+([How to submit a pull request](submitting-a-pull-request.md)). It builds
 the workspace, then runs all tests with the web build beside them, then the self-test; with
 `VILLAGE_NEAR` (and `M7_WORLD`) set, the slow street drives of that place too. `M7_WORLD`
 holds for the whole round, so the tests that skip without bricks run as well. A compiler

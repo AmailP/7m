@@ -347,7 +347,14 @@ nothing else; `docs/developing.md` says how a file gets into one.
   | on roads | 1.21 / 4.45 / 15.2 m | 0.89 / 2.56 / 7.7 m |
   | among dense houses (0.06 km²) | 2.18 / 5.19 / 8.9 m | 0.92 / 2.98 / 10.8 m |
 
-  No list names such a map yet.
+- *The hill of Tusa.* The village lies south of the lidar's edge (about 38.002° N on the road up from the coast): its
+  ground is made in this way, from the Region of Sicily's map 1:10,000 (shapefiles, one set per theme, from the
+  [download page of its map service](https://www.sitr.regione.sicilia.it/download/download-carta-tecnica-regionale-10000/ata1213-shape/), CC BY 4.0; the
+  part from 428.3 to 438.2 km east and 4199.1 to 4206.6 km north, EPSG:25833). Its streets
+  come from OpenStreetMap and its houses from both maps, as elsewhere (below); the outlines of the technical map reach south to 4204.0 km
+  north, some 300 m past the village's start, and beyond that the houses are OpenStreetMap's alone. The village of Pettineo,
+  5 km south-east, lies on the same ground, some 400 m inside the map's east edge, and is a place for G and `--at` too. Trees stand at the tops a lidar shows, so on the made ground there are none but
+  the rows of the orchards the map has.
 
 **Houses from an open technical map.** The CC Baker writes every house of such a map into the brick that holds its middle: its
 outline and the middle (median) height of what the lidar shows in it. An outline in which less than 1 m stands is left out (chosen: the
@@ -365,6 +372,13 @@ The rule is a value the join is given: `join::Base::with_houses` asks a function
 common rule, the map's, or the open ones), and `Base::new` gives it the common rule. No file says otherwise today. A file of
 `assets/overrides/` that does would be read by the game with the other overrides (`crates/m7-scene/src/overrides.rs`) and handed over where the
 game joins a brick, `base` in `crates/m7-app/src/world_folders.rs`, the same for every brick: each draws the houses at its line with its neighbours.
+
+How high an open house is comes from the lidar's middle height in its outline. Where the lidar has no surface the game guesses it from the
+floor area, as for a house of the map without a height (`building` in `crates/m7-scene/src/join/things.rs`). On the coast's
+12 bricks (29 December 2026) that is about 70 % of some 2,350 new houses; the other 30 % are measured. The technical map gives
+no storeys, only a height above the sea at each corner. Less the coarse 30 m ground model, the only one there, that is 1.47 m
+off the lidar's height (median error over 4,354 outlines where the lidar has both); the guess is 1.34 m off, so the corners' heights are not used.
+Less the lidar's own ground they are 0.91 m off: a finer ground model under the guessed houses is what would make them worth reading.
 
 The file is text: `# outlines, UTM zone 33`, then a line to a house, its code in the source, a tab and its corners
 (`east north,east north,...`, metres). `tools/house-outlines.py` writes it from the publisher's shapefiles, copying the numbers. Which

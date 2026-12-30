@@ -79,10 +79,22 @@
         credit: "Carta Tecnica Regionale 1:10.000, 2012-2013: Regione Siciliana - SITR, CC BY 4.0.",
         folders: [
             ("outlines", "coast/outlines"),
+            ("surveyed", "hill/surveyed"),
         ],
         says: [
-            // B001: a building; B006: a hut.
+            // Of the outlines. B001: a building; B006: a hut.
             ("codes_of_houses", "B001 B006"),
+            // Of the map with heights.
+            ("system", "25833"),
+            ("heights", "metres above the sea"),
+            ("nodata", "0"),
+            ("codes_in", "codice"),
+            ("contours", "H001 H002"),
+            ("spots", "H003"),
+            ("built", "A001 A002 A005 A006 A007 A034 E003 E005 B020"),
+            ("streams", "C002 C003"),
+            ("houses", "B001 B002 B003"),
+            ("bridges", "A010 A011 A012 A014 A020"),
         ],
     ),
 ]

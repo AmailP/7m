@@ -46,7 +46,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: System packages
         run: |
           sudo apt-get update
@@ -71,7 +71,7 @@ jobs:
           cp -R dist/linux-${{ matrix.arch }}/7m.AppDir "$RUNNER_TEMP/"
           cd "$RUNNER_TEMP"
           7m.AppDir/AppRun --selftest
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: linux-${{ matrix.arch }}
           path: dist/linux-${{ matrix.arch }}/*.AppImage
@@ -84,7 +84,7 @@ jobs:
     # Build about 15 minutes, then two notary submissions of up to 20 minutes each.
     timeout-minutes: 70
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Rust
         run: rustup toolchain install stable --profile minimal && rustup default stable
       # Developer ID signing and notarisation, for tags and for hand runs that ask for it,
@@ -151,7 +151,7 @@ jobs:
       - name: Delete signing keychain
         if: always()
         run: security delete-keychain "$RUNNER_TEMP/m7-signing.keychain-db" 2>/dev/null || true
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: macos-arm64
           path: dist/*.dmg
@@ -166,7 +166,7 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Rust
         run: rustup toolchain install stable --profile minimal && rustup default stable
       - name: Build and package
@@ -175,7 +175,7 @@ jobs:
         run: |
           cd dist/windows-x86_64/7m-*-windows-x86_64
           M7_HOME="$RUNNER_TEMP/m7home" ./7m.exe --selftest
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: windows-x86_64
           path: dist/*.zip
@@ -191,7 +191,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: packages
           merge-multiple: true

@@ -14,6 +14,8 @@
   the lever in the axles then fought each other.
 - Houses in the country where OpenStreetMap has none: the game can show those of an open technical map, once the world's
   bricks carry them. Every house OpenStreetMap has stays.
+- The hill villages of Tusa and Pettineo, on ground made from a surveyed map where no lidar was flown: places for G and
+  `--at Tusa`, `--at Pettineo`, once the world's bricks carry them.
 - Make a race of your own on the roads: on the course map (Cmd-F, or Ctrl-F on Windows and Linux) press N, click the start, the
   splits, the finish and the cones, and the game finds the way between them. T puts you in its start box to try it, Cmd-S saves it
   among your races. The list and a card at the finish of the try say the next step each time. The list has the region's races, yours to be opened, the game's as copies. Races from one place to another only: laps are not there yet.

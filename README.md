@@ -246,6 +246,8 @@ clicked (here with `--control`, this computer only, and a made-up key):
   were made.
 - [Developing](docs/developing.md): building from source, packaging, command-line
   options, live tuning over MCP, tests, the web build.
+- [How to submit a pull request](docs/submitting-a-pull-request.md): the steps, and which
+  tests to run.
 - [Architecture](docs/architecture.md): the crates and how they fit together, as C4
   diagrams, with a review.
 - [Design notes](docs/design.md) and the [changelog](CHANGELOG.md).
