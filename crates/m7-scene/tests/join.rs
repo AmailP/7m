@@ -1530,6 +1530,35 @@ fn roads_are_at_one_height_before_they_meet() {
     }
 }
 
+/// A short lane down a hillside from street to street, each street's paving ending where the next one's begins: the lane
+/// goes from the height of the one to that of the other as a lane does, with no step, and is at each where it meets it. So does
+/// one between the two legs of a hairpin.
+#[test]
+fn a_lane_between_two_streets_has_no_step() {
+    let m = middle(cell());
+    let street = |key, pts: &[P2]| {
+        let mut r = through(key, pts);
+        r.ways[0].kind = way::RESIDENTIAL;
+        r
+    };
+    for (apart, streets, fall, hairpin) in [(9.0, 2, 0.2, false), (8.0, 3, 0.2, false), (9.0, 2, 0.3, false), (9.0, 2, 0.3, true)] {
+        let hill = |p: P2| 50.0 - fall * (p[1] - m[1]);
+        let g = ground(cell(), |p| Some(hill(p)), |_| 0.0, |_| None);
+        let z = |i: usize| m[1] + apart * i as f64;
+        let turn = [m[0] + 100.0, m[1] + 0.5 * apart];
+        let legs = [[m[0] - 100.0, z(0)], [m[0], z(0)], [turn[0], z(0)], [turn[0] + 5.0, turn[1]], [turn[0], z(1)], [m[0], z(1)], [m[0] - 100.0, z(1)]];
+        let mut roads: Vec<_> = if hairpin { vec![street(1, &legs)] } else { (0..streets).map(|i| street(1 + i as u32, &[-100.0, 0.0, 100.0].map(|x| [m[0] + x, z(i)]))).collect() };
+        roads.push(street(9, &(0..streets).map(|i| [m[0], z(i)]).collect::<Vec<_>>()));
+        let s = joined(&Brick { roads, ..Default::default() }, &g);
+        let lane = &s.roads[s.world.roads.iter().position(|r| r.id == 9).unwrap()];
+        assert!(steepest(lane) < 0.36, "{streets} streets {apart} m apart, hairpin {hairpin}: {:.2}", steepest(lane));
+        for i in 0..streets {
+            let q = lane.samples.iter().min_by(|a, b| (a.p[1] - z(i)).abs().total_cmp(&(b.p[1] - z(i)).abs())).unwrap();
+            assert!((q.y - hill([m[0], z(i)])).abs() < 0.1, "{streets} streets {apart} m apart, hairpin {hairpin}, at number {i}: {:.2} m off", q.y - hill([m[0], z(i)]));
+        }
+    }
+}
+
 /// Beside a road the terrain cuts a steep bank back: what stood on it goes down with it.
 #[test]
 fn what_stands_on_a_bank_cut_back_is_set_down_or_left_out() {

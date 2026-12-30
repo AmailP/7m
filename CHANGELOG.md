@@ -855,6 +855,9 @@
   ground nobody saw.
 - Fixed: back to the start, pressed in a race while the car waited for its ground after a reset, put the car back on the course at a
   penalty instead of in the start box.
+- A short street between two others on a slope no longer has a step in its asphalt where the paving of the one ends and
+  that of the next begins: it leaves each at that street's height and climbs between them. The highest step was 2.1 m
+  within a metre (37.993416, 14.140563).
 
 ## 0.3.0
 
