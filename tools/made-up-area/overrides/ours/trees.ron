@@ -1,0 +1,7 @@
+// Which trees grow in the made-up village (docs/developing.md, "Which trees grow where").
+(
+    drawn_from: "Made up for a test.",
+    areas: [
+        (label: "the olive by the last house", kinds: { "olive": 100 }, on: Any, outline: [(47.2010345, -27.3521084), (47.2010345, -27.3517125), (47.2013043, -27.3517125), (47.2013043, -27.3521084)]),
+    ],
+)

@@ -8,9 +8,9 @@ December): what he changed is marked "the owner's answer". Read on main 22d184c6
 **Built so far:** the models of the cypress (pull request #175) and of Arco's castle with its solid
 shapes (#176); its lighter versions, and the code that reads a place's file and a landmark's model and
 turns a part at its place into triangles and obstacles (#180, #181); the folder itself, read by the game,
-with the cypress drawn from it (stage 1); and of stage 2 Arco's castle seen from near, solid, in the place
-of what the map has there. What of stage 2 is still to come: a place edited while it is driven, a landmark seen
-from far, the coast's files in `osm/`. What was not looked at is listed under "Not checked".
+with the cypress drawn from it (stage 1); the trees by area and one by one (stage 3; how it was settled:
+`docs/superpowers/plans/2026-12-29-trees-by-area.md`); and of stage 2 the landmarks, solid, in the place
+of what the map has there, near and from far. What of stage 2 is still to come: a place edited while it is driven. What was not looked at is listed under "Not checked".
 
 ## The aim
 
@@ -154,6 +154,8 @@ section says otherwise:
   included, is one that stands (the owner's answer). Where not, the map's thing stays and the log says so.
 - The solid shapes' outlines are kept clear of trees and of houses made from the lidar, and the `plan` beside them:
   the lidar sees the castle's walls, and with the map's houses gone nothing else would clear them.
+- **From far** a part `Always` is in the middle view's own ground, in the patch of the chunk under its foot, and the patches round it are on 8 m cells of the
+  brick's measured heights. **So `kept_from_far` is not needed so far**, and is not built: a file that has it is read and checked, and nothing is drawn of it.
 - A changed place or model is said in the log and read at the next start. Reading it again while the game runs is a change of its own.
 
 When a set's regions are opened, it reads the text files of the three parts and keeps what they say
@@ -279,6 +281,8 @@ work and lies in `ours/` (the owner's answer).
   where it says `on: Any` (my call). The castle rock shows why: of the five parts' feet only the
   long wall's lies in a wood of the map's extract, and the ring wall's in scrub (read by the
   castle's agent too; the extracts hold no relation).
+- **A kind may have a greatest height in an area** (`to_m`; the user's choice, 30 December 2026, over one height for the
+  whole area and over a fixed one for each kind). The first area we tried made olives of trees of up to 17.7 m.
 - **Where areas lie over each other, the smaller has the word.**
 - **The draw is the one of today**, by the top's own node, so a tree has one kind in every brick and
   every run.
@@ -345,7 +349,7 @@ castle on it hangs in the air. Three records put it right, all in the part `open
   one face is not enough: a cliff in tiers is a face for each. The bricks hold terrace walls as
   lines with a foot and a top today, which the game does not draw; whether a face and a terrace wall
   are one kind of record is settled when this stage starts (the owner's answer).
-- **Ground kept from far** (`kept_from_far`): a grid of heights at a spacing of its
+- **Ground kept from far** (`kept_from_far`; not built, as the bricks' own heights serve: "As built in stage 2"): a grid of heights at a spacing of its
   own (5 or 8 m, say), which the far view draws in the place of its own coarse cells. The heights
   are read in the lidar by a survey script, as the castle's sheet of rock is (`rock.json`, 5 m). The
   grid is held under the true ground, as that sheet is, so that from near the bricks' own ground

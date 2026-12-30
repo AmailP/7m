@@ -25,7 +25,7 @@ m7-open/heights.rs: fn with(path: &'a str, h: &Head, s: &Source) -> Result<Tile<
 m7-open/houses.rs: let first = lines.next().and_then(|l| l.1.strip_prefix(m7_inputs::OUTLINES));
 m7-open/lib.rs: use m7_inputs::{Form, Inputs, Takes};
 m7-open/lib.rs: pub const TAKES: Takes = Takes {
-m7-open/lib.rs: roles: &[("ground", Form::HeightTiff), ("surface", Form::HeightTiff), ("coarse", Form::HeightTiff), ("outlines", Form::Outlines)],
+m7-open/lib.rs: roles: &[("ground", Form::HeightTiff), ("surface", Form::HeightTiff), ("coarse", Form::HeightTiff), ("outlines", Form::Outlines), ("surveyed", Form::Shapes)],
 m7-open/lib.rs: pub struct Sources(Inputs, Rules, String);
 m7-open/lib.rs: let (line, text) = m7_inputs::beside(rules, root)?;
 m7-open/lib.rs: Sources::of(Inputs::open(root, &TAKES, reviewed, described)?, told, line)

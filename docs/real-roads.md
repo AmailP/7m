@@ -327,11 +327,40 @@ nothing else; `docs/developing.md` says how a file gets into one.
   marked: those take the map's roads and coastline. Each object names its sources, and `open/LICENCE.txt` has their credits and terms.
   Where two regions have a height at one node, the one named first has the word. The run names the
   degree squares it has no Copernicus tile of: sea, or a tile that is missing.
+- *Ground from a surveyed map.* Where no lidar was flown, and in a lidar's wide holes, the CC Baker can make the ground on the same 2 m nodes from a
+  map with heights (a source folder of kind `surveyed`) and the Copernicus model. Copernicus gives the shape; the
+  map's heights move it: contours, spot heights, and the heights along roads, walls and streams. The move is
+  whole beside what was built, houses among it, and half of it on open ground. It fades from 30 m to 90 m from the nearest height, and past that no ground is made.
+  Heights that lie more than 10 m off what the contours say, and heights on bridges, are left out. Beside the lidar the made
+  ground starts at the lidar's height and is its own after 60 m; between two lidars it goes from the one to the other. The
+  lidar's own heights stay as they are, and a brick with no made ground in it or within 100 m is the same bytes with the map and
+  without it (nearer than that it can lose posts of the coarse model that stood round a hole now filled). Maps that meet make one ground
+  together, whichever is first on the list. A map without the coarse model under it stops the bake. How high things stand on made ground (trees, roofs) is not in these bricks:
+  that takes a survey from above. A brick with made ground names the map, the coarse model and, within 60 m of a lidar, every lidar that map meets. A map added to
+  the list moves the ground made of those it meets a little (by up to 0.2 m where one map was cut into two).
+  The figures were chosen on 12 km² of the coast between Milianni and Castel di Tusa, where the lidar shows the truth, with the
+  Region of Sicily's map 1:10,000 (2012-2013). Height error against the lidar, half of the nodes within / 95 % within / worst:
+
+  | | Copernicus alone | made ground |
+  | --- | --- | --- |
+  | all the ground | 1.05 / 4.21 / 22.1 m | 1.06 / 3.58 / 18.7 m |
+  | on roads | 1.21 / 4.45 / 15.2 m | 0.89 / 2.56 / 7.7 m |
+  | among dense houses (0.06 km²) | 2.18 / 5.19 / 8.9 m | 0.92 / 2.98 / 10.8 m |
+
+- *The hill of Tusa.* The village lies south of the lidar's edge (about 38.002° N on the road up from the coast): its
+  ground is made in this way, from the Region of Sicily's map 1:10,000 (shapefiles, one set per theme, from the
+  [download page of its map service](https://www.sitr.regione.sicilia.it/download/download-carta-tecnica-regionale-10000/ata1213-shape/), CC BY 4.0; the
+  part from 428.3 to 438.2 km east and 4199.1 to 4206.6 km north, EPSG:25833). Its streets
+  come from OpenStreetMap and its houses from both maps, as elsewhere (below); the outlines of the technical map reach south to 4204.0 km
+  north, some 300 m past the village's start, and beyond that the houses are OpenStreetMap's alone. The village of Pettineo,
+  5 km south-east, lies on the same ground, some 400 m inside the map's east edge, and is a place for G and `--at` too. Trees stand at the tops a lidar shows, so on the made ground there are none but
+  the rows of the orchards the map has.
 
 **Houses from an open technical map.** The CC Baker writes every house of such a map into the brick that holds its middle: its
 outline and the middle (median) height of what the lidar shows in it. An outline in which less than 1 m stands is left out (chosen: the
 house is gone, or was not there yet when the lidar was flown), and so is one of under 1 m² (chosen: a slip of
-the drawing). The baker knows nothing of the other map, so what is in use is chosen by the game, in memory
+the drawing). Where no lidar was flown the outline is there without a height: the game chooses one by the size of the
+outline, and nothing says whether the house still stands. The baker knows nothing of the other map, so what is in use is chosen by the game, in memory
 (`crates/m7-scene/src/join/houses.rs`), by one rule everywhere: an S2 cell of level 14, some 570 m a side, in which
 OpenStreetMap has no house takes the open ones; every other cell keeps OpenStreetMap's, also where its only houses went for a landmark
 of ours. An open house that a landmark stands on is left out, and so is one that a house of the next cell
@@ -343,6 +372,13 @@ The rule is a value the join is given: `join::Base::with_houses` asks a function
 common rule, the map's, or the open ones), and `Base::new` gives it the common rule. No file says otherwise today. A file of
 `assets/overrides/` that does would be read by the game with the other overrides (`crates/m7-scene/src/overrides.rs`) and handed over where the
 game joins a brick, `base` in `crates/m7-app/src/world_folders.rs`, the same for every brick: each draws the houses at its line with its neighbours.
+
+How high an open house is comes from the lidar's middle height in its outline. Where the lidar has no surface the game guesses it from the
+floor area, as for a house of the map without a height (`building` in `crates/m7-scene/src/join/things.rs`). On the coast's
+12 bricks (29 December 2026) that is about 70 % of some 2,350 new houses; the other 30 % are measured. The technical map gives
+no storeys, only a height above the sea at each corner. Less the coarse 30 m ground model, the only one there, that is 1.47 m
+off the lidar's height (median error over 4,354 outlines where the lidar has both); the guess is 1.34 m off, so the corners' heights are not used.
+Less the lidar's own ground they are 0.91 m off: a finer ground model under the guessed houses is what would make them worth reading.
 
 The file is text: `# outlines, UTM zone 33`, then a line to a house, its code in the source, a tab and its corners
 (`east north,east north,...`, metres). `tools/house-outlines.py` writes it from the publisher's shapefiles, copying the numbers. Which

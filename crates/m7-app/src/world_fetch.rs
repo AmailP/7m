@@ -1218,6 +1218,75 @@ mod tests {
         }
     }
 
+    /// The made-up country with the mill, seated as `seat` says, and beside it a grove of one listed palm: a folder to be served.
+    fn mill_and_grove(name: &str, seat: &str) -> PathBuf {
+        use crate::landmarks::tests::{country_with_mill, latlon};
+        let set = country_with_mill(name, [150.0, 90.0], seat, &[]);
+        let at = |x: f64, z: f64| latlon([x, z]).map(|v| format!("{v:.9}"));
+        let corner = |x: f64, z: f64| format!("({})", at(x, z).join(", "));
+        let ring = [corner(-90.0, -90.0), corner(90.0, -90.0), corner(90.0, 60.0), corner(-90.0, 60.0)].join(", ");
+        let place = format!("(drawn_from: \"a test\", trees: [(label: \"a grove\", list: \"grove.tsv\", outline: [{ring}])])");
+        let list = format!("lat\tlon\theight\tkind\n{}\t7\tpalm\n", at(20.0, 40.0).join("\t"));
+        crate::region_trees::tests::put(&set, &[("open/grove.ron", place), ("open/grove.tsv", list)]);
+        let base = scratch(&format!("{name}-base"));
+        std::fs::rename(&set, base.join(FOLDER)).unwrap();
+        base
+    }
+
+    /// A brick waits for the list of trees that reaches it, and asks for it and for its landmark's model at once: both
+    /// clocks run from the first time (`overrides::PATIENCE`), not one after the other.
+    #[test]
+    fn a_brick_asks_for_its_list_and_its_model_together() {
+        use crate::world_folders::Folders;
+        let base = mill_and_grove("grove-served", "Ground");
+        let (c, five) = (crate::made::cell(), crate::made::cell().parent(5));
+        let server = Server::serving(Some(base.clone()));
+        let late = ["overrides/open/grove.tsv", "overrides/open/models/mill.glb"];
+        late.iter().for_each(|l| server.put(l, &[Reply::Status(503)]));
+        let f = fetcher(&server, &scratch("grove-cache"), BIG);
+        let home = f.home();
+        beside(f);
+        let two = Folders::read(&home, five).unwrap();
+        for _ in 0..2 {
+            let e = two.brick(c).err().expect("joined without them");
+            assert!(late.iter().all(|l| e.contains(l)), "{e}");
+        }
+        server.routes.lock().unwrap().clear();
+        let s = two.brick(c).unwrap().unwrap();
+        assert_eq!(s.trees.iter().filter(|t| t.kind == 8).count(), 1);
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    /// The same with the mill seen from far. The ground from far waits for the model alone, and not for the list, which says
+    /// nothing of it; the brick waits for what is still out. Then the listed tree and the mill stand, near and from far.
+    #[test]
+    fn what_is_seen_from_far_does_not_wait_for_a_list_of_trees() {
+        let base = mill_and_grove("grove-far", "Ground, shown: Always");
+        let c = crate::made::cell();
+        let server = Server::serving(Some(base.clone()));
+        let late = ["overrides/open/grove.tsv", "overrides/open/models/mill.glb"];
+        late.iter().for_each(|l| server.put(l, &[Reply::Status(503)]));
+        let f = fetcher(&server, &scratch("grove-far-cache"), BIG);
+        let home = f.home();
+        beside(f);
+        let b = crate::world_bricks::Bricks::open_uncached(&home).unwrap();
+        assert!(b.distant_in(c, &None, None).is_ok());
+        let e = b.carries(c).unwrap_err();
+        assert!(e.contains(late[1]) && !e.contains(late[0]), "{e}");
+        let e = b.full(c).err().expect("joined without them");
+        assert!(late.iter().all(|l| e.contains(l)), "{e}");
+        // (the model comes, the list does not yet)
+        server.routes.lock().unwrap().remove(&format!("/{FOLDER}/{}", late[1])).expect("its route");
+        assert!(b.carries(c).unwrap() != 0 && b.carried(c).unwrap().unwrap().parts.len() == 1);
+        let e = b.full(c).err().expect("joined without its list");
+        assert!(e.contains(late[0]) && !e.contains(late[1]), "{e}");
+        server.routes.lock().unwrap().clear();
+        let full = b.full(c).unwrap();
+        assert_eq!((full.scene.trees.iter().filter(|t| t.kind == 8).count(), full.landmarks.len()), (1, 1));
+        assert_eq!(b.carried(c).unwrap().unwrap().parts.len(), 1);
+        let _ = std::fs::remove_dir_all(base);
+    }
+
     /// A brick waits for what stands in it as for a part of its own: while the address does not give a place's file, or
     /// its model, it is not joined, and what the landmark stands for is not drawn in the meantime. With an address
     /// that is not there at all the set is read from its cache, and the brick is there without the landmark.
@@ -1244,6 +1313,21 @@ mod tests {
             assert!(two.brick(c).unwrap().is_some());
             assert_eq!(two.landmarks().unwrap().near(c).unwrap().len(), 1, "{late}");
         }
+        // The ground from far does not wait: it is there without what is to be seen in it, which comes with the model.
+        let far = country_with_mill("mill-served-far", [150.0, 90.0], "Ground, shown: Always", &[]);
+        let late = scratch("mill-far-base");
+        std::fs::rename(&far, late.join(FOLDER)).unwrap();
+        let server = Server::serving(Some(late.clone()));
+        server.put("overrides/open/models/mill.glb", &[Reply::Status(503)]);
+        let f = fetcher(&server, &scratch("mill-far"), BIG);
+        let home = f.home();
+        beside(f);
+        let b = crate::world_bricks::Bricks::open_uncached(&home).unwrap();
+        assert!(b.distant_in(c, &None, None).is_ok());
+        assert!(b.carries(c).unwrap_err().contains("503") && b.carried(c).is_err());
+        server.routes.lock().unwrap().clear();
+        assert!(b.carries(c).unwrap() != 0 && b.carried(c).unwrap().unwrap().parts.len() == 1);
+        let _ = std::fs::remove_dir_all(late);
         // The bricks in the cache, the overrides not, and nobody answers.
         let mut server = Server::serving(Some(base.clone()));
         let cache = scratch("mill-cache");

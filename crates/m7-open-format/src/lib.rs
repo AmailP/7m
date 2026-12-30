@@ -294,7 +294,7 @@ pub struct House {
     pub outline: Vec<[i32; 2]>,
 }
 
-/// A brick's ground as measured, what stands on it, and what is switched on over it.
+/// A brick's ground as measured, or as made from a surveyed map, what stands on it, and what is switched on over it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Ground {
     /// Its sources, by the names the folder's licence gives them.

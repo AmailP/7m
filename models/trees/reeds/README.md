@@ -33,4 +33,4 @@ The material is `foliage_reeds`, sRGB (0.64, 0.66, 0.40), which the game shades 
 and fully rough.
 
 The game would draw the reeds of a set of scene bricks from this file where the set has it in its `overrides/`. No set has a tree of
-this kind yet: the bricks' trees are of kinds 0 to 4 (`m7_scene::join::things`).
+this kind yet: a list of single trees can give it one (`docs/developing.md`, "Which trees grow where").

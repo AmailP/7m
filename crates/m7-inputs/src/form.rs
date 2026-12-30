@@ -13,6 +13,8 @@ pub enum Form {
     HeightTiff,
     /// Outlines as text, whose first line says so ([`OUTLINES`]).
     Outlines,
+    /// A part of a map as a shapefile: its shapes (`.shp`) or the table of what they are (`.dbf`).
+    Shapes,
     /// A picture: JPEG, PNG, or a TIFF that is no grid of heights.
     Picture,
     /// A file this project compiled (a brick, a list, a scene file, a model: they all begin
@@ -36,6 +38,8 @@ impl Form {
             }
         } else if b.starts_with(OUTLINES.as_bytes()) {
             Form::Outlines
+        } else if shapes(b) || table(b) {
+            Form::Shapes
         } else if map_extract(b) {
             Form::MapExtract
         } else {
@@ -48,6 +52,7 @@ impl Form {
             Form::MapExtract => "an extract of the map",
             Form::HeightTiff => "a GeoTIFF of heights",
             Form::Outlines => "a list of outlines",
+            Form::Shapes => "a part of a shapefile",
             Form::Picture => "a picture",
             Form::Compiled => "a file compiled by this project",
             Form::Other => "a file of no known form",
@@ -96,6 +101,22 @@ fn tiff(b: &[u8]) -> Option<bool> {
     // (262: 0 and 1 are shades, darkest or lightest first, and what a grid of numbers has; the
     // others are colours)
     Some(bits >= 16 && matches!(format, 1..=3) && matches!(meaning, Some(0 | 1)))
+}
+
+/// Whether this is a shapefile's main file: its number, and its length as it says itself.
+fn shapes(b: &[u8]) -> bool {
+    let at = |n: usize| b.get(n..n + 4).map(|v| u32::from_be_bytes(v.try_into().unwrap()) as usize);
+    at(0) == Some(9994) && at(24).and_then(|n| n.checked_mul(2)) == Some(b.len())
+}
+
+/// Whether this is a dBASE table: its version, and a length that is its header's and its rows'
+/// (and an end's mark, or none).
+fn table(b: &[u8]) -> bool {
+    let Some(h) = b.get(..32).filter(|h| h[0] == 3) else { return false };
+    let short = |n: usize| u16::from_le_bytes([h[n], h[n + 1]]) as usize;
+    let (rows, head, row) = (u32::from_le_bytes([h[4], h[5], h[6], h[7]]) as usize, short(8), short(10));
+    let long = rows.checked_mul(row).and_then(|n| n.checked_add(head));
+    head > 64 && row > 1 && long.is_some_and(|n| b.len() == n || b.len() == n + 1)
 }
 
 /// Whether this is JSON whose header, before its elements, is an answer of the map's

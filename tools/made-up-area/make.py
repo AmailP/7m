@@ -237,6 +237,12 @@ def middle(ring):
 # they are where the one comes from a survey and the other from the map.
 TOWER_AT, TOWER_HEADING, TOWER_SIDE, TOWER_HIGH = (146, -17), 30, 4, 9
 TOWER_FOR = 900109
+# The trees of ours (docs/superpowers/plans/2026-12-29-trees-by-area.md): a rule that makes the one tree of the heights an
+# olive, and a list of four that the heights do not show, on either side of the line between the bricks. (The lowest is
+# under what a tree may be, the highest over it.)
+OLIVES = box(185, 215, 115, 145)
+GROVE = box(-34, 25, 108, 160)
+GROVE_TREES = [((-18, 120), 7.5, "palm"), ((-26, 146), 3.0, "citrus"), ((14, 120), 0.5, "broom"), ((8, 146), 30.0, "cypress")]
 # How the ground looks in an area of its own (docs/superpowers/specs/2026-12-29-ground-look-design.md): a meadow north-west
 # of the crossing, its grass blue as no grass is, whole 40 m inside its outline. The rock's colour goes with it, of
 # which there is none there.
@@ -249,6 +255,10 @@ text("expected.json", json.dumps({
     "hamlet": {"place": "Casale Inventato", "at": latlon(HAMLET_START), "bearing": HAMLET_BEARING},
     "landmark": {"node": "walls", "at": latlon(TOWER_AT), "side": TOWER_SIDE, "high": TOWER_HIGH, "for": str(TOWER_FOR)},
     "meadow": {"south_west": latlon(MEADOW[0]), "north_east": latlon(MEADOW[2]), "fade": MEADOW_FADE, "grass": MEADOW_COLOURS["grass"]},
+    "trees": {
+        "olive": latlon(CROWN[:2]),
+        "list": [{"at": latlon(p), "height": min(max(h, 0.8), 22.0), "kind": kind} for p, h, kind in GROVE_TREES],
+    },
 }, ensure_ascii=False, indent=1) + "\n")
 # Where the car starts in the village and in the hamlet: chosen for the game, of neither the map nor the heights.
 starts = [
@@ -328,6 +338,25 @@ text("overrides/ours/hill.ron", f"""// How the ground of the made-up village loo
     ],
 )
 """)
+corners = ", ".join("({:.7f}, {:.7f})".format(*latlon(p)) for p in OLIVES)
+text("overrides/ours/trees.ron", f"""// Which trees grow in the made-up village (docs/developing.md, "Which trees grow where").
+(
+    drawn_from: "Made up for a test.",
+    areas: [
+        (label: "the olive by the last house", kinds: {{ "olive": 100 }}, on: Any, outline: [{corners}]),
+    ],
+)
+""")
+corners = ", ".join("({:.7f}, {:.7f})".format(*latlon(p)) for p in GROVE)
+text("overrides/ours/grove.ron", f"""// The trees of the made-up village that stand one by one (docs/developing.md, "Which trees grow where").
+(
+    drawn_from: "Made up for a test.",
+    trees: [
+        (label: "a grove over the line between two bricks", list: "grove.trees.tsv", outline: [{corners}]),
+    ],
+)
+""")
+text("overrides/ours/grove.trees.tsv", "# Made up for a test.\nlat\tlon\theight\tkind\n" + "".join("{:.7f}\t{:.7f}\t{}\t{}\n".format(*latlon(p), h, kind) for p, h, kind in GROVE_TREES))
 elements("overrides/osm/tower.json", {
     "version": 0.6,
     "generator": "7m rules",

@@ -1,0 +1,23 @@
+// Which trees grow where round Arco (docs/developing.md, "Which trees grow where"). The rock itself has its trees one by one
+// (open/arco-castle.trees.tsv); these areas are the slope between them and the first houses.
+(
+    drawn_from: "By eye from our own photographs of 24 December 2026 of the castle rock, from the south-west and from the south. The outlines and the shares are our own choice: no count and no survey. The olives' greatest height is our choice too, that of the script that tells olives from other trees on the rock (models/landmarks/arco-castle/survey/trees.py).",
+    areas: [
+        (
+            // All of the slope is grey-green down to the roofs, with a dark tree here and there.
+            label: "the olive slope over Arco's old town",
+            kinds: { "olive": 85, "cypress": 5 },
+            to_m: { "olive": 6.5 },
+            on: Any,
+            outline: [(45.9207, 10.8855), (45.9202, 10.8854), (45.9200, 10.8861), (45.9198, 10.8870), (45.9201, 10.8876), (45.9205, 10.8882), (45.9207, 10.8882)],
+        ),
+        (
+            // A dark belt of them comes down the south-east shoulder, olives between.
+            label: "the cypresses on the rock's shoulder",
+            kinds: { "cypress": 60, "olive": 30 },
+            to_m: { "olive": 6.5 },
+            on: Any,
+            outline: [(45.9207, 10.8873), (45.9199, 10.8873), (45.9201, 10.8876), (45.9205, 10.8882), (45.9207, 10.8882)],
+        ),
+    ],
+)

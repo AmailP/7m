@@ -67,6 +67,18 @@ const SOURCES: &[(&str, &[&str], bool, bool)] = &[
         false,
         true,
     ),
+    (
+        "The ground of the hill of Tusa, where there is no lidar:",
+        &[
+            "Carta Tecnica Regionale 1:10.000",
+            "Regione Siciliana - SITR",
+            "CC BY 4.0",
+            "https://www.sitr.regione.sicilia.it",
+            "Modified:",
+        ],
+        false,
+        true,
+    ),
 ];
 
 /// `text` on one line, without Markdown's bold and link marks.
