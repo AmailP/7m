@@ -5,9 +5,9 @@
 #
 # Figures and their basis (the dimension sheet decides where a photograph differs):
 #   - factory dimension sheet: length 3.390, width 1.510, height 1.415, wheelbase 2.160, overhangs 0.642 front and
-#     0.591 rear, tracks 1.290 / 1.280;
-#   - the wheel nodes are left as the starting file has them (x +-0.640, y -1.035 / +1.125, z 0.275): the front track
-#     is therefore 1.280, 1 cm under the sheet's. The nose stands 0.642 ahead of the front wheels.
+#     0.591 rear, tracks 1.290 / 1.280. The physics' tracks, 1.282 / 1.278, are from databases (her car.ron);
+#   - the wheels stand where the physics has them at rest with the driver aboard (WHEELS, from assets/cars/codamozza/car.ron);
+#     the arches are cut round y -1.035 / +1.125, z 0.275. The nose stands 0.642 ahead of the front arches' middle.
 #   - stations of the outline were read off the sheets' side, front and rear views against a 10 cm grid (the
 #     four-wheel-drive sister's sheet, larger, for the shape, taken 25 mm lower as the two sheets' heights
 #     differ; the two-wheel-drive car's for the lengths), to about 2 cm: nose face, bonnet edge, scuttle, screen
@@ -15,7 +15,7 @@
 #     crease, the sill and the roof edge. Where the views disagree the sheets' written figures decide: headlamp
 #     centre 0.700 and tail lamp top 0.790 on the sister, 25 mm less here. ESTIMATES all, flagged here once;
 #   - lamps, grille, bumpers, handles, mirrors and the black of the tail: from photographs, by eye.
-#   - tyre 0.550 across and 0.135 wide: the kind's (`VehicleSpec`), which agrees with the sheet's wheel.
+#   - tyre 0.546 across and 0.135 wide: the first tyre set of the car's file.
 # What the car is: a short sloping nose, a long raked screen, a long nearly flat roof and a flat tailgate leaning
 # forward about 18 degrees, black with its glass whatever the body colour, low horizontal lamps under it with a
 # blank plate between them, black bumpers and sills.
@@ -48,8 +48,15 @@ ROOT = "codamozza"                 # the root's name, in the starting file too: 
 NAME = "codamozza"
 T = .035                           # wall of the shell
 G = .010                           # groove
-YF, YR = -1.035, 1.125             # wheel centres (as in the starting file)
+YF, YR = -1.035, 1.125             # the arches' middles
 ZW = .275
+RW, WW = .2731, .135               # the tyre: radius and width of the first set in assets/cars/codamozza/car.ron
+# The chassis' origin in this model, in the file's axes (X left, Y up, Z to the nose): the middle between the wheels, 15 mm over
+# the model's ground, as the driver and a full tank settle the car about so much (estimate, as la Scatoletta's file has it).
+ORIGIN = (0., .015, -.045)
+# The wheels' centres there: where `m7_physics::Car` stands on its wheels at rest, (left, up, back) in the chassis' frame.
+WHEELS = {"wheel_fl": (.64104, .25355, -1.07940), "wheel_fr": (-.64095, .25345, -1.07945),
+          "wheel_rl": (.63898, .25873, 1.07957), "wheel_rr": (-.63901, .25868, 1.07954)}
 X_IN = .50                         # inner wall of the wheel housings
 HUB = "c_CCCCC7"                   # the pale wheel disc (the code model's colour): the accent
 TAIL = "c_262629"                  # the tailgate's own black (the code model's), fixed in every body colour
@@ -258,7 +265,7 @@ def body():
     return b, d, R
 
 def extras():
-    """Parts worn by some colours only, and the door mirrors, each a node of its own."""
+    """A red line on the front bumper, fog lamps in the apron, and the door mirrors, each a node of its own."""
     yf = YNOSE + .004; out = {}
     p = Part(); p.backs = False; p.slab((0, yf, .565), (0, -1, 0), (1, 0, 0), 1.22, .020, .004, .010, "red"); out["trim_pinstripe"] = p
     p = Part(); p.backs = False
@@ -272,9 +279,9 @@ def extras():
 
 # ------------------------------------------------------------------ wheels
 def wheel(side):
-    """A road wheel: 12 sides, chamfered shoulder, a dished pale disc. Radius 0.275 and width 0.135 (the kind's
-    tyre), centred on the node's origin, the axle along X, the outer face at +side."""
-    w, Rr, rf = .0675, .275, .170; n = 12; vs = []; fs = []
+    """A road wheel: 12 sides, chamfered shoulder, a dished pale disc, of the tyre's size (RW, WW), centred on the
+    node's origin, the axle along X, the outer face at +side."""
+    w, Rr, rf = WW / 2, RW, .170; n = 12; vs = []; fs = []
     prof = [(-w, Rr), (w - .020, Rr), (w, Rr - .028), (w, rf)]
     for i in range(n):
         a = 2 * math.pi * i / n
@@ -296,16 +303,20 @@ def wheel(side):
 # From photographs of the cabin, by eye: the dashboard (a dark upper part across the car with the
 # instruments, the switches and the vents let into its face, a band of cloth panels under it), the steering wheel's
 # four spokes and square pad, the cloth of the door panels, the dark carpet; lining and seats are one colour.
-# ASSUMED: the heights of the dashboard's bands, the dials' scales (160 km/h, 7,000 rev/min: the car has no
-# physics), the pedals' places, the eye (0.61 above the hip point, 0.15 behind it, a head's depth ahead of the
-# headrest).
+# Set for the driver, estimates: the front seats stand SEAT_BACK behind the sheets' place, as if slid back on their runners;
+# the steering wheel's middle is 2 cm behind the sheets' and 5 cm above, leaning 22 degrees, so that the knees pass under
+# it; the pedals are plates against the front wall.
+# ASSUMED: the heights of the dashboard's bands, the dials' scales (180 km/h, 7,000 rev/min), the pedals' places,
+# the eye (a head's depth ahead of the headrest).
 CLOTH = "c_A09B93"; HARD = "c_141416"; DASH = "c_232325"; INSET = "c_0C0C0E"; CARPET = "c_29292B"
 ZFLOOR = .25
-SW_C = V((.33, -.25, .86))                                # the steering wheel's middle
-SW_N = V((0, .857, .516)).normalized()                    # its axis, towards the driver
-SW_UP = V((0, -.516, .857)).normalized()
+SEAT_BACK = .11
+SW_C = V((.33, -.231, .908))                              # the steering wheel's middle
+SW_LEAN = math.radians(22)
+SW_N = V((0, math.cos(SW_LEAN), math.sin(SW_LEAN)))       # its axis, towards the driver
+SW_UP = V((0, -math.sin(SW_LEAN), math.cos(SW_LEAN)))
 EYE = V((.33, .22, 1.19))
-HIP = (.33, .07, .58)                                     # the hip point: 9 cm above the cushion, 11 cm ahead of the backrest
+HIP = (.33, .07 + SEAT_BACK, .58)                         # the hip point: 9 cm above the cushion, 11 cm ahead of the backrest
 RAKE = math.radians(25)                                   # the backrest's lean
 FACE_UP = V((0, -.011, .15)).normalized(); FACE_N = V((0, .15, .011)).normalized()      # the dashboard's face, leaning back a little
 BIN_C = V((.33, -.3716, .89))                            # the instruments' middle on it
@@ -376,6 +387,7 @@ def furniture(R):
     # the front seats and their headrests
     sp = [(-.28, zf - .02), (.24, zf - .02), (.30, .46), (.48, .95), (.39, .98), (.185, .50), (-.28, .535)]
     hr = [(.40, .965), (.47, .945), (.525, 1.125), (.455, 1.145)]
+    sp, hr = ([(y + SEAT_BACK, z) for y, z in q] for q in (sp, hr))
     for x in (.33, -.33): c.prism_x(sp, x - .23, x + .23, CLOTH); c.prism_x(hr, x - .12, x + .12, CLOTH)
     # the rear bench between the wheel housings, its backrest over them, the shelf behind
     c.prism_x([(.51, zf - .02), (1.10, zf - .02), (1.155, .63), (1.045, .63), (1.00, .52), (.51, .56)], -.475, .475, CLOTH)
@@ -400,14 +412,14 @@ def furniture(R):
     sq = lambda sx, t, h, m, r=.006: mark([P(sx - r, t - r, h), P(sx + r, t - r, h), P(sx + r, t + r, h), P(sx - r, t + r, h)], m)
     for t, m in ((.03, "c_3FA34D"), (0, "amber"), (-.03, "red")): sq(0, t, .0055, m)
     sq(-.225, .035, .0135, "red", .008)                                 # the hazard switch
-    for name, steps in (("needle_speed", 8), ("needle_revs", 7)):       # a mark every 20 km/h of 160, every 1,000 of 7,000 rev/min, over 270 degrees
+    for name, steps in (("needle_speed", 9), ("needle_revs", 7)):       # a mark every 20 km/h of 180, every 1,000 of 7,000 rev/min, over 270 degrees
         for k in range(steps + 1): ray(DIALS[name], 0, .0055, -135 + 270 / steps * k, .032, .046, .0035, "red" if name == "needle_revs" and k == steps else "white")
     c.prism([SW_C + V((sx * .035, 0, 0)) + SW_UP * su * .035 for sx, su in ((-1, -1), (1, -1), (1, 1), (-1, 1))], -SW_N, .03, .25, HARD)   # column
     c.prism([SW_C + V((.03, 0, 0)) + SW_UP * su - SW_N * sn for su, sn in ((-.012, .055), (.012, .055), (.012, .08), (-.012, .08))], (1, 0, 0), 0, .15, HARD)   # the stalk, to the driver's left
     # tunnel, handbrake, pedals, carpet
     c.box((-.09, -.56, zf - .02), (.09, .45, .31), HARD)
     c.prism([(-.02, .12, .30), (.02, .12, .30), (.02, .15, .30), (-.02, .15, .30)], (0, -1, .45), 0, .24, HARD)
-    for x, z, w in ((.45, .40, .06), (.34, .40, .07), (.23, .37, .05)): c.box((x - w / 2, -.605, z - .04), (x + w / 2, -.50, z + .04), "c_333336")
+    for x, z, w in ((.45, .40, .06), (.34, .40, .07), (.23, .37, .05)): c.box((x - w / 2, -.605, z - .04), (x + w / 2, -.58, z + .04), "c_333336")
     c.box((-.70, -.59, zf - .03), (.70, .815, zf + .005), CARPET)
     # the doors' and the rear sides' cloth panels (the rear ones above the wheel housings), the mirror on the header
     for sx in (1, -1):
@@ -448,7 +460,9 @@ def main():
     shell.use_fake_user = False
     for side, names in ((1, ("wheel_fl", "wheel_rl")), (-1, ("wheel_fr", "wheel_rr"))):
         w = to_obj("w", wheel(side)); wm = finish(w, angle=40); bpy.data.objects.remove(w); wm.name = "wheel_l" if side > 0 else "wheel_r"
-        for n in names: ob[n].data = wm
+        for n in names:
+            x, up, back = WHEELS[n]; ob[n].data = wm; ob[n].location = (x, back - ORIGIN[2], up + ORIGIN[1])
+    root["m7_chassis_origin"] = list(ORIGIN)
     needle(root, "needle_speed"); needle(root, "needle_revs"); gear_lever(root)
     steering_wheel(root); bpy.context.view_layer.update()
     drop_unseen(ob, (EYE, mx(EYE)), (0, .80, 1.08))

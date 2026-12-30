@@ -255,7 +255,7 @@ pub const PARKED_HALF: [f64; 2] = [0.92, 2.12];
 /// Which kinds and how often is in their files (`cars::game::Parked::lot`): the game's are the
 /// real-road scenes' parked kinds whose footprint fits the collider box (`PARKED_HALF`, 1.84 x
 /// 4.24 m), the van (1.72 x 4.28 m) and the saloon (1.70 x 4.27 m) flush with the box's aisle end and
-/// 3 to 4 cm past its far end, the sports saloon (1.59 x 3.86 m) flush at the aisle end and 0.38 m
+/// 3 to 4 cm past its far end, the sports saloon (1.59 x 3.89 m) flush at the aisle end and 0.35 m
 /// short of the far end; the far end lies against the kerb or wall (0.24 m and more away from the
 /// longest body), where nothing can drive. The hatchback and the city car are left out: 0.85 m and
 /// more short of the box. The box's sides stand 6 to 12 cm beyond the bodies (the mirrors). Their

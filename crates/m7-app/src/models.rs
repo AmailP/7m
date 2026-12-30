@@ -1907,12 +1907,18 @@ pub(crate) mod tests {
         ))
     }
 
+    /// The kinds whose size is still that of the body built in code: la Lepre's is of her model
+    /// file, which was drawn anew when she became a driven car.
+    fn as_in_code() -> impl Iterator<Item = VehicleKind> {
+        (VehicleKind::ALL.into_iter()).filter(|&k| k != VehicleKind::Lepre)
+    }
+
     /// Written and read, every kind in every paint is the one built in code, with its
     /// wheels and without.
     #[test]
     fn files_are_the_vehicles_built_in_code() {
         let mut most = 0.0f32;
-        for kind in VehicleKind::ALL {
+        for kind in as_in_code() {
             for colour in 0..PALETTE.len() {
                 let p = parked_file(kind, colour);
                 let n = format!("{} {}", kind.name(), PALETTE[colour].0);
@@ -1949,7 +1955,7 @@ pub(crate) mod tests {
                 let (front, first, _) = vehicles::peperina_livery(colour);
                 vec![front, first == PALETTE[colour].1]
             }
-            VehicleKind::Bus | VehicleKind::Lepre => Vec::new(),
+            VehicleKind::Bus => Vec::new(),
             _ => unreachable!("{kind:?} is none of the game's"),
         }
     }
@@ -1959,7 +1965,7 @@ pub(crate) mod tests {
     #[test]
     fn one_file_takes_every_paint() {
         let mut most = 0.0f32;
-        for kind in VehicleKind::ALL {
+        for kind in as_in_code() {
             let mut pairs = 0;
             for a in 0..PALETTE.len() {
                 let p = parked_file(kind, a);
@@ -2842,7 +2848,7 @@ pub(crate) mod tests {
     }
 
     /// The wheels of a full file stand where the car's physics has them, not at the parked
-    /// kind's old tracks; those of a kind without a car, at the kind's.
+    /// kind's old tracks.
     #[test]
     fn wheels_of_a_full_file_are_held_to_the_car() {
         let _lock = cars_lock();
@@ -2856,31 +2862,19 @@ pub(crate) mod tests {
             assert!(said.contains("wheel_rl at z"), "{said}");
             assert!(said.contains("the physics' is"), "{said}");
         }
-        // A driven car's part makes this one a full file.
-        let kind = VehicleKind::Codamozza;
-        let mut s = parked_scene(kind, 0);
-        let mut n = glb::Node::new("cabin", Some(0));
-        n.mesh = Some(
-            s.nodes
-                .iter()
-                .find(|n| n.name == "body")
-                .unwrap()
-                .mesh
-                .unwrap(),
-        );
-        s.nodes.push(n);
-        let (p, _) = as_parked(kind, &s).unwrap_or_else(|e| panic!("{e}"));
-        same_vehicle(
-            &p.vehicle(3, true),
-            &parked_file(kind, 0).vehicle(3, true),
-            "codamozza",
-        );
+        // A kind that is parked and not driven has no physics: its own figures hold the wheels. (None of the game's is
+        // without a car; a player's folder can be.)
+        let kind = VehicleKind::Bus;
+        let mut s = driven_scene(CarKind::Berta);
+        let as_kind = |s: &glb::Scene| {
+            let names: Vec<String> = s.nodes.iter().map(|n| n.name.clone()).collect();
+            let c = contract::full(kind, &names).expect("a full file");
+            Parked::from_car(kind, &read("full.glb", &glb::write(s), &contract::Contract { any_root: true, ..c }).unwrap(), None)
+        };
+        as_kind(&s).unwrap_or_else(|e| panic!("{e}"));
         node(&mut s, "wheel_rl").translation[0] += 0.02;
-        let said = as_parked(kind, &s).err().expect("taken").to_string();
-        assert!(
-            said.contains("wheel_rl at z") && said.contains("the kind's is"),
-            "{said}"
-        );
+        let said = as_kind(&s).err().expect("taken").to_string();
+        assert!(said.contains("wheel_rl at z") && said.contains("the kind's is"), "{said}");
         // An unknown part is refused by its name, and the file's.
         let mut s = driven_scene(CarKind::Berta);
         node(&mut s, "cabin").name = "slot_band".into();

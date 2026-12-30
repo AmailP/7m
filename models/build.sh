@@ -134,18 +134,6 @@ build() {
         berta)
             b --python $K/build/001-build.py -- $K/start.glb $T/berta.blend
             b $T/berta.blend --python $K/build/002-people.py -- $T/game.glb $T/people.blend ;;
-        codamozza)
-            b --python $K/build/001-build.py -- $K/start.glb $T -
-            b $T/codamozza.blend --python $K/build/002-parked-export.py -- $T/game.glb ;;
-        lepre)
-            b --python $K/build/001-build.py -- models/cars/paciosa/start.glb $T -
-            b $T/lepre.blend --python $K/build/002-export.py
-            b $T/lepre.blend --python $K/build/003-parked-export.py -- $T/game.glb ;;
-        zeppa)
-            b --python $K/build/001-build.py -- models/cars/paciosa/start.glb $T -
-            b $T/zeppa.blend --python $K/build/002-export.py ;;
-        scatoletta)
-            b --python $K/build/001-build.py -- models/cars/codamozza/start.glb $T - ;;
         *)
             # Every other car: 001-build.py makes the car from its starting file, 002-people.py puts the driver's markers in.
             case $K in models/cars/*)

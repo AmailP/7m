@@ -1,8 +1,7 @@
 blender 5.3.1
-in   e83f96ad2130286165a17cb8df3c24d1d56eb15c63212b4ce6e3ef068c6d96e8  models/build.sh
-in   205161308c6d53fd606108091bea59ab87693271e53c1c189f5ba0fbf400214f  models/cars/lepre/build/001-build.py
-in   cf60a605504e28fb38dbf4786468772f48e64685f98614642968ae52610386a8  models/cars/lepre/build/002-export.py
-in   073ff9fa1d021387cc74dfc7348531954e993fc4c023d87058caa867d7a8e767  models/cars/lepre/build/003-parked-export.py
+in   9395fb68e7d0e2f9e2b83e88932cfe2c80e8bde6c8a3ccbb7c735aa0dbb99fcc  models/build.sh
+in   54313356acfaef765084389516e9cab240e5377d9cbe3bb40336ca092ed31263  models/cars/lepre/build/001-build.py
+in   06eb796898722716206d036d3bc7ebed17468d2972880d6b838116aaa09315d0  models/cars/lepre/build/002-people.py
 in   8dd23173a54bc3dc634a70de48724a5da9bec7d1582514ef20697e0b91a7254a  models/cars/paciosa/start.glb
 in   0d71fff8bb24b4d976fe8fe2d18b128f3d706ab53a2fc58d127d8bb59c1d685c  models/shared/check.py
 in   99c65ea13f0c3ca6f5b5b97947ead7fce5843e25744f0967d4becce10f051129  models/shared/clean.py
@@ -11,5 +10,5 @@ in   edc62510fd735df284233a1caf978a9c685687ba5ff7137d9765f4eee3b79da5  models/sh
 in   288477a99d443595915f9e7a68a1fa5e3b3cb1ddd78b5b21e7011565b1029310  models/shared/identity.py
 in   9e733999d1eea928cf88a716d687987707b9300773ee1fa282095e28d7019232  models/shared/people.py
 in   7acadadc4abb6c64003f29c6b9582972ed014845487b0d048a5ea84b1f9ae8ea  models/shared/start.py
-card 0810629e283bec51ed8dc9e79852445bdfba9255caf01bdab1a61434109dbbb1  models/cars/lepre/README.md
-out  8d89c039918aa630694761075c514ec9c2e2d2f03a7424c53cc272cea78dcfd9  assets/cars/lepre/lepre.glb
+card f78c3820ada951a1e5ac2a3db1c5abc35527e0d7b720e77a1caf2e7f2be2d28f  models/cars/lepre/README.md
+out  45d898195e1bf2af88c1af36f9af00b66035592f5d95e85ebdab4dc0840caf50  assets/cars/lepre/lepre.glb
