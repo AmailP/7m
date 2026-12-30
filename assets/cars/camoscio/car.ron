@@ -728,7 +728,9 @@
         // unverified): front solid discs 227 x 10.8 mm with single-piston floating calipers, 48 mm piston; rear drums
         // 185 x 35 mm. Assumed: 500 N on the pedal (a hard stop), pedal ratio 4.0, master cylinder 3/4 in (19.05 mm),
         // so a line pressure p = 500 x 4.0 / (pi/4 x 19.05^2 mm2). The rear is a fixed proportion of the front (no
-        // pressure limiting valve modelled).
+        // pressure limiting valve modelled: a parts listing names a brake regulator for the family, no figure of it was
+        // found). So from 100 km/h a rear wheel locks first up to 0.7 of the pedal (50 m, 0.78 g on average), a front one
+        // on a harder pedal; the shortest stop is 47.7 m (`tests/camoscio.rs`, `braking_from_100`).
         brakes: (
             // Two pad faces of a floating caliper, 2 mu p A r: mu 0.38 (assumed, a usual organic lining), A of the 48
             // mm piston, r = 113.5 - 40/2 mm (the pad's centre, pad 40 mm high: assumed).

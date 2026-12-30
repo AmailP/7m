@@ -2503,7 +2503,7 @@ const BERTA_BUMPER: [f32; 4] = [0.78, 0.79, 0.80, 1.0];
 
 /// The driven minibus's glass: clear in the model (`PIERA_CLEAR_GLASS`) with a faint grey-green
 /// tint in the material, about a fifth opaque (an estimate by eye, a little clearer than
-/// the saloon's: plain flat panes of the early 1960s), so the cabin, the benches and the
+/// the saloon's: plain flat panes of the mid 1960s), so the cabin, the benches and the
 /// far windows show through.
 pub const BERTA_GLASS_TINT: GlassTint = GlassTint {
     solid: Color::srgba(0.58, 0.68, 0.66, 0.34 * 0.62),

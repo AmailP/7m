@@ -308,7 +308,7 @@ def body():
                 vp, vn = n.cross(dp), n.cross(dn); q = path[i]; v = (vp + vn) / (1 + vp.dot(vn))
             L.append(q + v * G / 2); Rr.append(q - v * G / 2)
         boolean(b, Part().prism(L + Rr[::-1], n, -G, .03, DARK))
-    if not LEAN and "nodoor" not in OPT and "nogroove" not in OPT:
+    if "nodoor" not in OPT and "nogroove" not in OPT:
         groove([(W, -1.44, 1.25), (W, -1.44, .55)], (1, 0, 0))                          # the cab door, front
         groove([(W, -.76, 1.25), (W, -.76, .40)], (1, 0, 0))                            # and back,
         groove([(side_x(1.317), -.76, 1.317), (side_x(1.70), -.76, 1.70)], N_UP)                # up the pillar
@@ -367,7 +367,7 @@ def body():
         d.disc(f((.598, low(.598, .972), .972)), f(nl), (0, 0, 1), .042, 5 if LEAN else 6, .025, .02, "amber")
         d.disc(f((.597, yt(.714), .714)), (0, 1, 0), (0, 0, 1), .045, 6, .025, .012, "red")
         d.disc(f((.597, yt(.800), .800)), (0, 1, 0), (0, 0, 1), .045, 6, .025, .012, "amber")      # the turn signal; its height is an estimate: 8 mm clear above the red lamp
-        if not LEAN: d.slab(f((W, -.86, 1.06)), f((1, 0, 0)), (0, 1, 0), .11, .03, .015, .012, "chrome")                    # door handle
+        if "nodoor" not in OPT: d.slab(f((W, -.86, 1.06)), f((1, 0, 0)), (0, 1, 0), .11, .03, .015, .012, "chrome")          # door handle
         # the mirror: an arm from the door's front edge, a round head
         a0 = f((.835, -1.53, 1.29)); a1 = f((.99, -1.60, 1.40)); u = (a1 - a0).normalized(); w = u.cross(V((0, 0, 1))).normalized(); v = u.cross(w)
         d.prism([a0 + v * .013, a0 - w * .012 - v * .008, a0 + w * .012 - v * .008], u, 0, (a1 - a0).length, "chrome", back=False, top=False)    # its ends are in the door and in the head
@@ -382,9 +382,21 @@ def body():
         wc = (a + c2) / 2 + v * .012 + sn * .006                         # on the frame's foot, under the driver's line to the near road
         flats.append(([wc - u * .17 - v * .011, wc + u * .17 - v * .011, wc + u * .17 + v * .011, wc - u * .17 + v * .011], DARK, sn))
         flats.append(([wc - u * .17 - v * .011, wc + u * .17 - v * .011, wc + u * .17 + v * .011, wc - u * .17 + v * .011], DARK, -sn))     # and its back, seen from the seat
-        if "nolouvre" not in OPT and (not LEAN or "louvre" in OPT):                                           # the engine's air: a dark panel with three slats
+        if "nolouvre" not in OPT:                                           # the engine's air: a dark panel with three slats
             c = V((W, 1.51, 1.03)); d.slab(f(c), f((1, 0, 0)), (0, 1, 0), .28, .25, .004, .012, DARK)
-            for dz in (() if LEAN else (-.042, .042)): d.slab(f(c + V((0, 0, dz))), f((1, 0, 0)), (0, 1, 0), .28, .042, .015, .012, PAINT)
+            for dz in (-.042, .042): d.slab(f(c + V((0, 0, dz))), f((1, 0, 0)), (0, 1, 0), .265, .042, .015, .012, PAINT)
+    # the two side doors, on the right alone: they meet between the first two panes. Their lines are flat marks, for the
+    # shell's cuts are the same on both sides. Places: estimate, from the panes'.
+    if "nodoor" not in OPT:
+        def line(a, b, n):
+            a, b, n = V(a), V(b), V(n).normalized(); s = n.cross((b - a).normalized()) * G / 2; o = n * .002
+            q = [a - s + o, b - s + o, b + s + o, a + s + o]; flats.append((q if newell(q).dot(n) > 0 else q[::-1], DARK, n))
+        nu = mx(N_UP); zd0, zd1 = .42, 1.70
+        for y in (-.700, -.1445, .4195):
+            line((-W, y, zd0), (-W, y, 1.25), (-1, 0, 0)); line((-side_x(1.25), y, 1.25), (-side_x(1.317), y, 1.317), mx(V((.067, 0, .018))))
+            line((-side_x(1.317), y, 1.317), (-side_x(zd1), y, zd1), nu)
+        line((-W, -.700, zd0), (-W, .4195, zd0), (-1, 0, 0)); line((-side_x(zd1), -.700, zd1), (-side_x(zd1), .4195, zd1), nu)
+        d.slab((-W, -.05, 1.06), (-1, 0, 0), (0, 1, 0), .11, .03, .015, .012, "chrome")
     # the gutter: one strip round the roof's edge
     gp = [V((0, R.nose[0][7].y, ZG))] + [r[7] for r in R.nose[2:]] + [R.tail[0][7]]      # +X side, from the middle of the brow
     loop = None
