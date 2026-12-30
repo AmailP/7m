@@ -2119,6 +2119,52 @@ pub(crate) mod tests {
         assert!(wrong.is_empty(), "{} places wrong (past the street's end, across, stone wanted, felt, drawn as stone): {:?}", wrong.len(), &wrong[..wrong.len().min(12)]);
     }
 
+    /// Asphalt of ours is drawn in the colour of the street that runs into it, a car park of the map in its own paler one,
+    /// on both geometries.
+    #[test]
+    fn our_asphalt_is_drawn_as_a_streets_and_a_car_park_as_ever() {
+        use m7_osm_format::{key, land, surface, Brick, Land};
+        use m7_scene::join::{self, KindArea, Records};
+        let c = crate::made::cell();
+        let m = crate::made::middle(c);
+        let (a, b) = ([m[0] - 15.0, m[1] - 10.0], [m[0] + 15.0, m[1] + 10.0]);
+        let ring = crate::made::ring(a, b);
+        let street = crate::made::road([m[0] - 205.0, m[1]], 200);
+        let ground = crate::made::ground(c, |_| Some(20.0), |_| 0.0, |_| None);
+        let ours = KindArea { kind: land::SQUARE, surface: Some(surface::ASPHALT), outline: ring.iter().map(|p| p.map(|v| v as f64 * 0.01)).collect() };
+        let theirs = Land { kind: land::PARKING, tags: crate::made::tags(&[(key::SURFACE, surface::ASPHALT)]), rings: vec![ring] };
+        let f = m7_open_format::frame_of(c);
+        let tile = f.cell(m[0], m[1], TILE_LEVEL);
+        let far = |c: [u8; 4], k: [f32; 4]| (0..3).map(|j| (k[j] * 255.0 - c[j] as f32).powi(2)).sum::<f32>().sqrt();
+        for (land, kinds, want, not) in [(vec![], vec![ours], road_view::ASPHALT, crate::junction_view::SQUARE_PAVING), (vec![theirs], vec![], crate::junction_view::SQUARE_PAVING, road_view::ASPHALT)] {
+            let map = Brick { roads: vec![street.clone()], land, ..Default::default() };
+            let base = join::Base::new(c, Records { maps: &[(c, &map)], ground: &ground, rims: &[], past: Vec::new(), bricks: [c].into(), clear: &[], kinds: &kinds });
+            let (edge, inner) = (base.edge(), base.inner());
+            let mut scene = base.scene(inner, &[&edge]);
+            let terrain = Arc::new(join::set_down(&mut scene));
+            let road = RoadScene { scene: scene.into(), terrain, parked: Vec::new() };
+            let sh = road_view::shared(&road.terrain, &road.scene);
+            for low in [false, true] {
+                let pics = brick_pictures(&road, &sh, &f, tile.face, tile, low);
+                // (`low` has the paving in the ground's group, whose own triangles lie lower there)
+                let group = if low { 0 } else { crate::junction_view::LAYER_JUNCTION };
+                let mut n = 0;
+                for (o, q) in pics.values().flat_map(|o| o.parts.iter().filter(|q| q.group == group).map(move |q| (o, q))) {
+                    for (t, k) in q.pos.chunks_exact(3).zip(q.col.chunks_exact(3)) {
+                        let p = [0, 2].map(|d| t.iter().map(|v| v[d] as f64).sum::<f64>() / 3.0 + o.reference[d]);
+                        // (off the street's own lane, which runs on some way, and in from the edge)
+                        let up = t.iter().all(|v| (v[1] as f64 + o.reference[1] - 20.0).abs() < 0.02);
+                        if up && (p[0] - m[0]).abs() < 12.0 && (4.5..8.0).contains(&(p[1] - m[1]).abs()) {
+                            assert!(far(k[0], want) < 0.5 * far(k[0], not), "{:?} drawn at {p:?}, low {low}", k[0]);
+                            n += 1;
+                        }
+                    }
+                }
+                assert!(n > 10, "{n} triangles, low {low}");
+            }
+        }
+    }
+
     /// What brick `c` holds of a scene: as far round it as a joined brick reaches.
     fn in_brick(whole: &Scene, c: Cell) -> Scene {
         world::cut_in(whole, c, m7_scene::join::MARGIN, m7_scene::join::MARGIN)

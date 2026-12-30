@@ -1,6 +1,7 @@
 //! What is seen from far: a brick's ground every 16 m with its land and lakes, and a level-9
 //! cell's ground, places and seas.
 
+use super::kinds::{self, KindArea};
 use super::plan::{bounds, fill, metres, rings, seaward, Win, P2};
 use super::near::Near;
 use super::round::{over, Maps};
@@ -73,10 +74,10 @@ impl Lake {
 /// A brick from far, from its ground and that of the bricks beside it (which tell how steep it is at
 /// its edges). `maps`: the far view's cells that come near it. `level`: the level of a lake that all
 /// its bricks have it at ([`Lake::level`]); where none measured it, the lowest of its shore is. `decks`:
-/// its level platforms, which stand over all of it.
-pub fn coarse(maps: &Maps, own: &Far, beside: &[&Far], decks: &[Deck], level: impl FnMut(u64) -> Option<f64>) -> Coarse {
+/// its level platforms, which stand over all of it. `kinds`: the areas of ours that come near it ([`super::Records::kinds`]).
+pub fn coarse(maps: &Maps, own: &Far, beside: &[&Far], decks: &[Deck], kinds: &[KindArea], level: impl FnMut(u64) -> Option<f64>) -> Coarse {
     // (a brick may have nothing measured, a platform at sea)
-    let of = if own.nodes.ni == 0 { Coarse { far: Dense::default(), cover: Dense::default(), lakes: Vec::new(), water: Dense::default() } } else { measured(maps, own, beside, level) };
+    let of = if own.nodes.ni == 0 { Coarse { far: Dense::default(), cover: Dense::default(), lakes: Vec::new(), water: Dense::default() } } else { measured(maps, own, beside, kinds, level) };
     if decks.is_empty() {
         return of;
     }
@@ -86,8 +87,10 @@ pub fn coarse(maps: &Maps, own: &Far, beside: &[&Far], decks: &[Deck], level: im
     Coarse { far: under(&tops, &of.far), cover: under(&on(Cover::Paved as u8 as f32), &of.cover), water: under(&on(0.0), &of.water), lakes: of.lakes }
 }
 
-fn measured(maps: &Maps, own: &Far, beside: &[&Far], mut level: impl FnMut(u64) -> Option<f64>) -> Coarse {
-    let map = &super::round::far(maps);
+fn measured(maps: &Maps, own: &Far, beside: &[&Far], kinds: &[KindArea], mut level: impl FnMut(u64) -> Option<f64>) -> Coarse {
+    let mut map = super::round::far(maps);
+    kinds::lay(&mut map, kinds);
+    let map = &map;
     let n = &own.nodes;
     let w = Win { i0: n.i0 - 1, k0: n.k0 - 1, ni: n.ni + 2, nk: n.nk + 2, cell: FAR_NODE, off: 0.0 };
     let coast: Vec<Vec<P2>> = map.lines.iter().filter(|l| l.kind == line::COAST).map(|l| metres(&l.pts)).collect();

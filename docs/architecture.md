@@ -91,7 +91,7 @@ is baked: the game reads the source files themselves, and reads them again when 
 Each part has a `files.txt`, the list of its files with their sizes and checksums, because an address cannot be
 listed; the names, the lists and the checks are `m7_scene::overrides`. The game takes from it the models of the kinds of
 tree, one for each of the ten in `ours/models/`, and the landmarks: their models, the places' files that say where they stand,
-and in `osm/` what of the map goes for them. Of the same files it takes the trees given one by one and the ground's colours by area, and from `ours/trees.ron` the shares of the kinds of tree by area. A place's ground and faces, and a kind of ground by area, are read and not used yet. A set without the folder is whole and is drawn from code. No baker names the folder and no
+and in `osm/` what of the map goes for them. Of the same files it takes the trees given one by one, the ground's colours by area and its kinds, and from `ours/trees.ron` the shares of the kinds of tree by area. A place's ground and faces are read and not used yet. A set without the folder is whole and is drawn from code. No baker names the folder and no
 program has a file of it compiled in (a test of `walls.rs` holds both).
 
 The game reads the four folders of format v12 and nothing else: a set of an older format is refused by name.
@@ -102,6 +102,7 @@ the join (`m7_scene::join`), in this order for one brick:
 | Module | From | Makes |
 | --- | --- | --- |
 | `houses` | both folders, of the brick and of those beside it | the houses in use: the map's, or the open technical map's where a cell of level 14 has none of the map's; every later step takes them as the map's. Once the streets are laid out, an open house is cut along the edge of the paving it reaches onto |
+| `kinds` | the areas of ours that give the ground a kind (`Records::kinds`) | one more piece of the map's land each, after all the map has there; an orchard of ours has its own rows alone; paving of ours is a paved square of the plan too, with a street into it or without |
 | `land` | both folders | the finished ground, the sea |
 | `laid` | the map of the brick and of those beside it | the roads in plan: smooth lines, widths, pavements |
 | `meets` | the roads in plan | the junctions in squares of 32 m, each made by the one brick whose cell holds its middle, and their paint |
@@ -111,7 +112,7 @@ the join (`m7_scene::join`), in this order for one brick:
 | `clear` | the finished paving | walls and rails, cut where they would stand on it |
 | `things` | both folders, the roads | houses (rows where the house's tag says so; from the lidar in the areas the ground names), walls, bollards, culverts, trees, rails, land cover |
 | `signs` | the map, the roads | signs and what they say |
-| `far` | both folders | what is seen from far |
+| `far` | both folders, the areas of ours | what is seen from far |
 | `platforms` | `open/` | the level platforms a rule puts there: outline, top, thickness, surface |
 
 `world_folders::Folders` (in `m7-app`) reads the files for it. A brick needs the pieces of junctions that its neighbours
@@ -263,7 +264,7 @@ flowchart TB
         v1["world · road_view · scenery_view<br/>rails_view (guard rails as bent)<br/>pushed_view (parked cars moved)<br/>structures_view · junction_view<br/>training/circuit/yard/course views · sky<br/>dusk (the night over the day's light)<br/>engine_fixes (three faults of the engine's<br/>drawing, mended from outside)"]
         v3["stream: 256 m chunks on<br/>worker threads, far field<br/>place (a chunk cut in bricks,<br/>near and mid detail)<br/>choice · sight (what each view shows<br/>and what casts in it)<br/>origin · view_place · meshes"]
         v4["car_view · vehicles<br/>lamps (the cars' lights, said by the<br/>model files; assets/beams, lamps.json)<br/>lamp_supply (what feeds them: the engine<br/>is read, nothing goes back to it)<br/>opening_roof (moves the roof that a model<br/>file has, and its daylight)<br/>parking"]
-        v6["model_export · glb · models<br/>model_contract · model_car<br/>model_extras (what a file says<br/>beside its shapes)<br/>(car models as GLB files, written<br/>by --export-models, read by --models)<br/>model_files (the cars' from their<br/>folders; people, compiled in)<br/>overrides · tree_models (the trees' models<br/>of a set of bricks)<br/>area_look (the ground's colours by<br/>area, of the same files)<br/>region_trees (which trees grow where,<br/>of the same files, for the join)<br/>figure · figure_contract<br/>(the people in the cars: read,<br/>checked and seated)<br/>landmark_models · placed (a landmark's<br/>parts at their places)"]
+        v6["model_export · glb · models<br/>model_contract · model_car<br/>model_extras (what a file says<br/>beside its shapes)<br/>(car models as GLB files, written<br/>by --export-models, read by --models)<br/>model_files (the cars' from their<br/>folders; people, compiled in)<br/>overrides · tree_models (the trees' models<br/>of a set of bricks)<br/>area_look (the ground's colours by<br/>area, of the same files)<br/>region_trees (which trees grow where,<br/>of the same files, for the join)<br/>region_ground (which ground is of what<br/>kind, of the same files, for the join)<br/>figure · figure_contract<br/>(the people in the cars: read,<br/>checked and seated)<br/>landmark_models · placed (a landmark's<br/>parts at their places)"]
         v5["course_map (its camera, course and notes)<br/>hud · instruments · dash · minimap · help<br/>drawer · effects · camera · views<br/>course_run · run_hud · name_prompt<br/>ghost (the best run, recorded and raced)<br/>start_arrow (the run HUD, its start<br/>and the way to it)<br/>try_card (the Try this card,<br/>on qr::card_frame)<br/>records_pane · road_board<br/>(the challenges and their halls of fame)<br/>esc (one Esc stack, the quit card,<br/>a card's own pause)"]
     end
 
@@ -470,7 +471,8 @@ Points that hold the design together:
   Whatever keeps ground that is drawn has the look's stamp: `Bricks`' pictures in their keys, the world's middle and far objects beside them. When
   `overrides::generation` moves, `WorldView` asks for its chunks again, and `World::renew` has a thread of its own look at the distant ground again, so that no tile waits for it. The main thread asks for that number alone.
 - **Which trees grow where is the join's to say, and reaches it beside the bricks.** `m7_scene::tree_rules` reads the rules and the lists, `overrides::Places` keeps
-  them, `region_trees` has them in a region's metres, and `Folders::brick` gives those that reach a brick to `join::Base::with_trees`. They are asked for with the
+  them, `region_trees` has them in a region's metres (as `region_ground` has the areas of a kind of ground, which `Folders::base` and `Folders::coarse`
+  give to the join, for a brick and its neighbours alike), and `Folders::brick` gives those that reach a brick to `join::Base::with_trees`. They are asked for with the
   models of the landmarks near it, before the brick's roads are worked out, and for the brick alone: its neighbours, whose junctions it needs, are laid out without
   trees. Each top's kind is drawn by its own node, so a tree has one kind in every brick, and without rules and lists the trees are those of the code, to the bit.
 - **Landmark sources are no part of the program.** `models/build.sh` builds
@@ -766,7 +768,9 @@ Points that hold the design together:
   (`world_store::read_object` → `world_fetch::fetched_at`).
   The globe lists a folder of scene bricks through the same door
   (`globe_world::list` → `world_bricks::regions` → `list_bricks`): every brick's tiles,
-  on this disk, as squares of one colour. `World` and `world_view` read such a folder
+  on this disk, as squares of one colour. Close in `globe::map` draws a map over them: it asks the regions' two folders for the far ground and the maps
+  (`world_folders::Folders::read_far`, `read_far_map`, `read_map`) on threads of its own, holds them apart from the game's, and joins them in memory alone, `map::picture` the ground and
+  `map::lines` the roads and houses; `map::stream` says each frame what the view needs and what is let go. `World` and `world_view` read such a folder
   through `world_bricks::of`, which builds the felt tiles, the pictures (the split chunk
   builder of `world_bake`) and the distant views from the bricks. A race on the roads is a file (`races`), its place in the table of timed places taken as it is read (`challenges::Place::race`); each record notes the scene it was set
   on. A player's scenes are the lot and the world (`SceneId::ALL`). The list of challenges (`challenge_list`) is read by three parts: the course's marks

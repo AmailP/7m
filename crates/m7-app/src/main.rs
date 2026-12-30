@@ -193,6 +193,7 @@ mod rail_tests;
 mod rails_view;
 mod esc;
 mod records_pane;
+mod region_ground;
 mod region_trees;
 mod rewind;
 mod place;
@@ -234,6 +235,8 @@ mod sim;
 mod setts_drive_tests;
 #[cfg(test)]
 mod setts_world_tests;
+#[cfg(test)]
+mod yard_tests;
 mod setts_view;
 mod sim_car;
 mod sight;
@@ -1387,7 +1390,7 @@ fn screenshot_driver(
 ) {
     // The streamed scene around the car first (at most ~30 s of frames).
     // (With `--course-map`, the ground under the map's view.)
-    if !plan.taken && (!world_view::settled() || course_map::coming()) && plan.wait < 2000 {
+    if !plan.taken && (!world_view::settled() || course_map::coming() || globe::coming()) && plan.wait < 2000 {
         plan.wait += 1;
         return;
     }

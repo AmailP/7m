@@ -52,6 +52,7 @@
         "landmarks",
         "overrides",
         "placed",
+        "region_ground",
         "region_trees",
         "tree_models",
         "world_bricks",

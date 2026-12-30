@@ -14,7 +14,7 @@ use m7_open_format::{frame_of, Area, Far, Ground, House, Nodes, Step, Top, NODE}
 use m7_cells::cut::Cutter;
 use m7_osm_format::{barrier, key, land, line, over, step, surface, thing, way, Brick, Land, Line, Road, Stretch, Tags, Thing, Water};
 use m7_scene::format::{flags, prop, roof, wall, RoadSample, StructKind, Tree, Wall, NO_SEA};
-use m7_scene::join::{self, Records, Rim, TreeArea, TreeList, Trees};
+use m7_scene::join::{self, KindArea, Records, Rim, TreeArea, TreeList, Trees};
 use m7_scene::s2cell::Cell;
 use m7_scene::{Cover, Scene, SceneTerrain};
 
@@ -1755,7 +1755,7 @@ fn both_sides(whole: [P2; 2]) -> [Vec<(P2, String)>; 2] {
     };
     let grounds = [a, other].map(|c| Ground { areas: part(c).into_iter().collect(), ..ground(c, |_| Some(5.0), |p| if on(p) { 9.0 - 0.3 * (p[1] - z - 12.0).abs() } else { 0.0 }, |_| None) });
     let rims = [Rim::of(a, &grounds[0]), Rim::of(other, &grounds[1])];
-    let base = |n: usize| join::Base::new([a, other][n], Records { maps: &maps, ground: &grounds[n], rims: &[&rims[1 - n]], past: Vec::new(), bricks: [a, other].into(), clear: &[] });
+    let base = |n: usize| join::Base::new([a, other][n], Records { maps: &maps, ground: &grounds[n], rims: &[&rims[1 - n]], past: Vec::new(), bricks: [a, other].into(), clear: &[], kinds: &[] });
     let edges = [base(0).edge(), base(1).edge()];
     [0, 1].map(|n| {
         let b = base(n);
@@ -1805,7 +1805,7 @@ fn a_house_whose_middle_lies_past_the_ground_has_its_marks() {
     let maps = [(a, &parts[0]), (other, &parts[1])];
     let grounds = [a, other].map(|c| ground(c, |_| Some(5.0), |_| 0.0, |_| None));
     let rims = [Rim::of(a, &grounds[0]), Rim::of(other, &grounds[1])];
-    let base = |n: usize| join::Base::new([a, other][n], Records { maps: &maps, ground: &grounds[n], rims: &[&rims[1 - n]], past: Vec::new(), bricks: [a, other].into(), clear: &[] });
+    let base = |n: usize| join::Base::new([a, other][n], Records { maps: &maps, ground: &grounds[n], rims: &[&rims[1 - n]], past: Vec::new(), bricks: [a, other].into(), clear: &[], kinds: &[] });
     let edges = [base(0).edge(), base(1).edge()];
     for n in 0..2 {
         let b = base(n);
@@ -1828,7 +1828,7 @@ fn a_house_at_the_line_has_the_same_marks_in_both_bricks() {
     let maps = [(a, &parts[0]), (other, &parts[1])];
     let grounds = [a, other].map(|c| ground(c, |_| Some(5.0), |_| 0.0, |_| None));
     let rims = [Rim::of(a, &grounds[0]), Rim::of(other, &grounds[1])];
-    let base = |n: usize| join::Base::new([a, other][n], Records { maps: &maps, ground: &grounds[n], rims: &[&rims[1 - n]], past: Vec::new(), bricks: [a, other].into(), clear: &[] });
+    let base = |n: usize| join::Base::new([a, other][n], Records { maps: &maps, ground: &grounds[n], rims: &[&rims[1 - n]], past: Vec::new(), bricks: [a, other].into(), clear: &[], kinds: &[] });
     let edges = [base(0).edge(), base(1).edge()];
     // (by where they stand, from the line)
     let houses = |n: usize| {
@@ -1870,7 +1870,7 @@ fn side_by_side_of(c: [Cell; 2], maps: Vec<Brick>, h: impl Fn(P2) -> Option<f64>
     let grounds = c.map(|c| ground(c, h, |_| 0.0, |_| None));
     let rims = [0, 1].map(|i| Rim::of(c[i], &grounds[i]));
     let held = [[&rims[1]], [&rims[0]]];
-    let base = |i: usize| join::Base::new(c[i], Records { maps: &maps, ground: &grounds[i], rims: &held[i], past: Vec::new(), bricks: c.into(), clear: &[] });
+    let base = |i: usize| join::Base::new(c[i], Records { maps: &maps, ground: &grounds[i], rims: &held[i], past: Vec::new(), bricks: c.into(), clear: &[], kinds: &[] });
     let (a, b) = (base(0), base(1));
     let edge = [a.edge(), b.edge()];
     let both: [&[join::Piece]; 2] = [&edge[0], &edge[1]];
@@ -2057,7 +2057,7 @@ fn a_gap_inland_of_a_coast_is_no_sea_from_far() {
     let map = Brick { lines: vec![coast([0.0, 0.0])], ..Default::default() };
     // (a rock far out: the window goes as far as what was measured)
     let nodes = Nodes::of([-40, -40, 40, 40], |i, k| (k < 0 && !(i.abs() < 9 && (-30..-12).contains(&k)) || (i, k) == (39, 39)).then_some(5000));
-    let c = join::coarse(&[(cell(), &map)], &Far { nodes, ..Default::default() }, &[], &[], |_| None);
+    let c = join::coarse(&[(cell(), &map)], &Far { nodes, ..Default::default() }, &[], &[], &[], |_| None);
     let at = |i: i64, k: i64| c.far.h[(k * 16 - c.far.z0 as i64) as usize / 16 * c.far.nx + (i * 16 - c.far.x0 as i64) as usize / 16];
     assert!(at(0, -20).is_nan(), "{}", at(0, -20));
     assert!(at(0, 20) < 0.0, "{}", at(0, 20));
@@ -2070,7 +2070,7 @@ fn a_lake_over_two_bricks_is_one_from_far() {
     let map = Brick { waters: vec![lake], ..Default::default() };
     let part = |i0: i64, surface: i32| Far { nodes: Nodes::of([i0, -40, i0 + 39, 39], |i, k| Some(if i.abs() < 26 && k.abs() < 26 { surface } else { 9000 })), ..Default::default() };
     let (a, b) = (part(-40, 6402), part(0, 6398));
-    let of = |a, b| join::coarse(&[(cell(), &map)], a, &[b], &[], |id| join::Lake::of(&[(cell(), &map)], id)?.level(a).map(|l| l.0));
+    let of = |a, b| join::coarse(&[(cell(), &map)], a, &[b], &[], &[], |id| join::Lake::of(&[(cell(), &map)], id)?.level(a).map(|l| l.0));
     let (a, b) = (of(&a, &b), of(&b, &a));
     let (list, water) = join::waters(&[&a, &b]);
     assert_eq!(list.iter().map(|w| w.level).collect::<Vec<_>>(), [64.0]);
@@ -2161,7 +2161,7 @@ fn cut_shapes_are_whole_again_in_any_order() {
     let rim = Rim::of(other, &grounds[1]);
     let rims = [&rim];
     let made = |maps: &[(Cell, &Brick)]| {
-        let of = |c: Cell, g: usize| join::Base::new(c, Records { maps, ground: &grounds[g], rims: if g == 0 { &rims } else { &[] }, past: Vec::new(), bricks: [a, other].into(), clear: &[] });
+        let of = |c: Cell, g: usize| join::Base::new(c, Records { maps, ground: &grounds[g], rims: if g == 0 { &rims } else { &[] }, past: Vec::new(), bricks: [a, other].into(), clear: &[], kinds: &[] });
         let base = of(a, 0);
         let edge = base.edge();
         let inner = base.inner();
@@ -2216,7 +2216,7 @@ fn a_tunnel_ends_on_the_coarse_ground_of_a_brick_far_off() {
     assert!(join::leans_on(a, &maps).contains(&b));
     let rim = join::Rim::of(a, &gb);
     let past = vec![std::sync::Arc::new(gb)];
-    let base = join::Base::new(a, Records { maps: &maps, ground: &ga, rims: &[&rim], past, bricks: [a, b].into(), clear: &[] });
+    let base = join::Base::new(a, Records { maps: &maps, ground: &ga, rims: &[&rim], past, bricks: [a, b].into(), clear: &[], kinds: &[] });
     let edge = base.edge();
     let inner = base.inner();
     let s = base.scene(inner, &[&edge]);
@@ -2265,7 +2265,7 @@ fn a_bore_whose_road_ends_at_its_mouth_is_at_one_height_in_both_bricks() {
             assert!(join::leans_on(c[i], &maps).contains(&c[1 - i]), "{name}: {i}");
             let rim = Rim::of(c[1 - i], &grounds[1 - i]);
             let past = vec![std::sync::Arc::new(ground(c[1 - i], |p| Some(h(p)), |_| 0.0, flat))];
-            let base = join::Base::new(c[i], Records { maps: &maps, ground: &grounds[i], rims: &[&rim], past, bricks: [a, b].into(), clear: &[] });
+            let base = join::Base::new(c[i], Records { maps: &maps, ground: &grounds[i], rims: &[&rim], past, bricks: [a, b].into(), clear: &[], kinds: &[] });
             let (edge, inner) = (base.edge(), base.inner());
             let s = base.scene(inner, &[&edge]);
             let near = |x: f64| s.roads.iter().flat_map(|r| &r.samples).filter(|q| (q.p[1] - z).abs() < 0.5).min_by(|q, r| (q.p[0] - x).abs().total_cmp(&(r.p[0] - x).abs())).unwrap().y;
@@ -2499,7 +2499,7 @@ fn a_platform_is_felt_on_top_and_not_from_below() {
 #[test]
 fn a_platform_is_seen_from_far() {
     let deck = m7_scene::decks::Deck { outline: vec![[4000.0, 4000.0], [4400.0, 4000.0], [4400.0, 4200.0], [4000.0, 4200.0]], top: 90.0, thick: 4.0, ..Default::default() };
-    let c = join::coarse(&[(cell(), &Brick::default())], &Far::default(), &[], std::slice::from_ref(&deck), |_| None);
+    let c = join::coarse(&[(cell(), &Brick::default())], &Far::default(), &[], std::slice::from_ref(&deck), &[], |_| None);
     assert!(c.far.nx < 40 && c.far.nz < 40, "{} by {} nodes", c.far.nx, c.far.nz);
     assert_eq!((c.far.sample(4208.0, 4096.0), c.cover.sample(4208.0, 4096.0)), (90.0, Cover::Paved as u8 as f64));
     assert_eq!((c.far.nx, c.far.nz), (c.water.nx, c.water.nz));
@@ -2512,7 +2512,7 @@ fn a_platform_is_seen_from_far() {
     let sea = (0..far.h.len()).filter(|&m| c.far.h[m].is_nan()).collect::<Vec<_>>();
     assert!(!sea.is_empty() && sea.iter().all(|&m| far.h[m] < -3.0 && cover.h[m] == Cover::Sea as u8 as f32));
     // A brick with nothing measured and no platform has no grid at all.
-    assert!(join::coarse(&[], &Far::default(), &[], &[], |_| None).far.is_empty());
+    assert!(join::coarse(&[], &Far::default(), &[], &[], &[], |_| None).far.is_empty());
 }
 
 /// On what is kept clear no tree of the lidar's grows, nor within 2 m of it, and in an area that has houses from the
@@ -2536,7 +2536,7 @@ fn what_is_kept_clear_has_no_tree_and_no_house_of_the_lidar() {
     g.tops.sort();
     g.areas = vec![area([m[0] - 100.0, m[1] - 100.0], [m[0] + 100.0, m[1] + 100.0])];
     let joined = |clear: &[Vec<P2>]| {
-        let b = join::Base::new(cell(), Records { maps: &[(cell(), &map)], ground: &g, rims: &[], past: Vec::new(), bricks: [cell()].into(), clear });
+        let b = join::Base::new(cell(), Records { maps: &[(cell(), &map)], ground: &g, rims: &[], past: Vec::new(), bricks: [cell()].into(), clear, kinds: &[] });
         let (edge, inner) = (b.edge(), b.inner());
         b.scene(inner, &[&edge])
     };
@@ -2600,7 +2600,7 @@ fn a_place_can_be_given_the_source_of_its_houses() {
     let bare = ground(cell(), |_| Some(5.0), |_| 0.0, |_| None);
     let of = |map: &Brick, houses: Vec<House>, source: Source| {
         let g = Ground { houses, ..bare.clone() };
-        let b = join::Base::with_houses(cell(), Records { maps: &[(cell(), map)], ground: &g, rims: &[], past: Vec::new(), bricks: [cell()].into(), clear: &[] }, &|_| source);
+        let b = join::Base::with_houses(cell(), Records { maps: &[(cell(), map)], ground: &g, rims: &[], past: Vec::new(), bricks: [cell()].into(), clear: &[], kinds: &[] }, &|_| source);
         let edge = b.edge();
         let inner = b.inner();
         corners(&b.scene(inner, &[&edge]))
@@ -2713,7 +2713,7 @@ fn an_open_house_at_the_line_is_the_same_in_both_bricks() {
     let of = |h: &House| { let p = m7_osm_format::middle(&h.outline).map(|v| v as f64 / 100.0); f.cell(p[0], p[1], 11) };
     let grounds = [a, other].map(|c| Ground { houses: all.iter().filter(|h| of(h) == c).cloned().collect(), ..ground(c, |_| Some(5.0), |_| 0.0, |_| None) });
     let rims = [Rim::of(a, &grounds[0]), Rim::of(other, &grounds[1])];
-    let base = |n: usize| join::Base::new([a, other][n], Records { maps: &maps, ground: &grounds[n], rims: &[&rims[1 - n]], past: Vec::new(), bricks: [a, other].into(), clear: &[] });
+    let base = |n: usize| join::Base::new([a, other][n], Records { maps: &maps, ground: &grounds[n], rims: &[&rims[1 - n]], past: Vec::new(), bricks: [a, other].into(), clear: &[], kinds: &[] });
     let edges = [base(0).edge(), base(1).edge()];
     let [one, two] = [0, 1].map(|n| {
         let b = base(n);
@@ -2804,7 +2804,7 @@ fn planted(trees: Trees) -> Scene {
 /// The same with these outlines kept clear.
 fn planted_round(trees: Trees, clear: &[Vec<P2>]) -> Scene {
     let (map, g) = grove();
-    let b = join::Base::new(cell(), Records { maps: &[(cell(), &map)], ground: &g, rims: &[], past: Vec::new(), bricks: [cell()].into(), clear }).with_trees(trees);
+    let b = join::Base::new(cell(), Records { maps: &[(cell(), &map)], ground: &g, rims: &[], past: Vec::new(), bricks: [cell()].into(), clear, kinds: &[] }).with_trees(trees);
     let (edge, inner) = (b.edge(), b.inner());
     b.scene(inner, &[&edge])
 }
@@ -2939,7 +2939,7 @@ fn both_on(h: impl Fn(P2) -> f64, trees: &Trees) -> (P2, [Scene; 2]) {
     let grounds = [a, other].map(of);
     let rims = [Rim::of(a, &grounds[0]), Rim::of(other, &grounds[1])];
     let scene = |n: usize| {
-        let b = join::Base::new([a, other][n], Records { maps: &maps, ground: &grounds[n], rims: &[&rims[1 - n]], past: Vec::new(), bricks: [a, other].into(), clear: &[] }).with_trees(trees.clone());
+        let b = join::Base::new([a, other][n], Records { maps: &maps, ground: &grounds[n], rims: &[&rims[1 - n]], past: Vec::new(), bricks: [a, other].into(), clear: &[], kinds: &[] }).with_trees(trees.clone());
         let (edge, inner) = (b.edge(), b.inner());
         b.scene(inner, &[&edge])
     };
@@ -3044,7 +3044,7 @@ fn on_a_slope(rise: f64) -> [usize; 5] {
     let rows = Land { kind: land::ORCHARD, tags: Tags::default(), rings: vec![ring([m[0] + STRIPS[4][0], m[1] + 10.0], [m[0] + STRIPS[4][1], m[1] + 46.0])] };
     let map = Brick { land: vec![rows], ..Default::default() };
     let mine: Vec<(P2, f64, u8)> = (0..8).map(|i| ([184.0 + 4.0 * i as f64, 14.0 + 4.0 * i as f64], 6.0, 6)).collect();
-    let b = join::Base::new(cell(), Records { maps: &[(cell(), &map)], ground: &g, rims: &[], past: Vec::new(), bricks: [cell()].into(), clear: &[] });
+    let b = join::Base::new(cell(), Records { maps: &[(cell(), &map)], ground: &g, rims: &[], past: Vec::new(), bricks: [cell()].into(), clear: &[], kinds: &[] });
     let b = b.with_trees(listed([STRIPS[3][0], 10.0], [STRIPS[3][1], 46.0], &mine));
     let (edge, inner) = (b.edge(), b.inner());
     let all = trees_of(&b.scene(inner, &[&edge]));
@@ -3083,5 +3083,428 @@ fn a_wall_over_two_bricks_has_a_lists_trees_alone_in_both() {
         assert!(between(-56.0, -4.0).len() > 5, "{}", between(-56.0, -4.0).len());
         let wall = between(4.0, 56.0);
         assert!(wall.len() == on_the_wall && wall.iter().all(|t| t.kind == 6), "{wall:?}");
+    }
+}
+
+/// An area of ours of a kind of ground, `land::*`.
+fn kind(kind: u8, outline: Vec<P2>) -> KindArea {
+    KindArea { kind, surface: None, outline }
+}
+
+/// A map on its ground with areas of ours laid over it.
+fn laid(map: &Brick, g: &Ground, kinds: &[KindArea]) -> Scene {
+    let b = join::Base::new(cell(), Records { maps: &[(cell(), map)], ground: g, rims: &[], past: Vec::new(), bricks: [cell()].into(), clear: &[], kinds });
+    let (edge, inner) = (b.edge(), b.inner());
+    b.scene(inner, &[&edge])
+}
+
+/// The cover's cells 4 m apart in a box about the brick's middle: their places from there and their kinds.
+fn cells(s: &Scene, half: i32) -> Vec<(P2, Cover)> {
+    let m = middle(cell());
+    let n = half / 4;
+    (-n..=n).flat_map(|k| (-n..=n).map(move |i| [4.0 * i as f64 + 1.0, 4.0 * k as f64 + 1.0])).map(|p| (p, s.cover.at(m[0] + p[0], m[1] + p[1]))).collect()
+}
+
+/// Whether a place lies in a box, `by` metres and more from its sides (below 0: up to so far outside it).
+fn within(p: P2, a: P2, b: P2, by: f64) -> bool {
+    p[0] >= a[0] + by && p[0] <= b[0] - by && p[1] >= a[1] + by && p[1] <= b[1] - by
+}
+
+/// An area lies on what the map has there, the later of two on the earlier; outside them all is as it was.
+#[test]
+fn an_area_gives_the_ground_its_kind() {
+    let (map, g) = grove();
+    let (a, b, c, d) = ([-100.0, -100.0], [100.0, -20.0], [20.0, -80.0], [80.0, -40.0]);
+    let (was, is) = (joined(&map, &g), laid(&map, &g, &[kind(land::ROCK, boxed(a, b)), kind(land::GRAVEL, boxed(c, d))]));
+    let mut seen = [0; 3];
+    for ((p, was), (_, is)) in cells(&was, 180).into_iter().zip(cells(&is, 180)) {
+        // (a cell is 4 m wide: not at the outlines)
+        let want = match () {
+            _ if within(p, c, d, 4.0) => (0, Cover::Gravel),
+            _ if within(p, a, b, 4.0) && !within(p, c, d, -4.0) => (1, Cover::Rock),
+            _ if !within(p, a, b, -4.0) => (2, was),
+            _ => continue,
+        };
+        assert_eq!(is, want.1, "{p:?}, {was:?} before");
+        seen[want.0] += 1;
+    }
+    assert!(seen.iter().all(|n| *n > 80), "{seen:?}");
+}
+
+/// Ground steeper than the join's own figure is rock whatever an area calls it.
+#[test]
+fn an_area_on_a_steep_slope_is_rock() {
+    let m = middle(cell());
+    let of = |rise: f64| cells(&laid(&Brick::default(), &ground(cell(), |p| Some(200.0 + rise * (p[1] - m[1]).clamp(-60.0, 60.0)), |_| 0.0, |_| None), &[kind(land::WETLAND, boxed([-50.0, -50.0], [50.0, 50.0]))]), 40);
+    assert!(of(0.5).iter().all(|c| c.1 == Cover::Wetland));
+    assert!(of(1.73).iter().all(|c| c.1 == Cover::Rock));
+}
+
+/// What grows goes by the area's kind: no tree on its sand, and the wood's others stand as they did, to the last one.
+#[test]
+fn no_tree_grows_on_an_areas_sand() {
+    let (map, g) = grove();
+    let (a, b) = ([-100.0, -100.0], [-20.0, -20.0]);
+    let (was, is) = (trees_of(&joined(&map, &g)), trees_of(&laid(&map, &g, &[kind(land::SAND, boxed(a, b))])));
+    assert!(was.iter().filter(|t| within(t.0, a, b, 4.0)).count() > 30 && !is.iter().any(|t| within(t.0, a, b, 4.0)));
+    let outside = |all: &[(P2, Tree)]| all.iter().filter(|t| !within(t.0, a, b, -4.0)).map(|t| t.1).collect::<Vec<_>>();
+    assert_eq!(outside(&was), outside(&is));
+}
+
+/// The least distance between two trees of an orchard [m].
+fn nearest(all: &[P2]) -> f64 {
+    let to = |i: usize| all[i + 1..].iter().map(|q| (all[i][0] - q[0]).hypot(all[i][1] - q[1])).fold(f64::INFINITY, f64::min);
+    (0..all.len()).map(to).fold(f64::INFINITY, f64::min)
+}
+
+/// The rows of an orchard, by their trees' places from the brick's middle.
+fn rows(s: &Scene) -> Vec<P2> {
+    trees_of(s).into_iter().filter(|t| t.1.kind == 4).map(|t| t.0).collect()
+}
+
+/// An area of orchard has its rows; over an orchard of the map, or over another such area, they are its own and no others.
+#[test]
+fn an_orchard_over_an_orchard_has_its_rows_once() {
+    let (map, g) = grove();
+    let bare = Brick { land: map.land.iter().filter(|l| l.kind != land::ORCHARD).cloned().collect(), ..map.clone() };
+    // (the map's lies from -60 to 60 and from 200 to 260; this one goes round it, turned by some 17 degrees)
+    let m = middle(cell());
+    let askew: Vec<P2> = [[-120.0, 160.0], [100.0, 230.0], [70.0, 330.0], [-150.0, 260.0]].map(|p: P2| [m[0] + p[0], m[1] + p[1]]).to_vec();
+    let own = rows(&laid(&bare, &g, &[kind(land::ORCHARD, askew.clone())]));
+    assert!(own.len() > 500 && nearest(&own) > 4.0, "{} trees, {:.1} m", own.len(), nearest(&own));
+    // (those of the map that the area leaves outside stay)
+    let mine = |p: &P2| {
+        let p = [m[0] + p[0], m[1] + p[1]];
+        (0..4).all(|i| {
+            let (a, b) = (askew[i], askew[(i + 1) % 4]);
+            (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]) > 0.0
+        })
+    };
+    // (at its edge a tree more may stand, where the ground beside it is orchard too)
+    let once = |all: &[P2]| {
+        let in_it: Vec<P2> = all.iter().filter(|p| mine(p)).copied().collect();
+        assert!(own.iter().filter(|p| mine(p)).all(|p| in_it.contains(p)) && nearest(&in_it) > 4.0, "{} trees, {:.1} m", in_it.len(), nearest(&in_it));
+    };
+    once(&rows(&laid(&map, &g, &[kind(land::ORCHARD, askew.clone())])));
+    let wide = kind(land::ORCHARD, boxed([-200.0, 150.0], [200.0, 350.0]));
+    let two = rows(&laid(&map, &g, &[wide.clone(), kind(land::ORCHARD, askew.clone())]));
+    once(&two);
+    assert!(two.len() > own.len() + 500, "the wide one's rows stand round it: {}", two.len());
+}
+
+/// An orchard as wide as a country has the rows here that one round the brick has: a brick walks its own part.
+#[test]
+fn a_very_wide_orchard_has_its_rows_here() {
+    let (map, g) = grove();
+    let near = |s: Scene| rows(&s).into_iter().filter(|p| within(*p, [-400.0, -400.0], [400.0, 400.0], 0.0)).collect::<Vec<_>>();
+    let of = |half: f64| near(laid(&map, &g, &[kind(land::ORCHARD, boxed([-half, -0.5 * half], [half, 0.5 * half]))]));
+    let (small, large) = (of(8000.0), of(3_000_000.0));
+    assert!(small.len() > 10_000, "{}", small.len());
+    assert_eq!(small, large);
+}
+
+/// An orchard of ours over the line between two bricks: both have the same rows there, each tree once.
+#[test]
+fn an_areas_orchard_over_two_bricks_is_one() {
+    let a = cell();
+    let ([x, z], other) = east_side(a);
+    let area = kind(land::ORCHARD, vec![[x - 150.0, z - 60.0], [x + 130.0, z - 20.0], [x + 120.0, z + 70.0], [x - 160.0, z + 30.0]]);
+    let grounds = [a, other].map(|c| ground(c, |_| Some(20.0), |_| 0.0, |_| None));
+    let rims = [Rim::of(a, &grounds[0]), Rim::of(other, &grounds[1])];
+    let none = Brick::default();
+    let maps = [(a, &none), (other, &none)];
+    let scene = |n: usize| {
+        let b = join::Base::new([a, other][n], Records { maps: &maps, ground: &grounds[n], rims: &[&rims[1 - n]], past: Vec::new(), bricks: [a, other].into(), clear: &[], kinds: std::slice::from_ref(&area) });
+        let (edge, inner) = (b.edge(), b.inner());
+        b.scene(inner, &[&edge])
+    };
+    let [p, q] = [0, 1].map(|n| at_the_line(&scene(n), x, 50.0));
+    assert!(p.len() > 200, "{}", p.len());
+    assert_eq!(p, q);
+    assert!(nearest(&p.iter().map(|t| [t.p[0] as f64, t.p[2] as f64]).collect::<Vec<_>>()) > 4.0);
+}
+
+/// Paving of ours, `surface::*`.
+fn yard(surface: i32, outline: Vec<P2>) -> KindArea {
+    KindArea { kind: land::SQUARE, surface: Some(surface), outline }
+}
+
+/// What a wheel finds at a place, from the brick's middle.
+fn felt(t: &SceneTerrain, p: P2) -> m7_scene::Surface {
+    let m = middle(cell());
+    t.surface(m[0] + p[0], m[1] + p[1]).0
+}
+
+/// A street of the map from the west that ends 10 m inside the place of a yard, 30 m by 20 m about the brick's middle.
+fn yards_street() -> Brick {
+    let m = middle(cell());
+    Brick { roads: vec![road([m[0] - 205.0, m[1]], 200)], ..Default::default() }
+}
+
+const YARD: [P2; 2] = [[-15.0, -10.0], [15.0, 10.0]];
+
+/// Ground that is nowhere level.
+fn uneven(p: P2) -> f64 {
+    let m = middle(cell());
+    50.0 + 0.03 * (p[0] - m[0]) + 1.5 * ((p[1] - m[1]) * 0.02).sin()
+}
+
+/// A car park of the map in the place of the yard.
+fn park(kind: u8) -> Land {
+    let m = middle(cell());
+    Land { kind, tags: Tags::default(), rings: vec![ring([m[0] + YARD[0][0], m[1] + YARD[0][1]], [m[0] + YARD[1][0], m[1] + YARD[1][1]])] }
+}
+
+/// Paving of ours is asphalt under a wheel all over, whether a street runs into it or none is near; it lies on the ground,
+/// and the street comes in without a step.
+#[test]
+fn a_yard_is_asphalt_with_a_street_and_without() {
+    use m7_scene::Surface;
+    let m = middle(cell());
+    let g = ground(cell(), |p| Some(uneven(p)), |_| 0.0, |_| None);
+    let inside = (-14..=14).flat_map(|x| (-9..=9).map(move |z| [x as f64, z as f64]));
+    for map in [yards_street(), Brick::default()] {
+        let bare = SceneTerrain::new(&laid(&map, &g, &[]));
+        assert!(!matches!(felt(&bare, [0.0, 6.0]), Surface::Asphalt | Surface::Paint));
+        let s = laid(&map, &g, &[yard(surface::ASPHALT, boxed(YARD[0], YARD[1]))]);
+        assert!(cells(&s, 40).iter().filter(|c| within(c.0, YARD[0], YARD[1], 2.0)).all(|c| c.1 == Cover::Paved));
+        let t = SceneTerrain::new(&s);
+        for p in inside.clone() {
+            assert!(matches!(felt(&t, p), Surface::Asphalt | Surface::Paint), "{p:?}: {:?}", felt(&t, p));
+        }
+        for p in inside.clone().filter(|p| map.roads.is_empty() || p[0] > 8.0) {
+            let (y, h) = (t.ground_at(m[0] + p[0], m[1] + p[1]), uneven([m[0] + p[0], m[1] + p[1]]));
+            assert!((y - h).abs() < 0.06, "{p:?}: at {y:.2}, the ground at {h:.2}");
+        }
+        for z in [-2.0, 0.0, 2.0] {
+            let y = |i: i32| t.height_at_bare(m[0] - 40.0 + 0.1 * i as f64, m[1] + z);
+            let worst = (1..530).map(|i| (y(i) - y(i - 1)).abs()).fold(0.0, f64::max);
+            assert!(worst < 0.03, "a step of {worst:.3} m, {z} m off the street's middle");
+        }
+        // Beside it the ground is what it was.
+        assert_eq!(felt(&t, [0.0, 13.0]), felt(&bare, [0.0, 13.0]));
+    }
+}
+
+/// Where a street that lies lower than the ground beside it passes a yard, the yard rises from the street's edge to the ground
+/// evenly: a start box may stand there. (In a car park of the map it lies at the street's level for 6 m, and then goes up at once.)
+#[test]
+fn a_yard_beside_a_lower_street_has_no_ledge() {
+    let m = middle(cell());
+    let g = ground(cell(), |p| Some(20.0 + 0.25 * ((p[1] - m[1] - 3.0) / 2.0).clamp(0.0, 1.0)), |_| 0.0, |_| None);
+    let map = Brick { roads: vec![road([m[0] - 200.0, m[1]], 400)], ..Default::default() };
+    let u = SceneTerrain::new(&laid(&map, &g, &[yard(surface::ASPHALT, boxed([-15.0, 0.0], [15.0, 25.0]))]));
+    // (beside a car park of the map its surface is the same)
+    let park = SceneTerrain::new(&laid(&Brick { land: vec![Land { kind: land::PARKING, tags: Tags::default(), rings: vec![ring([m[0] - 15.0, m[1]], [m[0] + 15.0, m[1] + 25.0])] }], ..map.clone() }, &g, &[]));
+    let y = |t: &SceneTerrain, x: f64, z: f64| t.height_at_bare(m[0] + x, m[1] + z);
+    for x in [-10.0, 0.0, 10.0] {
+        for z in [-2.5, 0.0, 2.5] {
+            assert_eq!(y(&park, x, z), y(&u, x, z), "the street at {x}, {z}");
+        }
+        let steps = (0..240).map(|k| (0.1 * k as f64, y(&u, x, 0.1 * (k + 1) as f64) - y(&u, x, 0.1 * k as f64)));
+        let worst = steps.max_by(|a, b| a.1.abs().total_cmp(&b.1.abs())).unwrap();
+        // (0.25 m over 5 m, by a smooth step: 7.5 % at its steepest, and some 4 % more where the ground itself still rises)
+        assert!(worst.1.abs() < 0.013, "{:.0} mm in 10 cm, {:.1} m from the street's middle", 1000.0 * worst.1, worst.0);
+        assert!((y(&u, x, 12.0) - 20.25).abs() < 0.02);
+    }
+}
+
+/// A street through a yard is the street it was, and a yard of setts is stone beside it.
+#[test]
+fn a_street_through_a_yard_stays_and_setts_are_stone() {
+    use m7_scene::Surface;
+    let m = middle(cell());
+    let g = ground(cell(), |p| Some(uneven(p)), |_| 0.0, |_| None);
+    let map = Brick { roads: vec![road([m[0] - 200.0, m[1]], 400)], ..Default::default() };
+    let was = laid(&map, &g, &[]);
+    for (s, stone) in [(surface::ASPHALT, false), (surface::SETT, true)] {
+        let is = laid(&map, &g, &[yard(s, boxed(YARD[0], YARD[1]))]);
+        assert_eq!(was.roads.len(), is.roads.len());
+        assert!(was.roads[0].samples.iter().zip(&is.roads[0].samples).all(|(a, b)| (a.p, a.y, a.hw) == (b.p, b.y, b.hw)));
+        let t = SceneTerrain::new(&is);
+        assert_eq!(felt(&t, [5.0, 7.0]), if stone { Surface::Stone } else { Surface::Asphalt });
+        assert!(matches!(felt(&t, [5.0, 1.0]), Surface::Asphalt | Surface::Paint));
+    }
+}
+
+/// A house of the map in a yard stands; a top of the lidar in it gives no tree, tall or low.
+#[test]
+fn a_yard_takes_away_nothing_but_trees() {
+    let m = middle(cell());
+    let at = |p: P2| [m[0] + p[0], m[1] + p[1]];
+    let mut g = ground(cell(), |_| Some(20.0), |_| 0.0, |_| None);
+    let node = m.map(|v| (v / NODE) as i64);
+    g.tops = [(-4, -3, false), (3, 3, true), (-2, 12, false)].map(|(i, k, low)| Top { i: node[0] + i, k: node[1] + k, dm: if low { 15 } else { 60 }, low }).to_vec();
+    let house = Line { id: 1, kind: m7_osm_format::house::HOUSE, pts: ring(at([5.0, -8.0]), at([12.0, -2.0])), ..Default::default() };
+    let map = Brick { houses: vec![house], ..Default::default() };
+    let (was, is) = (laid(&map, &g, &[]), laid(&map, &g, &[yard(surface::ASPHALT, boxed(YARD[0], YARD[1]))]));
+    assert_eq!((was.trees.len(), is.trees.len()), (3, 1));
+    assert!(trees_of(&is)[0].0[1] > 20.0);
+    assert_eq!((was.buildings.len(), &was.buildings), (1, &is.buildings));
+}
+
+/// The raised pavement of a street that passes a yard is as wide as it was: the ground between it and the yard stays ground.
+#[test]
+fn a_yard_makes_no_streets_pavement_wider() {
+    use m7_scene::Surface;
+    let m = middle(cell());
+    let at = |p: P2| [m[0] + p[0], m[1] + p[1]];
+    let g = ground(cell(), |_| Some(20.0), |_| 0.0, |_| None);
+    // (two houses 2.5 m from the street's edge give it a pavement, over the gap between them too; the yard lies in the gap)
+    let house = |id: u64, a: f64, b: f64| Line { id, kind: m7_osm_format::house::HOUSE, pts: ring(at([a, 5.5]), at([b, 16.0])), ..Default::default() };
+    let mut street = road([m[0] - 200.0, m[1]], 400);
+    street.ways[0].kind = way::RESIDENTIAL;
+    let map = Brick { roads: vec![street], houses: vec![house(1, -24.0, -3.0), house(2, 3.0, 24.0)], ..Default::default() };
+    let was = SceneTerrain::new(&laid(&map, &g, &[]));
+    let is = SceneTerrain::new(&laid(&map, &g, &[yard(surface::ASPHALT, boxed([-2.5, 9.0], [2.5, 30.0]))]));
+    let wide = |t: &SceneTerrain, x: f64| (0..90).filter(|k| felt(t, [x, 0.1 * *k as f64]) == Surface::Pavement).count();
+    for x in [-2.0, 0.0, 2.0] {
+        assert!((15..=21).contains(&wide(&was, x)), "at {x}: {} dm wide without the yard", wide(&was, x));
+        // (the paving's net has a node every half metre)
+        assert!(wide(&is, x).abs_diff(wide(&was, x)) <= 5, "at {x}: {} dm wide beside the yard, {} without", wide(&is, x), wide(&was, x));
+        assert_eq!(felt(&is, [x, 12.0]), Surface::Asphalt);
+    }
+}
+
+/// A wall of the map beside a street stands on through a yard, where a car park of the map cuts it.
+#[test]
+fn a_wall_of_the_map_stands_on_in_a_yard() {
+    let m = middle(cell());
+    let at = |x: f64, z: f64| [m[0] + x, m[1] + z];
+    // (it holds the ground over the street, 3 m higher)
+    let g = ground(cell(), |p| Some(20.0 + 3.0 * ((p[1] - m[1] - 6.0) / 2.0).clamp(0.0, 1.0)), |_| 0.0, |_| None);
+    let w = Line { id: 3, kind: barrier::WALL, pts: [at(60.0, 7.0), at(140.0, 7.0)].map(|p| p.map(|v| (v * 100.0) as i32)).to_vec(), ..Default::default() };
+    let map = Brick { roads: vec![road(m, 200)], barriers: vec![w], ..Default::default() };
+    let s = laid(&map, &g, &[yard(surface::ASPHALT, boxed([80.0, 5.0], [120.0, 60.0]))]);
+    let stands = |x: f64| s.walls.iter().filter(|w| w.thick == 0.35).any(|w| w.pts.windows(2).any(|p| (p[0][0] - m[0] - x) * (p[1][0] - m[0] - x) <= 0.0));
+    assert_eq!([74.0, 88.0, 100.0, 112.0, 126.0].map(stands), [true; 5]);
+}
+
+/// Wider than a paved square may be it is the kind of ground alone, as on the map.
+#[test]
+fn a_very_wide_yard_is_paved_ground_and_no_square() {
+    use m7_scene::Surface;
+    let s = laid(&yards_street(), &ground(cell(), |_| Some(20.0), |_| 0.0, |_| None), &[yard(surface::ASPHALT, boxed([-150.0, -30.0], [150.0, 30.0]))]);
+    assert_eq!(felt(&SceneTerrain::new(&s), [100.0, 10.0]), Surface::Ground(Cover::Paved));
+    assert!(join::too_wide(&boxed([-150.0, -30.0], [150.0, 30.0])) && !join::too_wide(&boxed([-120.0, -30.0], [120.0, 30.0])));
+}
+
+/// An area lies on the paving under it: what it covers wholly, a car park of the map or a yard of ours, is none any more; what
+/// it covers in part stays.
+#[test]
+fn an_area_over_a_car_park_covers_it() {
+    use m7_scene::Surface;
+    let g = ground(cell(), |_| Some(20.0), |_| 0.0, |_| None);
+    let map = Brick { land: vec![park(land::PARKING)], ..yards_street() };
+    let grass = |half: P2| kind(land::GRASS, boxed([-half[0], -half[1]], half));
+    let at = |map: &Brick, kinds: &[KindArea]| felt(&SceneTerrain::new(&laid(map, &g, kinds)), [8.0, 7.0]);
+    assert_eq!(at(&map, &[]), Surface::Asphalt);
+    assert_eq!(at(&map, &[grass([20.0, 15.0])]), Surface::Ground(Cover::Grass));
+    assert_eq!(at(&map, &[grass([20.0, 9.0])]), Surface::Asphalt);
+    // (a yard of ours under a smaller lawn: the lawn's place in the list is after it)
+    let mine = yard(surface::ASPHALT, boxed(YARD[0], YARD[1]));
+    assert_eq!(at(&yards_street(), &[mine.clone(), grass([20.0, 15.0])]), Surface::Ground(Cover::Grass));
+    assert_eq!(at(&yards_street(), &[grass([20.0, 15.0]), mine.clone()]), Surface::Asphalt);
+    // Stone of the map under our asphalt is asphalt.
+    let mut setts = map.clone();
+    (setts.land[0].kind, setts.land[0].tags) = (land::SQUARE, tags(&[(key::SURFACE, surface::SETT)]));
+    assert_eq!((at(&setts, &[]), at(&setts, &[yard(surface::ASPHALT, boxed([-20.0, -15.0], [20.0, 15.0]))])), (Surface::Stone, Surface::Asphalt));
+}
+
+/// A square of the map says in the scene's paint that it is one, as before; asphalt of ours says nothing there and is drawn
+/// as a street's.
+#[test]
+fn a_square_of_the_map_is_marked_and_our_asphalt_is_not() {
+    use m7_scene::format::paint;
+    let g = ground(cell(), |_| Some(20.0), |_| 0.0, |_| None);
+    let kinds_of = |s: Scene| s.paint.iter().map(|p| p.kind).filter(|k| [paint::SQUARE, paint::SETTS].contains(k)).collect::<Vec<_>>();
+    assert_eq!(kinds_of(laid(&Brick { land: vec![park(land::PARKING)], ..yards_street() }, &g, &[])), [paint::SQUARE]);
+    assert_eq!(kinds_of(laid(&yards_street(), &g, &[yard(surface::ASPHALT, boxed(YARD[0], YARD[1]))])), Vec::<u8>::new());
+    assert_eq!(kinds_of(laid(&yards_street(), &g, &[yard(surface::SETT, boxed(YARD[0], YARD[1]))])), [paint::SETTS]);
+}
+
+/// A yard over the line between two bricks, a street running into it: both have the same squares of paving, the same
+/// cover and the same ground there.
+#[test]
+fn a_yard_over_two_bricks_is_one() {
+    let a = cell();
+    let ([x, z], other) = east_side(a);
+    let h = |p: P2| Some(50.0 + 0.03 * (p[0] - x) + 2.0 * (p[1] * 0.013).cos());
+    let maps = shared(&[a, other], &Brick { roads: vec![road([x - 220.0, z], 200)], ..Default::default() });
+    let maps = [(a, &maps[0]), (other, &maps[1])];
+    let grounds = [a, other].map(|c| ground(c, h, |_| 0.0, |_| None));
+    let rims = [Rim::of(a, &grounds[0]), Rim::of(other, &grounds[1])];
+    let area = [yard(surface::ASPHALT, vec![[x - 30.0, z - 20.0], [x + 25.0, z - 20.0], [x + 25.0, z + 20.0], [x - 30.0, z + 20.0]])];
+    let base = |n: usize| join::Base::new([a, other][n], Records { maps: &maps, ground: &grounds[n], rims: &[&rims[1 - n]], past: Vec::new(), bricks: [a, other].into(), clear: &[], kinds: &area });
+    let edge = [base(0).edge(), base(1).edge()];
+    let [p, q] = [0, 1].map(|n| {
+        let b = base(n);
+        let inner = b.inner();
+        b.scene(inner, &[&edge[0], &edge[1]])
+    });
+    let (t, w) = (SceneTerrain::new(&p), SceneTerrain::new(&q));
+    for (i, k) in (-28..=23).flat_map(|i| (-18..=18).map(move |k| (i, k))) {
+        let at = [x + i as f64, z + k as f64];
+        let on = [&t, &w].map(|t| t.surface(at[0], at[1]).0);
+        assert!(on.iter().all(|s| matches!(s, m7_scene::Surface::Asphalt | m7_scene::Surface::Paint)), "{on:?} at {i}, {k}");
+        assert!((t.ground_at(at[0], at[1]) - w.ground_at(at[0], at[1])).abs() < 1e-3);
+        assert_eq!(p.cover.at(at[0], at[1]), q.cover.at(at[0], at[1]));
+    }
+}
+
+/// Water in or under an outline by the map alone: a lake, the sea right of a coast's line; not the land beside them.
+#[test]
+fn paving_on_open_water_is_found() {
+    let m = middle(cell());
+    let lake = Water { id: 5, tags: Tags::default(), rings: vec![ring([m[0] - 40.0, m[1] - 40.0], [m[0] + 40.0, m[1] + 40.0])] };
+    let map = Brick { waters: vec![lake], lines: vec![coast([m[0], m[1] + 300.0])], ..Default::default() };
+    let wet = |a: P2, b: P2| join::on_water(&[(cell(), &map)], &boxed(a, b));
+    // (in the lake, round it, over its shore; over the coast, out at sea)
+    assert!(wet([-5.0, -5.0], [5.0, 5.0]) && wet([-50.0, -50.0], [50.0, 50.0]) && wet([30.0, -10.0], [60.0, 10.0]) && wet([-60.0, -5.0], [60.0, 5.0]));
+    assert!(wet([0.0, 290.0], [20.0, 310.0]) && wet([0.0, 400.0], [20.0, 420.0]));
+    assert!(!wet([60.0, -10.0], [90.0, 10.0]) && !wet([0.0, 260.0], [20.0, 290.0]));
+}
+
+/// A yard beside a street that is cut into a hill, and what it costs: within 9 m of the yard the street has no holding wall of
+/// the join's, as at a junction, and the hill runs up from its edge.
+#[test]
+fn a_street_on_a_hillside_beside_a_yard() {
+    let m = middle(cell());
+    let map = Brick { roads: vec![road([m[0] - 200.0, m[1]], 400)], ..Default::default() };
+    let g = ground(cell(), beside(m, 6.0, 1.0, |_| true), |_| 0.0, |_| None);
+    let reach = |s: &Scene| -> Vec<bool> { (-10..=10).map(|k| holding(s, m).iter().any(|(_, r)| r[0] <= 10.0 * k as f64 && r[1] >= 10.0 * k as f64)).collect() };
+    let (was, is) = (laid(&map, &g, &[]), laid(&map, &g, &[yard(surface::ASPHALT, boxed([-15.0, -30.0], [15.0, -8.0]))]));
+    assert!(reach(&was).iter().all(|h| *h), "{:?}", reach(&was));
+    let gone: Vec<i32> = reach(&is).iter().zip(-10..).filter(|h| !h.0).map(|h| 10 * h.1).collect();
+    assert_eq!(gone, [-20, -10, 0, 10, 20]);
+    let t = SceneTerrain::new(&is);
+    assert!((t.ground_at(m[0], m[1]) - 20.0).abs() < 0.05 && matches!(felt(&t, [0.0, 1.0]), m7_scene::Surface::Asphalt | m7_scene::Surface::Paint));
+}
+
+/// From far the ground has an area's kind at the nodes that lie in it, 16 m apart, and everywhere else what it had: rock
+/// over a hillside, and a yard's paving at the few it holds.
+#[test]
+fn an_area_gives_the_ground_its_kind_from_far() {
+    let m = middle(cell());
+    let map = Brick { land: vec![Land { kind: land::GRASS, tags: Tags::default(), rings: vec![ring([m[0] - 500.0, m[1] - 500.0], [m[0] + 500.0, m[1] + 500.0])] }], ..Default::default() };
+    let k = m.map(|v| (v / 16.0).round() as i64);
+    let own = Far { nodes: Nodes::of([k[0] - 50, k[1] - 50, k[0] + 50, k[1] + 50], |i, _| Some(5000 + (i - k[0]) as i32 * 20)), ..Default::default() };
+    let of = |kinds: &[KindArea]| join::coarse(&[(cell(), &map)], &own, &[], &[], kinds, |_| None);
+    let was = of(&[]);
+    let (hill, park) = ([[-300.0, -300.0], [300.0, 300.0]], [[-15.0, -10.0], [15.0, 10.0]]);
+    for (area, [a, b], want, least, most) in [(kind(land::ROCK, boxed(hill[0], hill[1])), hill, Cover::Rock, 1300, 1500), (yard(surface::ASPHALT, boxed(park[0], park[1])), park, Cover::Paved, 1, 4)] {
+        let is = of(&[area]);
+        assert!(is.far.h.iter().zip(&was.far.h).all(|(a, b)| a.to_bits() == b.to_bits()));
+        let mut n = 0;
+        for (j, (v, w)) in is.cover.h.iter().zip(&was.cover.h).enumerate() {
+            let p = [is.cover.x0 + 16.0 * (j % is.cover.nx) as f64 - m[0], is.cover.z0 + 16.0 * (j / is.cover.nx) as f64 - m[1]];
+            if within(p, a, b, 0.0) {
+                assert_eq!(*v, want as u8 as f32, "{p:?}");
+                n += 1;
+            } else {
+                assert_eq!(v.to_bits(), w.to_bits(), "{p:?}");
+            }
+        }
+        assert!((least..=most).contains(&n), "{n} nodes in it");
     }
 }
