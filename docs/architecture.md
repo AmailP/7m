@@ -25,7 +25,7 @@ flowchart LR
     sim["<b>7m simulator</b><br/>sim-level car physics on real roads<br/>(two scenes: the parking lot with its practice areas,<br/>and the world, real roads), with timed runs<br/><i>macOS · Linux · Windows · iPad · web</i>"]
     wheel["Racing wheel<br/><i>HID device</i>"]
     rel["GitHub releases<br/><i>the scene pack, listed in<br/>packaging/bricks.txt</i>"]
-    data["Map and elevation data<br/><i>OpenStreetMap, lidar terrain models<br/>(two regions), a technical map's houses, orthophotos</i>"]
+    data["Map and elevation data<br/><i>OpenStreetMap, lidar terrain models<br/>(two regions), a technical map's houses and heights, orthophotos</i>"]
 
     driver -- "drives, runs against the clock,<br/>tunes setups, leaves notes" --> sim
     ai -- "setup commands (through m7-mcp)" --> sim
@@ -47,6 +47,7 @@ and `m7-open`), and the libraries under them. Dependencies go one way, game → 
 
 ```
 LiDAR -----------------\
+Surveyed map (CC) ------\
 Houses' outlines (CC) --\
                         >--> CC Baker ----> open/ (CC)  --\
 Overrides of the lidar-/                                   >--> V12 Bricks --> Scene Packager --> ScenePacks
@@ -55,7 +56,8 @@ Overrides of the map --\                                  /         \           
 OSM -------------------/
 ```
 
-The **ODbL Baker** (`m7-osm`) takes OpenStreetMap. The **CC Baker** (`m7-open`) takes the lidar and the outlines of houses of open technical maps. What we measured or drew
+The **ODbL Baker** (`m7-osm`) takes OpenStreetMap. The **CC Baker** (`m7-open`) takes the lidar, the outlines of houses of
+open technical maps, and where no lidar was flown the heights of a surveyed map with the coarse model. What we measured or drew
 ourselves goes to the baker whose source it overrides, in that source's form (`packaging/inputs/`: `osm-edits.json` for the map, `open-rules.ron` for the ground). No arrow joins the two, and none leads from the bricks back into a
 baker; the two folders first meet in the game. The packager copies bricks folder by folder.
 
@@ -68,7 +70,7 @@ assets/metadata/ (ours) --> m7-metadata --> metadata/ (ours) --> the game
 | Folder | What is in it | Written by | Licence |
 | --- | --- | --- | --- |
 | `osm/` | the map | the ODbL Baker | ODbL 1.0 |
-| `open/` | the measured ground, what stands on it and open technical maps' houses | the CC Baker | the sources' (CC BY) |
+| `open/` | the ground, measured or made from a surveyed map, what stands on it and open technical maps' houses | the CC Baker | the sources' (CC BY) |
 | `metadata/` | what we choose for the game: where a car starts in a place, where a ground of the game's own stands | `m7-metadata`, from `assets/metadata/` | the game's own code's |
 | `overrides/` | source files the game puts over the bricks when it draws them: models, and what stands where in a place. Today it draws every kind of tree, ten, from its model, the landmarks, which a car hits too, and the ground's colours by area | `m7-overrides put`, a copy of `assets/overrides/` as it is | by its part: `osm/` ODbL 1.0, `open/` and `ours/` the game's own code's, `open/` with the credits of the surveys and maps it was read in |
 
@@ -136,7 +138,7 @@ flowchart TB
     driver(["Driver + wheel"])
     ai(["AI assistant"])
     rawosm[("sources/osm/<br/><i>the map's files,<br/>not in git</i>")]
-    rawopen[("sources/open/<br/><i>elevation files and<br/>outlines of houses,<br/>not in git</i>")]
+    rawopen[("sources/open/<br/><i>elevation files, outlines<br/>of houses, a surveyed map,<br/>not in git</i>")]
 
     subgraph ws["7m workspace"]
         direction TB
@@ -185,7 +187,7 @@ flowchart TB
 | `m7-osm-format`, `m7-open-format` | libraries | `m7-cells` | about 2 000 together |
 | `m7-inputs` | library | `ron`, `serde` (the sources' description) | about 630 |
 | `m7-osm` | library + `m7-osm` | `m7-cells`, `m7-osm-format`, `m7-inputs`, `serde_json`; a test holds these lists | about 2 500 |
-| `m7-open` | library + `m7-open` | `m7-cells`, `m7-open-format`, `m7-inputs`; `tiff`, `flate2`, `ruzstd` and `weezl` (GeoTIFF: numbers, compression), `proj4rs` and `crs-definitions` (coordinate systems), `ron` and `serde` (its rule file) | about 4 500 |
+| `m7-open` | library + `m7-open` | `m7-cells`, `m7-open-format`, `m7-inputs`; `tiff`, `flate2`, `ruzstd` and `weezl` (GeoTIFF: numbers, compression), `proj4rs` and `crs-definitions` (coordinate systems), `ron` and `serde` (its rule file) | about 5 400 |
 | `m7-scene` | library | `m7-physics`, `m7-cells`, `m7-osm-format`, `m7-open-format`, `serde`, `serde_json`, `ron` (what stands in a place), `miniz_oxide` | about 22 000, of which the join (`join/`) about 6 700 and the ground set (`ground.rs`) about 3 600 |
 | `m7-app` (`7m`) | binary | `m7-physics`, `m7-scene`, `m7-osm-format`, `m7-open-format`, Bevy, egui, `hidapi` (native), `libm` (force feedback's maths, pinned), `ctrlc` (native: stopping a trace replay's force), `keepawake` (macOS, Windows, Linux: the screen kept on), `wasm-bindgen` (web), `winresource` (build script: the icon in `7m.exe`), `miniz_oxide` (the ghosts' files), `gltf` (reads car models from GLB files); `gilrs-core`, under Bevy's gamepads, is the copy in `vendor/` (below) | about 183 000 |
 | `m7-mcp` | binary | `serde_json` | about 380 |

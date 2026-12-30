@@ -197,9 +197,11 @@ Workspace:
   its credit to the licence file it writes where `packaging/world/v12/` does not have it yet. Heights are GeoTIFFs of whole or floating-point numbers of 16 bits or more
   (stored plain, deflate, LZW, PackBits or zstd; strips or tiles; TIFF or BigTIFF) in degrees or on
   a map of WGS84 or ETRS89 and the like by its EPSG code; what a file does not say of itself its source's description
-  says, and the baker stops where neither does. Regions within 0.1° of each other are read as one grid, of 2^28 nodes
+  says, and the baker stops where neither does. A surveyed map with heights (folder kind `surveyed`) is shapefiles, cut to the
+  region and otherwise as they were published; its description says which codes are contours, roads, houses and so on. Regions within 0.1° of each other are read as one grid, of 2^28 nodes
   at the most (32 km by 32 km, as the box round them all). Outlines of houses are text, written by `tools/house-outlines.py ZIP LAYER FIELD
-  "CODE ..." ZONE BOX OUT` from an open technical map's shapefiles ([real-roads.md](real-roads.md), "Two folders, two bakers"). The map never goes into `sources/open/`, nor anything made from it.
+  "CODE ..." ZONE BOX OUT` from an open technical map's shapefiles ([real-roads.md](real-roads.md), "Two folders, two bakers"); a file of them lies in the
+  folder of a region with ground, and the baker names one that does not and stops. The map never goes into `sources/open/`, nor anything made from it.
   `M7_FOR_OPEN=... cargo test --release -p m7-open --lib -- --ignored every_file` reads a whole folder of heights and
   prints each source's range (2 s).
 - `crates/m7-osm-format`, `crates/m7-open-format`: each folder's types, writer and reader.
@@ -258,7 +260,8 @@ The world scene (a beta; with the lot, the scenes a player drives in, `SceneId::
   default in one place is said in a data file given to a baker at each run, one for each baker, and never compiled in.
   `packaging/inputs/osm-edits.json` is for `m7-osm`, in the map's own form and drawn from the map alone: an area whose houses
   are rows (`7m:houses_in_rows`). `packaging/inputs/open-rules.ron` is for `m7-open`, by coordinates and drawn from the heights alone: an
-  area where a town's blocks that the map leaves out get houses (`houses_from_lidar`). What they say is in the
+  area where a town's blocks that the map leaves out get houses (`houses_from_lidar`), and, for all places alike, how ground
+  is made from a surveyed map (`surveyed: (blend_m: 60.0, ...)`, each figure with its default in `crates/m7-open/src/rules.rs`). What they say is in the
   bricks, and the join reads it there. A new area needs no build: `tools/made-up-area/` is one, with all its files, and
   `tools/test-made-up-area.sh` bakes it with both bakers and joins it. A rule that is about nothing in a run is a
   printed line, a fault in a file stops the run. A house goes by its middle. With `houses_from_lidar`, keep an

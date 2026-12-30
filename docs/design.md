@@ -5428,6 +5428,8 @@ stays as measured, and with it the wall that holds it. A house of OpenStreetMap 
 A house from an open technical map is as high as the median of the lidar's surface in its outline: a flat roof lies at it, a pitched one has its
 eaves half its rise under it. OpenStreetMap's houses go by the 90th percentile. (Mean distance to the surface over 35 such houses of one
 hamlet: 0.76 m with the median, 1.23 m with the 90th percentile; an outline there may hold roofs at several heights.)
+On ground made from a map, where no lidar was flown, it has no measured height and gets one by the size of its outline, as a
+house of OpenStreetMap does that has none.
 
 Ground beside streets: outside every formation the embankments of the non-street roads
 are applied in priority order, then each street's on top, weighted by distance against
