@@ -438,7 +438,8 @@ fn no_road_is_steeper_than_its_type() {
     let b = Bricks::read(&std::env::var("M7_BRICKS").expect("M7_BRICKS"));
     let all = each(&b, |c, s| {
         let mut out = Vec::new();
-        let motorways = motorways(&b.maps[&c]);
+        // (a brick without a map has the roads of those beside it alone)
+        let motorways = b.maps.get(&c).map(motorways).unwrap_or_default();
         for r in &s.roads {
             let q = r.samples[r.samples.len() / 2].p;
             let most = match r.kind {
