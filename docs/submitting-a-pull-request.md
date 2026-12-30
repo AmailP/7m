@@ -103,6 +103,8 @@ The text says, briefly:
 - what you ran, and what you did not;
 - what is assumed, and what nobody has tried yet.
 
+When you open the game for somebody to try the change, follow [the rules for demos](agents/rules-for-demos.md).
+
 ## 6. What happens then
 
 | When | What | Who |

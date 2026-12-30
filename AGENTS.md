@@ -108,6 +108,12 @@ that `view` line with a `--shots` line, and a `building` line when the ray passe
 house on its way to the ground. Never edit or delete the owner's notes. Comments may also
 be on GitHub (pull requests and issues of the repository).
 
+## Demos
+
+Before you open the game for a player to show a change, read
+[`docs/agents/rules-for-demos.md`](docs/agents/rules-for-demos.md): a quiet machine, the
+instructions on the game's screen, the feedback taken in the game, then free roam.
+
 ## Running and checking
 
 Tests and tool runs must not touch the owner's saved settings, and must not open windows
