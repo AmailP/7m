@@ -431,7 +431,8 @@ struct Cut {
 /// and the sports saloon.
 fn attachments(kind: VehicleKind) -> Vec<Cut> {
     let mut out = Vec::new();
-    let mut one = |name, lo: [f32; 3], hi: [f32; 3]| out.push(Cut { name, lo, hi });
+    let along = |[x, y, z]: [f32; 3]| [vehicles::fitted_x(kind, x), y, z];
+    let mut one = |name, lo: [f32; 3], hi: [f32; 3]| out.push(Cut { name, lo: along(lo), hi: along(hi) });
     // (Given for the right side, z > 0; the left one's is its mirror image.)
     fn pair(
         one: &mut impl FnMut(&'static str, [f32; 3], [f32; 3]),
