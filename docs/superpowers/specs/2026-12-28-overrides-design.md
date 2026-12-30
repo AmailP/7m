@@ -446,7 +446,8 @@ What holds for them:
   less the two boxes over the first houses of the town, where the survey lists nothing on purpose.
   It lists nothing within 4 m of the cliff and on two roofs either: those tops go with nothing in
   their place. The join's clearance thins the list further: by the trial's own rule 262 of 1,600
-  fell, most beside the terrace walls the cypress rows stand by.
+  fell, most beside the terrace walls the cypress rows stand by. As built 1,486 stand and 116 fall. 28 of those
+  that stand are on ground steeper than 60 degrees, where the game puts no tree but a listed one.
 - `shown`: `Near` with the brick (the default), `Always` from far too.
 - `ground` keeps the rock's shape from far, in the place of the sheet of rock the trial draws under
   the castle. It names the sheet and no outline: the sheet's corners are that (a box of 155 by

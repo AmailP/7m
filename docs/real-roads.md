@@ -141,7 +141,7 @@ each node (straight through roundabouts), until the number resumes.
   tags, else from the lidar surface model, else defaults; pitched or flat roofs, solid)
   plus a few clearly rectangular raised roofs the lidar shows that OSM lacks, land cover
   and trees: trees and shrubs where the lidar canopy height is over 3 m / 0.7 to 3 m, the
-  kind from the OSM land cover (orchards in rows, reeds on wetland); the scatter is
+  kind from the OSM land cover (orchards in rows, reeds on wetland), none on ground steeper than 60 degrees but listed ones; the scatter is
   drawn on cells fixed in the scene's frame, each with draws of its own, so two bakes
   whose data covers a place plant the same trees there; milestones and stop / give-way signs facing their traffic, the
   coastal railway (a smooth design profile on its own cut-and-fill formation, masonry
