@@ -417,6 +417,11 @@ impl Bricks {
         crate::world_folders::held(&self.full, FULL_HELD, b, || self.read_full(b))
     }
 
+    /// Whether brick `b` is put together and kept: `full` has it at once.
+    pub fn joined(&self, b: Cell) -> bool {
+        self.full.lock().unwrap().iter().any(|h| h.0 == b && h.1.get().is_some())
+    }
+
     fn read_full(&self, b: Cell) -> Result<Full, String> {
         let t0 = bevy::platform::time::Instant::now();
         let mut scene = self.two.brick(b)?.ok_or(format!("no brick {}", b.token()))?;

@@ -8,7 +8,8 @@
 //! blocking, the mid objects round the start and the felt tiles within `TILE_WANT` of it.
 //! While driving, `pump` (called by `Sim::advance` every frame, also headless) takes what
 //! the loader threads finished, asks for the tiles and mids coming into reach (and the
-//! tiles of a mid just built) and lets go of those far behind. The physics is
+//! tiles of a mid just built) and lets go of those far behind. The loaders read the nearest
+//! first, each a brick of its own, and one is kept for a car put elsewhere meanwhile (`Work::pick`). The physics is
 //! `WorldTerrain` over the tiles in memory; the simulation holds while the ground round the
 //! car is not there (`ready_near`).
 //!
@@ -37,7 +38,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, Condvar, Mutex, RwLock};
 
 /// Felt tiles are read within this distance of the car [m] (a tile is about a kilometre:
 /// at 200 km/h that is 20 s of driving ahead) and let go beyond `TILE_DROP`.
@@ -50,8 +51,9 @@ pub const MID_DROP: f64 = 8000.0;
 /// The simulation runs while every tile within this distance of the car is there [m]: the
 /// car's length and contact reach, rounded up.
 pub const HOLD_REACH: f64 = 60.0;
-/// The loader threads.
-const WORKERS: usize = 2;
+/// The loader threads: two for the ground round the car, as a brick put together keeps one busy for seconds, and one more for
+/// ground nearer than what those two are at (`Work::pick`).
+const WORKERS: usize = 3;
 /// Pauses before an object that could not be read is asked for again [s]: after the first
 /// failure, the second, ...; then every `RETRY_EVERY`.
 pub const RETRY_WAITS: [f64; 4] = [2.0, 5.0, 10.0, 30.0];
@@ -72,6 +74,43 @@ pub fn folder() -> Option<PathBuf> {
 enum Job {
     Mid(Cell),
     Tile(Cell),
+}
+
+impl Job {
+    fn cell(&self) -> Cell {
+        let (Job::Mid(c) | Job::Tile(c)) = *self;
+        c
+    }
+}
+
+/// What the loaders are to read, and what they are at.
+#[derive(Default)]
+struct Work {
+    waiting: Vec<Job>,
+    begun: Vec<Cell>,
+    /// The places the ground is kept round (the car's), as of the last look round.
+    round: Vec<[f64; 2]>,
+    /// The world is gone: the loaders end.
+    over: bool,
+}
+
+impl Work {
+    /// The next job for a free loader: the nearest to the car, but for a tile whose brick another loader is putting together
+    /// (it would only wait for it; `joined`: the brick is there). What is begun is read to its end, and the car may be put
+    /// elsewhere meanwhile: so the last free loader begins only what is nearer than all that the others are at.
+    fn pick(&mut self, frame: &S2Frame, joined: impl Fn(Cell) -> bool) -> Option<Job> {
+        let brick = |c: Cell| (c.level == TILE_LEVEL).then(|| c.parent(crate::world_bricks::BRICK_LEVEL));
+        let taken: Vec<Cell> = self.begun.iter().filter_map(|c| brick(*c)).filter(|b| !joined(*b)).collect();
+        let dist = |c: Cell| self.round.iter().map(|&p| dist_to(frame, c, p)).fold(f64::INFINITY, f64::min);
+        let free = self.waiting.iter().map(Job::cell).enumerate().filter(|(_, c)| brick(*c).is_none_or(|b| !taken.contains(&b)));
+        let (k, d) = free.map(|(k, c)| (k, dist(c))).min_by(|a, b| a.1.total_cmp(&b.1))?;
+        if self.begun.len() + 1 >= WORKERS && self.begun.iter().any(|c| dist(*c) <= d) {
+            return None;
+        }
+        let job = self.waiting.remove(k);
+        self.begun.push(job.cell());
+        Some(job)
+    }
 }
 
 /// A tile read, with its obstacles and their bits (made on the loader thread), its
@@ -214,6 +253,8 @@ pub struct World {
     at_work: Arc<AtomicBool>,
     /// Objects asked for and no longer wanted before a loader came to them (level, i, j).
     dropped: Arc<Mutex<HashSet<(u8, u32, u32)>>>,
+    /// What the loaders choose from, and what wakes them.
+    work: Arc<(Mutex<Work>, Condvar)>,
     /// When it was opened (the clock of the retries).
     opened: std::time::Instant,
     /// The pause after a number of failures [s] (`retry_wait`; the tests' shorter).
@@ -388,6 +429,13 @@ fn tile_obstacles(t: &Tile) -> Vec<Obstacle> {
     v
 }
 
+impl Drop for World {
+    fn drop(&mut self) {
+        self.work.0.lock().unwrap_or_else(|e| e.into_inner()).over = true;
+        self.work.1.notify_all();
+    }
+}
+
 impl World {
     /// The area whose bricks hold cell `brick` (level 11).
     pub fn area_of(&self, brick: Cell) -> Option<&AreaFrame> {
@@ -457,20 +505,29 @@ impl World {
         seas.take(made, 0.0);
         let (jtx, jrx) = channel::<Job>();
         let (dtx, drx) = channel::<Done>();
-        let jrx = Arc::new(Mutex::new(jrx));
         let answers = Mutex::new(dtx.clone());
         let dropped: Arc<Mutex<HashSet<(u8, u32, u32)>>> = Arc::default();
+        let work: Arc<(Mutex<Work>, Condvar)> = Arc::default();
+        let asked = Arc::new(Mutex::new(jrx));
         for _ in 0..WORKERS {
-            let (jrx, dtx, b, dropped) = (jrx.clone(), dtx.clone(), region.clone(), dropped.clone());
+            let (work, dtx, b, dropped, asked) = (work.clone(), dtx.clone(), region.clone(), dropped.clone(), asked.clone());
             std::thread::spawn(move || loop {
-                let job = match jrx.lock().unwrap().recv() {
-                    Ok(j) => j,
-                    Err(_) => return,
+                let mut w = work.0.lock().unwrap();
+                let job = loop {
+                    if w.over {
+                        return;
+                    }
+                    w.waiting.extend(asked.lock().unwrap().try_iter());
+                    let mut left = dropped.lock().unwrap();
+                    w.waiting.retain(|j| !left.remove(&(j.cell().level, j.cell().i, j.cell().j)));
+                    drop(left);
+                    if let Some(job) = w.pick(&frame, |c| b.joined(c)) {
+                        break job;
+                    }
+                    w = work.1.wait(w).unwrap();
                 };
-                let (Job::Mid(c) | Job::Tile(c)) = job;
-                if dropped.lock().unwrap().remove(&(c.level, c.i, c.j)) {
-                    continue;
-                }
+                drop(w);
+                let c = job.cell();
                 let d = match job {
                     Job::Mid(c) => Done::Mid(c, read_distant(&b, c)),
                     Job::Tile(c) => Done::Tile(c, read_tile(&b, c).map(|(t, b, l)| {
@@ -478,6 +535,8 @@ impl World {
                         (t, o, b, l)
                     })),
                 };
+                work.0.lock().unwrap().begun.retain(|b| *b != c);
+                work.1.notify_all();
                 if dtx.send(d).is_err() {
                     return;
                 }
@@ -500,6 +559,7 @@ impl World {
             answers,
             at_work: Arc::default(),
             dropped,
+            work,
             opened: std::time::Instant::now(),
             retry,
             placed: Mutex::new(Default::default()),
@@ -1037,6 +1097,11 @@ impl World {
             }
         }
         self.mids.write().unwrap().retain(|&(i, j), _| dist(Cell { face: self.face, level: crate::world_bake::MID_LEVEL, i, j }) <= MID_DROP);
+        // (once all of it is asked for and dropped, so that a loader sees the new place with its ground; the loaders take the
+        // two locks in the other order)
+        drop(dropped);
+        self.work.0.lock().unwrap().round = ps.to_vec();
+        self.work.1.notify_all();
     }
 
     /// Whether the ground round `p` is there: every tile within `HOLD_REACH` is in memory,
@@ -1412,7 +1477,7 @@ pub(crate) mod tests {
         let ((jtx, jrx), (dtx, drx)) = (channel::<Job>(), channel::<Done>());
         let loaders = std::mem::replace(&mut *w.jobs.lock().unwrap(), jtx);
         let read = std::mem::replace(&mut *w.done.lock().unwrap(), drx);
-        let tx = dtx.clone();
+        let (tx, work) = (dtx.clone(), w.work.clone());
         std::thread::spawn(move || read.into_iter().all(|d| tx.send(d).is_ok()));
         std::thread::spawn(move || {
             for job in jrx {
@@ -1421,6 +1486,8 @@ pub(crate) mod tests {
                     (Some(why), Job::Mid(c)) => dtx.send(Done::Mid(c, Err(why))).is_ok(),
                     (Some(why), Job::Tile(c)) => dtx.send(Done::Tile(c, Err(why))).is_ok(),
                 };
+                drop(work.0.lock().unwrap());
+                work.1.notify_all();
             }
         });
     }
@@ -1602,6 +1669,80 @@ pub(crate) mod tests {
         w.keep_round(None);
         w.pump(home, &mut layout);
         assert!(!w.terrain.has(tiles[1]), "let go of with the place");
+    }
+
+    /// The loaders take the nearest ground first, each a brick that no other is putting together, and the last free one only what
+    /// is nearer than all that the others are at: with the car put back home, the ground there, while the far bricks are still
+    /// put together.
+    #[test]
+    fn a_loader_is_kept_for_a_car_put_elsewhere() {
+        let &Far { ref root, home, there, .. } = far_world();
+        let f = World::open(root, None).unwrap().frame;
+        let brick = |c: Cell| c.parent(crate::world_bricks::BRICK_LEVEL);
+        // (the tiles round each, the furthest first, as jobs and by how far they are)
+        let round = |p: [f64; 2]| {
+            let mut all = f.cells_in([p[0] - TILE_DROP, p[0] + TILE_DROP, p[1] - TILE_DROP, p[1] + TILE_DROP], TILE_LEVEL, 100.0);
+            all.sort_by(|a, b| dist_to(&f, *b, p).total_cmp(&dist_to(&f, *a, p)));
+            let far: Vec<f64> = all.iter().rev().map(|c| dist_to(&f, *c, p)).collect();
+            (all.into_iter().map(Job::Tile).collect::<Vec<_>>(), far)
+        };
+        let ((waiting, away), (back, near)) = (round(there), round(home));
+        let mut w = Work { waiting, round: vec![there], ..Default::default() };
+        let pick = |w: &mut Work, joined: &dyn Fn(Cell) -> bool| w.pick(&f, joined).map(|j| j.cell());
+        let first = pick(&mut w, &|_| false).unwrap();
+        assert_eq!(dist_to(&f, first, there), away[0]);
+        let second = pick(&mut w, &|_| false).expect("one brick at a time");
+        assert_ne!(brick(first), brick(second), "a loader waits for another's brick");
+        assert!(pick(&mut w, &|_| false).is_none(), "the last free loader begins ground further off");
+        // (put back home, while the two are being read)
+        (w.round, w.waiting) = (vec![home], back);
+        for d in &near[..4] {
+            let c = pick(&mut w, &|b| b != brick(first) && b != brick(second)).expect("the ground at home waits for the far ground");
+            assert_eq!(dist_to(&f, c, home), *d);
+            w.begun.retain(|b| *b != c);
+        }
+        // (two tiles of one brick, once it is put together, are read side by side)
+        let mut w = Work { waiting: round(home).0, round: vec![home], ..Default::default() };
+        let two = [0, 1].map(|_| pick(&mut w, &|_| true).unwrap());
+        assert_eq!((brick(two[0]), dist_to(&f, two[1], home)), (brick(two[1]), near[1]));
+    }
+
+    /// With two loaders held for good, the last one reads the ground of the place the car is put at; and the world gone, the
+    /// loaders end.
+    #[test]
+    fn the_kept_loader_reads_where_the_car_is_put() {
+        let &Far { ref root, home, there, .. } = far_world();
+        let w = World::open(root, None).unwrap();
+        let mut layout = w.layout();
+        w.pump(home, &mut layout);
+        let far = w.frame.cells_in([there[0] - 1500.0, there[0] + 1500.0, there[1] - 1500.0, there[1] + 1500.0], TILE_LEVEL, 100.0);
+        w.work.0.lock().unwrap().begun.extend(&far[..2]);
+        let until = |done: &dyn Fn() -> bool, what: &str| {
+            let t0 = std::time::Instant::now();
+            while !done() {
+                assert!(t0.elapsed().as_secs() < WAIT_S, "{what}");
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
+        };
+        let layout = std::cell::RefCell::new(layout);
+        let read = |p: [f64; 2]| {
+            w.pump(p, &mut layout.borrow_mut());
+            w.ready_near(p)
+        };
+        // (the ground read as the world was opened is let go of, and so asked for again)
+        w.terrain.loaded().into_iter().for_each(|c| w.terrain.remove(c));
+        w.index.lock().unwrap().last.clear();
+        until(&|| read(home), "the ground at home waits for the far ground");
+        // (with nothing left to read: a loader whose answer nobody takes ends by itself)
+        let nothing_asked = || {
+            read(home);
+            let idx = w.index.lock().unwrap();
+            idx.mid_pending.is_empty() && idx.tile_pending.is_empty()
+        };
+        until(&nothing_asked, "still reading");
+        let work = Arc::downgrade(&w.work);
+        drop(w);
+        until(&|| work.strong_count() == 0, "a loader goes on with no world");
     }
 
     /// Ground that could not be read, was due again and queued, and was then left, is asked
