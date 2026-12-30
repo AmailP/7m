@@ -396,7 +396,7 @@ impl Folders {
             let grounds = self.far_grounds(c)?;
             let grounds: Vec<&Far> = grounds.iter().map(|g| &**g).collect();
             let mut failed = None;
-            let made = join::coarse(&by_cell(&maps), grounds[0], &grounds[1..], &self.decks(c)?, |id| {
+            let made = join::coarse(&by_cell(&maps), grounds[0], &grounds[1..], &self.decks(c)?, &[], |id| {
                 let nines = maps.iter().filter(|(_, m)| m.waters.iter().any(|w| w.id == id)).map(|m| m.0).collect();
                 self.lake(id, nines).map_err(|e| failed = Some(e)).ok().flatten()
             });

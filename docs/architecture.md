@@ -112,7 +112,7 @@ the join (`m7_scene::join`), in this order for one brick:
 | `clear` | the finished paving | walls and rails, cut where they would stand on it |
 | `things` | both folders, the roads | houses (rows where the house's tag says so; from the lidar in the areas the ground names), walls, bollards, culverts, trees, rails, land cover |
 | `signs` | the map, the roads | signs and what they say |
-| `far` | both folders | what is seen from far |
+| `far` | both folders, the areas of ours | what is seen from far |
 | `platforms` | `open/` | the level platforms a rule puts there: outline, top, thickness, surface |
 
 `world_folders::Folders` (in `m7-app`) reads the files for it. A brick needs the pieces of junctions that its neighbours

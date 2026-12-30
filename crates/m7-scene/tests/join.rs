@@ -2057,7 +2057,7 @@ fn a_gap_inland_of_a_coast_is_no_sea_from_far() {
     let map = Brick { lines: vec![coast([0.0, 0.0])], ..Default::default() };
     // (a rock far out: the window goes as far as what was measured)
     let nodes = Nodes::of([-40, -40, 40, 40], |i, k| (k < 0 && !(i.abs() < 9 && (-30..-12).contains(&k)) || (i, k) == (39, 39)).then_some(5000));
-    let c = join::coarse(&[(cell(), &map)], &Far { nodes, ..Default::default() }, &[], &[], |_| None);
+    let c = join::coarse(&[(cell(), &map)], &Far { nodes, ..Default::default() }, &[], &[], &[], |_| None);
     let at = |i: i64, k: i64| c.far.h[(k * 16 - c.far.z0 as i64) as usize / 16 * c.far.nx + (i * 16 - c.far.x0 as i64) as usize / 16];
     assert!(at(0, -20).is_nan(), "{}", at(0, -20));
     assert!(at(0, 20) < 0.0, "{}", at(0, 20));
@@ -2070,7 +2070,7 @@ fn a_lake_over_two_bricks_is_one_from_far() {
     let map = Brick { waters: vec![lake], ..Default::default() };
     let part = |i0: i64, surface: i32| Far { nodes: Nodes::of([i0, -40, i0 + 39, 39], |i, k| Some(if i.abs() < 26 && k.abs() < 26 { surface } else { 9000 })), ..Default::default() };
     let (a, b) = (part(-40, 6402), part(0, 6398));
-    let of = |a, b| join::coarse(&[(cell(), &map)], a, &[b], &[], |id| join::Lake::of(&[(cell(), &map)], id)?.level(a).map(|l| l.0));
+    let of = |a, b| join::coarse(&[(cell(), &map)], a, &[b], &[], &[], |id| join::Lake::of(&[(cell(), &map)], id)?.level(a).map(|l| l.0));
     let (a, b) = (of(&a, &b), of(&b, &a));
     let (list, water) = join::waters(&[&a, &b]);
     assert_eq!(list.iter().map(|w| w.level).collect::<Vec<_>>(), [64.0]);
@@ -2499,7 +2499,7 @@ fn a_platform_is_felt_on_top_and_not_from_below() {
 #[test]
 fn a_platform_is_seen_from_far() {
     let deck = m7_scene::decks::Deck { outline: vec![[4000.0, 4000.0], [4400.0, 4000.0], [4400.0, 4200.0], [4000.0, 4200.0]], top: 90.0, thick: 4.0, ..Default::default() };
-    let c = join::coarse(&[(cell(), &Brick::default())], &Far::default(), &[], std::slice::from_ref(&deck), |_| None);
+    let c = join::coarse(&[(cell(), &Brick::default())], &Far::default(), &[], std::slice::from_ref(&deck), &[], |_| None);
     assert!(c.far.nx < 40 && c.far.nz < 40, "{} by {} nodes", c.far.nx, c.far.nz);
     assert_eq!((c.far.sample(4208.0, 4096.0), c.cover.sample(4208.0, 4096.0)), (90.0, Cover::Paved as u8 as f64));
     assert_eq!((c.far.nx, c.far.nz), (c.water.nx, c.water.nz));
@@ -2512,7 +2512,7 @@ fn a_platform_is_seen_from_far() {
     let sea = (0..far.h.len()).filter(|&m| c.far.h[m].is_nan()).collect::<Vec<_>>();
     assert!(!sea.is_empty() && sea.iter().all(|&m| far.h[m] < -3.0 && cover.h[m] == Cover::Sea as u8 as f32));
     // A brick with nothing measured and no platform has no grid at all.
-    assert!(join::coarse(&[], &Far::default(), &[], &[], |_| None).far.is_empty());
+    assert!(join::coarse(&[], &Far::default(), &[], &[], &[], |_| None).far.is_empty());
 }
 
 /// On what is kept clear no tree of the lidar's grows, nor within 2 m of it, and in an area that has houses from the
@@ -3479,4 +3479,32 @@ fn a_street_on_a_hillside_beside_a_yard() {
     assert_eq!(gone, [-20, -10, 0, 10, 20]);
     let t = SceneTerrain::new(&is);
     assert!((t.ground_at(m[0], m[1]) - 20.0).abs() < 0.05 && matches!(felt(&t, [0.0, 1.0]), m7_scene::Surface::Asphalt | m7_scene::Surface::Paint));
+}
+
+/// From far the ground has an area's kind at the nodes that lie in it, 16 m apart, and everywhere else what it had: rock
+/// over a hillside, and a yard's paving at the few it holds.
+#[test]
+fn an_area_gives_the_ground_its_kind_from_far() {
+    let m = middle(cell());
+    let map = Brick { land: vec![Land { kind: land::GRASS, tags: Tags::default(), rings: vec![ring([m[0] - 500.0, m[1] - 500.0], [m[0] + 500.0, m[1] + 500.0])] }], ..Default::default() };
+    let k = m.map(|v| (v / 16.0).round() as i64);
+    let own = Far { nodes: Nodes::of([k[0] - 50, k[1] - 50, k[0] + 50, k[1] + 50], |i, _| Some(5000 + (i - k[0]) as i32 * 20)), ..Default::default() };
+    let of = |kinds: &[KindArea]| join::coarse(&[(cell(), &map)], &own, &[], &[], kinds, |_| None);
+    let was = of(&[]);
+    let (hill, park) = ([[-300.0, -300.0], [300.0, 300.0]], [[-15.0, -10.0], [15.0, 10.0]]);
+    for (area, [a, b], want, least, most) in [(kind(land::ROCK, boxed(hill[0], hill[1])), hill, Cover::Rock, 1300, 1500), (yard(surface::ASPHALT, boxed(park[0], park[1])), park, Cover::Paved, 1, 4)] {
+        let is = of(&[area]);
+        assert!(is.far.h.iter().zip(&was.far.h).all(|(a, b)| a.to_bits() == b.to_bits()));
+        let mut n = 0;
+        for (j, (v, w)) in is.cover.h.iter().zip(&was.cover.h).enumerate() {
+            let p = [is.cover.x0 + 16.0 * (j % is.cover.nx) as f64 - m[0], is.cover.z0 + 16.0 * (j / is.cover.nx) as f64 - m[1]];
+            if within(p, a, b, 0.0) {
+                assert_eq!(*v, want as u8 as f32, "{p:?}");
+                n += 1;
+            } else {
+                assert_eq!(v.to_bits(), w.to_bits(), "{p:?}");
+            }
+        }
+        assert!((least..=most).contains(&n), "{n} nodes in it");
+    }
 }
