@@ -6,6 +6,7 @@
   on them, and gets going again after spinning its wheels; before, hardly any did. They roll more freely there; the
   five cars measured need 3 to 8 m more to stop from 50 km/h. The off-road area's sand is as deep as it was.
 - A car's file can bring its own paints, by name and colour (`own_colours`).
+- The HUD's dials number what fits: a gap stays between the numbers whatever the scale.
 - A De Dion axle can have an anti-roll bar (`bar_nodes` in the car's file). A file with a bar that nothing takes hold of is now
   refused with the reason; before, the bar did nothing.
 - **La Gipippa**, a seventh car: an open 4x4 of the early 1980s with a 4.2 litre six, five gears, two live axles on leaf springs,

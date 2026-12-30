@@ -312,7 +312,7 @@ fn told(file: &str, text: &str, faults: Vec<(String, String)>) -> Result<(), Str
     if lines.is_empty() { Ok(()) } else { Err(lines.join("\n")) }
 }
 
-/// The most numbers a dial has: more would run into each other, and each is drawn.
+/// The most steps a speedometer's scale may have in a file. (The dial numbers as many of them as fit: `hud::steps_that_fit`.)
 pub const MOST_NUMBERS: f32 = 40.0;
 
 /// The speedometer's full scale and the step of its numbers [km/h]. (The rev counter's come from
