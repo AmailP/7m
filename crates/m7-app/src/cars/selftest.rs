@@ -4,7 +4,9 @@
 use super::game::{Brake, Circle, CrashGearbox, Gears, Launch, Locking, SelfTest, Slalom, Twice, Watch};
 use super::{Axle, CarKind};
 use crate::controls::shaping::RawInput;
-use crate::selftest::*;
+use crate::selftest::{
+    auto_shift, drive_path_watched, key_brake, pos2, report, run_for, speed_throttle, steer_to, trace, Checker, DriveStats, Weave,
+};
 use crate::sim::{Sim, DT};
 use m7_physics::nalgebra::{Point3, Vector3};
 use std::time::Instant;
