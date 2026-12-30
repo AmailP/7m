@@ -48,6 +48,10 @@ impl CarKind {
     pub const Paciosa: CarKind = CarKind(4);
     pub const Berta: CarKind = CarKind(5);
     pub const Gipippa: CarKind = CarKind(6);
+    pub const Lepre: CarKind = CarKind(7);
+    pub const Scatoletta: CarKind = CarKind(8);
+    pub const Zeppa: CarKind = CarKind(9);
+    pub const Codamozza: CarKind = CarKind(10);
     /// Every car read.
     pub const ALL: Every = Every;
 }
@@ -640,6 +644,10 @@ mod tests {
             (CarKind::Paciosa, "paciosa"),
             (CarKind::Berta, "berta"),
             (CarKind::Gipippa, "gipippa"),
+            (CarKind::Lepre, "lepre"),
+            (CarKind::Scatoletta, "scatoletta"),
+            (CarKind::Zeppa, "zeppa"),
+            (CarKind::Codamozza, "codamozza"),
         ];
         for (k, key) in named {
             assert_eq!(k.key(), key);

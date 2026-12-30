@@ -56,11 +56,13 @@ fn said(out: &Output) -> String {
 #[test]
 fn a_seventh_car_is_listed_and_driven() {
     let home = Home::new("drive", "camoscio", "il Camoscio");
-    // (And a vehicle that is only parked, copied: its model's root still has the name it had.)
-    let (from, to) = (Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/cars/lepre"), home.0.join("cars/coniglio"));
+    // (And a vehicle that is only parked, copied, with no car behind it: its model's root still has the name it had.)
+    let (from, to) = (Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/cars/bus"), home.0.join("cars/coniglio"));
     std::fs::create_dir_all(&to).unwrap();
-    std::fs::copy(from.join("car.ron"), to.join("car.ron")).unwrap();
-    std::fs::copy(from.join("lepre.glb"), to.join("coniglio.glb")).unwrap();
+    let parked = std::fs::read_to_string(from.join("car.ron")).unwrap();
+    assert!(parked.contains("car: \"berta\","));
+    std::fs::write(to.join("car.ron"), parked.replacen("car: \"berta\",", "", 1)).unwrap();
+    std::fs::copy(from.join("bus.glb"), to.join("coniglio.glb")).unwrap();
     let help = said(&home.run(&["--help"]));
     assert!(help.contains("prova"), "{help}");
     let out = home.run(&["--selftest"]);

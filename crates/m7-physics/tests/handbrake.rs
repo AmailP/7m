@@ -507,6 +507,74 @@ fn gipippa_handbrake_locks_the_rears_only() {
     );
 }
 
+/// The sports saloon: small drums on the rear wheels, front drive, so in gear nothing holds the rears up.
+#[test]
+fn lepre_handbrake_locks_the_rears_only() {
+    check(
+        "la Lepre",
+        &car("lepre"),
+        &[30.0, 60.0, 100.0],
+        &Bands {
+            in_gear: 0.6,
+            clutch_down: 0.6,
+            front_slip: 0.08,
+            turn_deg: 120.0,
+            decel: (0.20, 0.50),
+        },
+    );
+}
+
+/// The square-cut small hatchback: small drums on a light tail.
+#[test]
+fn scatoletta_handbrake_locks_the_rears_only() {
+    check(
+        "la Scatoletta",
+        &car("scatoletta"),
+        &[30.0, 60.0, 100.0],
+        &Bands {
+            in_gear: 0.6,
+            clutch_down: 0.6,
+            front_slip: 0.08,
+            turn_deg: 120.0,
+            decel: (0.20, 0.50),
+        },
+    );
+}
+
+/// The wedge saloon: cables to the discs on the final drive; in gear the engine holds the wheels up until the clutch lets go.
+#[test]
+fn zeppa_handbrake_locks_the_rears_only() {
+    check(
+        "la Zeppa",
+        &car("zeppa"),
+        &[30.0, 60.0, 100.0, 140.0],
+        &Bands {
+            in_gear: 1.1,
+            clutch_down: 0.6,
+            front_slip: 0.08,
+            turn_deg: 120.0,
+            decel: (0.20, 0.50),
+        },
+    );
+}
+
+/// The docked-tail hatchback: small drums on the rear wheels, front drive.
+#[test]
+fn codamozza_handbrake_locks_the_rears_only() {
+    check(
+        "la Codamozza",
+        &car("codamozza"),
+        &[30.0, 60.0, 100.0],
+        &Bands {
+            in_gear: 0.6,
+            clutch_down: 0.6,
+            front_slip: 0.08,
+            turn_deg: 120.0,
+            decel: (0.20, 0.50),
+        },
+    );
+}
+
 /// The minibus: 250 mm drums at the rear, leading and trailing shoes; rear engine and rear
 /// drive through the hub gears. The drums are on the wheels' side of the hub gears (they
 /// turn with the wheels), so the handbrake's torque is the wheels' with no ratio between.

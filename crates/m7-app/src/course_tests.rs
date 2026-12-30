@@ -1517,16 +1517,18 @@ fn off_a_windrow(kind: CarKind, lever: bool, road: bool) -> Option<f64> {
 /// unloaded driven wheel spinning or the floor carrying the car). It goes by the place:
 /// the windrows' height wanders along the way (`circuit::ROW_VARY`, and the field's 1 m
 /// cells), and where the test stands, at 629 m of the lap (0.33 m there), it is these
-/// five, the roadster getting off in 27 s; on a 0.31 m stretch at 901 m, measured before
+/// seven, the roadster getting off in 27 s; on a 0.31 m stretch at 901 m, measured before
 /// the trees were moved back from the ways, it was the roadster, the cup hatchback on
 /// slicks and the saloon. The hatchback 4x4 and the city car got off both; the open one needs its lever in. The owner's call on the
 /// lap before: it stands, R brings them back.
-const BEACHED_ASTRIDE: [&str; 5] = [
+const BEACHED_ASTRIDE: [&str; 7] = [
     "la Peperina, slicks",
     "la Peperina, road tyres",
     "la Paciosa",
     "la Berta",
     "la Gipippa, lever out",
+    "la Zeppa",
+    "la Codamozza",
 ];
 
 #[test]

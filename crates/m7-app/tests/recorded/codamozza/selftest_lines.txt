@@ -1,0 +1,6 @@
+  la Codamozza launch: 3 s full throttle -> 33.1 km/h in gear 1, at x = -68.3 m
+  la Codamozza slalom: 7 cones 10 m apart at 22 km/h in 24.2 s, peak lateral 0.62 g, off the line by up to 0.24 m, 0.01 m off the centre line after the last cone, cones touched 0
+  la Codamozza brake: 0-60 km/h in 6.4 s, stop in 17.9 m (2.1 s), heading at rest -1.1 deg (straight ahead: 0)
+  la Codamozza speed bump 30 km/h: 6.9 s, max 28.1 km/h, wheel ground max [0.060 0.060 0.060 0.060] m, peak Fz [5200 4951 4376 4182] N, underbody 0 N, end (0.5, 48.2) up 1.000, origin 0.001 m above ground
+  la Codamozza square 120 mm kerb at walking pace: 8.0 s, max 4.2 km/h, wheel ground max [0.120 0.120 0.000 0.000] m, peak Fz [4503 4276 3341 3056] N, underbody 0 N, end (88.0, 15.9) up 0.998, origin -0.070 m above ground
+  la Codamozza totals: 60.7 s simulated, max speed 60 km/h, max lat 0.62 g, lowest frame node 0.071 m, max beam strain 1.1e-4, NaN resets 0, physics faults 0
