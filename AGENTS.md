@@ -233,7 +233,8 @@ follow them; "A car's folder" in `docs/developing.md` has the format.
    period figures show that), acceleration, braking, constant-radius limit and understeer
    gradient, roll per g, lift-off and trail-braking behaviour, kinematic curves of any new
    suspension kind, an energy check, step cost beside the other cars. Bands are regression
-   bands with their period figure beside them, not fits.
+   bands with their period figure beside them, not fits. Runs flat out are driven by the driver all cars
+   share (`tests/sprint/mod.rs`), whose changes of gear take 0.84 s.
 3. **A second reader.** A physics patch is read by a separate reviewer who checks the
    figures against sources before it is committed; its findings go back as one list.
 4. **Drawing** (`models/`). Its drawing is its model file, body, cabin and

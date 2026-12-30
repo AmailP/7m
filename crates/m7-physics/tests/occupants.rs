@@ -510,7 +510,11 @@ fn driver_centre_from_the_shares() {
 #[test]
 fn the_earlier_cars_stand_without_more_time() {
     let earlier = ["la Scheggia", "il Camoscio", "la Piera", "la Peperina (road)", "la Paciosa", "la Berta", "la Gipippa"];
-    for c in cases() {
+    let cases = cases();
+    for name in earlier {
+        assert!(cases.iter().any(|c| c.name == name), "{name} is not among the cars");
+    }
+    for c in cases {
         for who in [c.default(), c.default().with_passenger()] {
             let t = Car::new(c.with(who)).info().stood_after;
             println!("{}: {t:.3} s", c.name);

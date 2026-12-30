@@ -22,6 +22,8 @@ mod built;
 mod once;
 mod par;
 use built::as_built;
+mod sprint;
+use sprint::{flat_out, with_change};
 use once::once;
 use par::par_map;
 
@@ -1307,42 +1309,6 @@ fn roll_and_transfer_in_steady_cornering() {
 
 // ---- Straight-line performance ---------------------------------------------------------
 
-/// Flat out from rest, shifting at `shift_rpm` up to `top`, with the throttle backed off to
-/// hold about 10 % slip on the driven rear wheels. Returns the shifts (gear, rpm, km/h).
-fn drive_flat_out(
-    car: &mut Car,
-    t_end: f64,
-    top: i32,
-    shift_rpm: f64,
-    mut each: impl FnMut(&Car, f64) -> bool,
-) -> Vec<(i32, f64, f64)> {
-    let mut shifts = Vec::new();
-    let mut thr: f64 = 1.0;
-    let mut last = -1.0;
-    let mut t = 0.0;
-    while t < t_end {
-        let tl = *car.telemetry();
-        let k = tl.wheels[2].kappa.max(tl.wheels[3].kappa);
-        thr = (thr + 0.04 * (0.10 - k)).clamp(0.05, 1.0);
-        let mut c = Controls {
-            throttle: thr,
-            ..Default::default()
-        };
-        if tl.rpm > shift_rpm && car.gear() >= 1 && car.gear() < top && t - last > 0.5 && idle(car)
-        {
-            c.shift_up = true;
-            shifts.push((car.gear(), tl.rpm, tl.speed * 3.6));
-            last = t;
-        }
-        car.step(DT, &c);
-        t += DT;
-        if each(car, t) {
-            break;
-        }
-    }
-    shifts
-}
-
 fn car_rolling(gear: i32, v: f64) -> Car {
     let mut car = car();
     for _ in 1..gear {
@@ -1363,12 +1329,12 @@ fn car_rolling(gear: i32, v: f64) -> Car {
 
 #[test]
 fn acceleration_top_speed_and_gears() {
-    let mut car = car();
+    let mut car = Car::new(with_change(car().params(), sprint::CHANGE));
     let lim = car.params().engine.limiter_rpm;
     let shift = lim - 300.0;
     let (mut t100, mut t400, mut v400) = (None, None, 0.0);
     let x0 = car.cg_position();
-    let shifts = drive_flat_out(&mut car, 60.0, 4, shift, |c, t| {
+    let shifts = flat_out(&mut car, shift, 4, 60.0, |c, t| {
         if t100.is_none() && c.telemetry().speed >= 100.0 / 3.6 {
             t100 = Some(t);
         }
@@ -1411,7 +1377,7 @@ fn acceleration_top_speed_and_gears() {
     let mut best: (f64, f64, i32) = (0.0, 0.0, 0);
     for top in [3, 4] {
         let mut c = car_rolling(top, 30.0);
-        drive_flat_out(&mut c, 120.0, top, 1e9, |_, _| false);
+        flat_out(&mut c, 1e9, top, 120.0, |_, _| false);
         let v = c.telemetry().speed * 3.6;
         println!(
             "  top speed in {top}: {v:.1} km/h at {:.0} rpm",
@@ -1455,9 +1421,10 @@ fn acceleration_top_speed_and_gears() {
         }
     };
     println!(
-        "0-100 km/h {t100:.1} s against the maker's {:.1} s{}",
+        "0-100 km/h {t100:.2} s against the maker's {:.1} s{}; {}",
         workings::ZERO_100,
-        miss(t100, workings::ZERO_100, 0.10)
+        miss(t100, workings::ZERO_100, 0.10),
+        sprint::range(&p, shift, 4, 100.0 / 3.6)
     );
     println!(
         "top speed {:.1} km/h against the maker's {:.0} km/h{}",

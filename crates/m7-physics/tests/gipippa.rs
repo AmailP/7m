@@ -14,6 +14,8 @@ use std::sync::Arc;
 
 mod built;
 use built::as_built;
+mod sprint;
+use sprint::{flat_out, from_rest, with_change};
 
 const DT: f64 = 0.001;
 const WB: f64 = 2.372;
@@ -217,58 +219,28 @@ fn one_wheel_up() {
     }
 }
 
-/// Flat out from where it is, changing up at `up` rpm; `each(car, t)` ends it.
-fn flat_out(car: &mut Car, up: f64, top: i32, t_end: f64, mut each: impl FnMut(&Car, f64) -> bool) {
-    let (mut t, mut last) = (0.0, -1.0);
-    while t < t_end {
-        let shift_up = car.telemetry().rpm > up && (1..top).contains(&car.gear()) && t - last > 0.6;
-        if shift_up {
-            last = t;
-        }
-        car.step(DT, &Controls { throttle: 1.0, shift_up, ..Default::default() });
-        t += DT;
-        if each(car, t) {
-            break;
-        }
-    }
-    assert_eq!(car.fault(), None);
-}
-
-/// Time to 60 mph and over a quarter mile from rest, and the speed there [s, s, mph].
-fn sprint(car: &mut Car, up: f64) -> (f64, f64, f64) {
-    let (mut to_60, mut quarter, mut x) = (None, None, 0.0);
-    flat_out(car, up, 4, 40.0, |c, t| {
-        let v = c.telemetry().speed;
-        x += v * DT;
-        if to_60.is_none() && v > 60.0 * MPH {
-            to_60 = Some(t);
-        }
-        if x > 402.336 {
-            quarter = Some((t, v / MPH));
-        }
-        quarter.is_some()
-    });
-    let (quarter, mph) = quarter.unwrap();
-    (to_60.unwrap(), quarter, mph)
-}
-
 /// Beside a period test of a 1982 car: 0-60 mph 13.7 s, quarter mile 19.0 s at 71 mph (its final drive and tyres are not
-/// stated). Once with the game's quick changes and once with a driver's, 0.8 s without drive (assumed), which is the fair
-/// comparison: the quarter mile then agrees within 3 %. The time to 60 mph hangs on where the driver changes, which the test does
-/// not say: at 4000 rpm third gear lasts past 60 and she is 1.4 s quick; at 3600 the change into fourth comes just before it.
+/// stated). Once with the game's quick changes and once with a driver's (`sprint::CHANGE`), which is the fair comparison: the
+/// quarter mile then agrees within 3 %. The time to 60 mph hangs on where the driver changes, which the test does not say: at
+/// 4000 rpm third gear lasts past 60 and she is quick, a miss; at 3600 the change into fourth comes just before it.
 #[test]
 fn acceleration_beside_the_period_test() {
-    let (to_60, quarter, mph) = sprint(&mut car(), 4000.0);
-    println!("the game's changes: 0-60 mph {to_60:.1} s, quarter mile {quarter:.1} s at {mph:.0} mph");
+    let sprint = |p: &CarParams, up: f64| {
+        let (to_60, quarter, v) = from_rest(p, up, 4, 60.0 * MPH, 402.336);
+        (to_60, quarter, v / MPH)
+    };
+    let p = params();
+    let (to_60, quarter, mph) = sprint(&p, 4000.0);
+    println!("the game's changes: 0-60 mph {to_60:.2} s, quarter mile {quarter:.2} s at {mph:.1} mph");
     assert!((10.5..12.0).contains(&to_60) && (17.8..19.0).contains(&quarter), "{to_60} {quarter}");
-    let mut p = params();
-    p.driveline.upshift_cut = 0.8;
-    let (to_60, quarter, mph) = sprint(&mut Car::new(p.clone()), 4000.0);
-    println!("a driver's changes: 0-60 mph {to_60:.1} s (13.7), quarter mile {quarter:.1} s at {mph:.0} mph (19.0 at 71)");
+    let driver = with_change(&p, sprint::CHANGE);
+    let (to_60, quarter, mph) = sprint(&driver, 4000.0);
+    let range = sprint::range(&p, 4000.0, 4, 60.0 * MPH);
+    println!("a driver's changes: 0-60 mph {to_60:.2} s (13.7), quarter mile {quarter:.2} s at {mph:.1} mph (19.0 at 71); {range}");
     assert!((quarter / 19.0 - 1.0).abs() < 0.03 && (mph / 71.0 - 1.0).abs() < 0.03, "{quarter} {mph}");
-    assert!((11.8..13.2).contains(&to_60), "{to_60}");
-    let (early, quarter, mph) = sprint(&mut Car::new(p), 3600.0);
-    println!("changing at 3600 rpm: 0-60 mph {early:.1} s, quarter mile {quarter:.1} s at {mph:.0} mph");
+    assert!((11.4..12.8).contains(&to_60), "{to_60}");
+    let (early, quarter, mph) = sprint(&driver, 3600.0);
+    println!("changing at 3600 rpm: 0-60 mph {early:.2} s, quarter mile {quarter:.2} s at {mph:.1} mph");
     assert!((early / 13.7 - 1.0).abs() < 0.05 && (quarter / 19.0 - 1.0).abs() < 0.03, "{early} {quarter}");
 }
 

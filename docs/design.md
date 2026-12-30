@@ -302,13 +302,13 @@ trim is only for the tests.
   0.4, St Venant alone, to 2.7, fully restrained; a stated partial value, not measured);
   the race car's 28 mm bar inside adds 4.8 kNm/rad.
 
-Against the published figures (road car): 0-100 km/h 11.2 s (maker 10.9 s, a magazine's
+Against the published figures (road car): 0-100 km/h 11.9 s (maker 10.9 s, a magazine's
 12.7 s); top speed 191 km/h at 5200 rpm in 5th against the published 178-180, a miss of
 7 %: the published Cd and area with the published power through this driveline do not
 reproduce it (it would need Cd about 0.42); turning circle 10.2 m (published 10.3); stop
 from 100 km/h 43.6 m (no published figure); in a full-pedal stop the rear wheels lock
 after the fronts and stay locked (the production load-sensing rear valve is not
-modelled). Race car (no figures to compare; the model's): 0-100 km/h 7.8 s, top speed 213
+modelled). Race car (no figures to compare; the model's): 0-100 km/h 8.8 s, top speed 213
 km/h at 6620 rpm in 5th (power-limited; above the 180-210 km/h band set before, for the
 same reason), stop from 100 km/h 35.6 m (1.10 g); in full-pedal stops the fronts lock and
 no rear wheel does, the lighter one's load touching zero for a moment in the slower
@@ -421,9 +421,9 @@ centre 2.80 m ahead of the axle and 0.42 m up: anti-squat 78 % at ride height, r
 wind-up is kinematic: its pinion angle turns 0.20 deg nose-down per 10 mm of bump (−0.79
 deg at 30 mm, +0.44 at −30 mm). No camber change in heave (a rigid axle).
 
-Against the published figures: 0-100 km/h 10.9 s (maker 11.5 s: 5 % quicker); top speed
+Against the published figures: 0-100 km/h 11.5 s (maker 11.5 s); top speed
 176 km/h at 5650 rpm in 4th against the maker's 173 km/h (+1.8 %, a hit), power-limited
-below the assumed valve-train limit; quarter mile 17.9 s (no figure found); gear speeds
+below the assumed valve-train limit; quarter mile 18.1 s (no figure found); gear speeds
 at 6000 rpm 52, 96, 139, 190 km/h; turning circle 10.5 m (published 10.6). No measured
 figures were found for the rest; the model's: stop from 100 km/h 44.5 m (0.88 g), the
 fronts lock first, the body pitching 3.9 deg nose-down (no anti-dive); on a 40 m radius
@@ -603,8 +603,8 @@ efficiency of 0.853 it was 110 km/h, +4.9 %); climbing at the gross mass 32.3 %,
 within 10 % (with 0.853: 29.1, 13.8, 7.8 and 3.3 %, 4th then the miss); the hand figures
 before running were 26.5, 13.3, 6.7 and 3.4 % at 0.85. The gross load is placed within
 both axle limits (930 / 1135 kg; the first placing put 1166 kg on the 1150 kg rear axle).
-Turning circle 11.96 m. No period times were found: 0-50 km/h 7.0 s, 0-80 km/h 16.4 s,
-quarter mile 23.4 s (hand 0-80 about 20 s). The rest has no published figure: stop from 80
+Turning circle 11.96 m. No period times were found: 0-50 km/h 7.2 s, 0-80 km/h 17.0 s,
+quarter mile 23.5 s (hand 0-80 about 20 s). The rest has no published figure: stop from 80
 km/h 32.3 m (0.78 g). The brakes' 65 % front is under the ideal 69 % at about 0.75 g, so a
 progressively pressed pedal (nothing to full in 4 s,
 `progressive_pedal_which_wheels_lock_first`) takes the right rear past 50 % slip first at
@@ -675,8 +675,8 @@ the car with a 75 kg driver, every figure with the kind of its source beside it;
 - Weak or estimated: the springs' rates (25.2 / 37.5 kN/m a spring, an owner's calculation and a retailer's answer), the dampers'
   rates, the leaves' resistance to twist (2080 / 3970 Nm/rad; the estimate runs from 1050 to 3470 and from 2180 to 6110), the
   drag link's height and length, the drag area, the tyres' grip (il Camoscio's off-road set, scaled to the size).
-- What comes out, beside the period's figures: 0-60 mph in 12.3 s with a driver's gear changes at 4000 rpm (13.7; changing at 3600 the change into fourth falls
-  just before 60 mph, and it is 13.7 with the quarter mile in 19.3; the test does not say where its driver changed), a quarter mile in 19.1 s at
+- What comes out, beside the period's figures: 0-60 mph in 12.0 s with a driver's gear changes at 4000 rpm (13.7; changing at 3600 the change into fourth falls
+  just before 60 mph, and it is 13.1 with the quarter mile in 19.1; the test does not say where its driver changed), a quarter mile in 18.9 s at
   71 mph (19.0 at 71), a turning circle of 11.3 m (10.9), the moment of inertia in roll 7 % high.
 - Without a period figure to hold them to: top speed 147 km/h in fourth and 142 in fifth, about 0.65 to 0.75 g on a constant
   steer, 14 to 15 degrees of roll per g, tips over sideways at 41 degrees, climbs 70 % on dry tarmac in low and 40 % on

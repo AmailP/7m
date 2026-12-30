@@ -29,8 +29,8 @@
 // Not fitted: the front anti-roll bar, standard with the hard top alone (manual). Not found: spring rates, damper rates, a drag
 // coefficient, axle weights and the low range's loss in any factory source; the manual was searched whole for the first two.
 //
-// Known misses: 0-60 mph in 12.3 s with a driver's gear changes at 4000 rpm, against 13.7 (at 3600 rpm the change into fourth falls
-// just before 60 and it is 13.7; where the test's driver changed is not known); the turning circle 3 % wide; the moment of
+// Known misses: 0-60 mph in 12.0 s with a driver's gear changes at 4000 rpm, against 13.7 (at 3600 rpm the change into fourth falls
+// just before 60 and it is 13.1; where the test's driver changed is not known); the turning circle 3 % wide; the moment of
 // inertia in roll 7 % high. No measured handling was found to hold her bends to (tests/gipippa.rs).
 //
 // Metres, kilograms, newtons, seconds unless a line says otherwise. X forward, Y up, Z right, from the ground at
