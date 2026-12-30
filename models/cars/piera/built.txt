@@ -1,6 +1,6 @@
 blender 5.3.1
-in   3980a42279fe68f84c006616b22bc8985d960237f1df3a1b5060148397513f27  models/build.sh
-in   0237760f71379d18d4fd415a6866dad27671a7a527dd89b27a99254f3633cea5  models/cars/piera/build/001-rebuild-clean.py
+in   9395fb68e7d0e2f9e2b83e88932cfe2c80e8bde6c8a3ccbb7c735aa0dbb99fcc  models/build.sh
+in   ce9aaaad4df61958e346273d6a4720a0a8630b19fbb8ccc5d95f6714638ced9d  models/cars/piera/build/001-rebuild-clean.py
 in   743efc5548f661531218d9bf36035b9470f50c9f336bc0fb11fa831dd393ff0e  models/cars/piera/build/002-folded-cloth.py
 in   a50b8b4b9e49b1f169fda31e317353c910fe831647c93eddb124583a018bb83b  models/cars/piera/build/003-trim.py
 in   c5eade512f75780a29a49b386473997cc66b62f8d80a88b550287dbff1d189db  models/cars/piera/build/004-export.py
@@ -16,4 +16,4 @@ in   288477a99d443595915f9e7a68a1fa5e3b3cb1ddd78b5b21e7011565b1029310  models/sh
 in   9e733999d1eea928cf88a716d687987707b9300773ee1fa282095e28d7019232  models/shared/people.py
 in   7acadadc4abb6c64003f29c6b9582972ed014845487b0d048a5ea84b1f9ae8ea  models/shared/start.py
 card e90f8339d17cffb7d4d7c84c3c1dd9b97d807f312364457dff054ed7a413a466  models/cars/piera/README.md
-out  2699f2d6de984d7322d8c244179a84613f3a418fa1c1d4b24fb622f2acb0854e  assets/cars/piera/piera.glb
+out  b1ce998b43d7b049cea05083b7ea1e32668f23b88c915630512cf4afc8346f31  assets/cars/piera/piera.glb

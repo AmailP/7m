@@ -8,6 +8,7 @@
             order: 1,
             // It is the minibus's shell: a file of the minibus's that is tried (`--models`) is parked as it.
             car: "berta",
+            // The width is across the panels, as la Berta's is; the published 1.75 m is over the bumpers.
             size: (4.28, 1.72, 1.94),
             wheelbase: 2.40,
             track: (1.37, 1.36),

@@ -1,5 +1,5 @@
-//! The self-test's lines, held: `7m --selftest` must print the lines saved in
-//! `data/selftest-lines.txt`, apart from its wall-clock times and the files it names.
+//! The self-test's lines, held: `7m --selftest` must print the lines saved, each car's in
+//! `recorded/<key>/selftest_lines.txt` and the rest in `data/selftest-lines.txt`, apart from its wall-clock times and the files it names.
 //! The lot's record must leave them as they are (`docs/superpowers/specs/
 //! 2026-12-24-lot-on-bricks-design.md`); so must every change that is not meant to change
 //! a car. Meant for `--release`, as the project's checks run it: the whole self-test runs
@@ -10,14 +10,35 @@
 //! elsewhere. They are checked letter by letter there; elsewhere each number with a decimal
 //! point may be one unit of its last digit away, and the rest is the same.
 //!
-//! A new car adds its lines at the end: write the file again with
-//! `M7_WRITE_SELFTEST=1 cargo test --release -p m7-app --test selftest_lines` on a macOS
-//! arm64 machine, and see in the diff that only the new car's lines came.
+//! A new car brings its own file: `M7_RECORD_SELFTEST=<key> cargo test --profile quick -p m7-app --test
+//! selftest_lines -- the_self_test_prints_the_saved_lines` writes it on a macOS arm64 machine (`all`: every car's).
 
 use std::process::Command;
 
 #[path = "../../m7-physics/tests/common/near.rs"]
 mod near;
+#[path = "../../m7-physics/tests/common/folders.rs"]
+mod folders;
+#[path = "common/recorded.rs"]
+mod recorded;
+
+use recorded::{CONTROLS, DRAWN, SELFTEST};
+
+/// Where the cars' lines stand among the rest.
+const CARS_HERE: &str = "(the cars)";
+
+/// The printed lines of the car `key`: from the first that begins with the name it is shown by to the next car's. The first car's
+/// have no name before them, and stand after the title.
+fn of_car<'a>(got: &'a [String], cars: &[folders::Folder], key: &str) -> &'a [String] {
+    let from = |i: usize| match i {
+        0 => Some(1),
+        _ if i == cars.len() => got.iter().position(|l| l.starts_with("  models: ")),
+        _ => got.iter().position(|l| l.starts_with(&format!("  {} ", cars[i].label))),
+    };
+    let i = cars.iter().position(|c| c.key == key).unwrap();
+    let from = |i| from(i).unwrap_or_else(|| panic!("no lines of the car after {}", cars[i - 1].key));
+    &got[from(i)..from(i + 1)]
+}
 
 /// A line as compared: the wall-clock part of a timing line cut out
 /// ("... 41.7 s simulated in 1.23 s wall (456x real time), ..." -> "... 41.7 s simulated,
@@ -60,20 +81,26 @@ fn the_self_test_prints_the_saved_lines() {
         String::from_utf8_lossy(&out.stderr)
     );
     let got: Vec<String> = text.lines().filter_map(kept).collect();
-    let saved = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/selftest-lines.txt");
-    if std::env::var("M7_WRITE_SELFTEST").as_deref() == Ok("1") {
+    let cars = folders::driven();
+    let [file] = SELFTEST.files else { unreachable!() };
+    if let Some(keys) = SELFTEST.asked() {
         assert!(
             near::EXACT_HERE,
             "the saved lines are written on a macOS arm64 build only"
         );
-        std::fs::write(saved, got.join("\n") + "\n").unwrap();
+        for key in &keys {
+            SELFTEST.write(key, file, of_car(&got, &cars, key));
+        }
         return;
     }
-    let want: Vec<String> = std::fs::read_to_string(saved)
-        .expect("the saved lines")
-        .lines()
-        .map(str::to_string)
-        .collect();
+    let (of_cars, missing) = SELFTEST.lines(file);
+    assert!(missing.is_empty(), "{missing:#?}");
+    let rest = include_str!("data/selftest-lines.txt")
+        .replace("CARS", &cars.len().to_string())
+        .replace("PARKED", &folders::parked_kinds().to_string());
+    let mut want: Vec<String> = rest.lines().map(str::to_string).collect();
+    let here = want.iter().position(|l| l == CARS_HERE).unwrap();
+    want.splice(here..here + 1, of_cars);
     let mut diff = Vec::new();
     for i in 0..got.len().max(want.len()) {
         let (g, w) = (got.get(i), want.get(i));
@@ -95,6 +122,26 @@ fn the_self_test_prints_the_saved_lines() {
         "the self-test's lines differ from the saved ones:\n{}",
         diff.join("\n")
     );
+}
+
+/// Every car has its recorded files, and every folder of them is a car's: said in a moment, before the tests that take long.
+#[test]
+fn every_car_has_its_recorded_files() {
+    let cars = folders::driven();
+    let mut bad = Vec::new();
+    for car in &cars {
+        for of in [&CONTROLS, &DRAWN, &SELFTEST] {
+            let files = of.files.iter().filter(|f| !recorded::folder().join(&car.key).join(f).is_file());
+            bad.extend(files.map(|f| of.missing(&car.key, f)));
+        }
+    }
+    for entry in std::fs::read_dir(recorded::folder()).unwrap() {
+        let name = entry.unwrap().file_name().to_string_lossy().into_owned();
+        if !name.starts_with('.') && !cars.iter().any(|c| c.key == name) {
+            bad.push(format!("tests/recorded/{name} is of no car"));
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
 /// What the comparison elsewhere lets through and what it does not.

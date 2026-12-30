@@ -1,0 +1,8 @@
+  la Paciosa launch: 3 s full throttle -> 37.6 km/h in gear 1, at x = -66.9 m, rear wheel slip up to 4.82 (over 0.3 for 0.24 s); traction aid off: 31.2 km/h, slip up to 11.95 (over 0.3 for 1.64 s)
+  la Paciosa gears: changing up at 3200 rpm on 0.7 throttle, into 1 at 0 km/h, 2 at 26 km/h, 3 at 49 km/h, 4 at 72 km/h; 72 km/h in fourth after 9.5 s and 106 m; stopped 25 m further on (brake key), 0.0 km/h at the end
+  la Paciosa slalom: 7 cones 10 m apart at 23 km/h in 23.1 s, peak lateral 0.71 g, off the line by up to 0.27 m, 0.01 m off the centre line after the last cone, cones touched 0
+  la Paciosa brake: 0-80 km/h in 7.5 s, stop in 31.4 m (2.7 s), wheels locked (FL FR RL RR) [1, 1, 1, 1] in the order FL at 0.17 s, FR at 0.17 s, RR at 0.44 s, RL at 1.11 s, heading at rest -0.4 deg (straight ahead: 0)
+  la Paciosa constant radius 16 m: held up to 0.87 g within 1 m of the line, at most 3.0 m wide; the run ended on its 45 s limit, not by running 4 m wide; inside rear wheel slip up to 0.19 (at 0.81 g; over 0.3 for 0.0 s)
+  la Paciosa speed bump 30 km/h: 7.3 s, max 28.4 km/h, wheel ground max [0.060 0.060 0.060 0.060] m, peak Fz [6444 6143 6467 6159] N, underbody 0 N, end (1.1, 48.2) up 1.000, origin 0.001 m above ground
+  la Paciosa square 120 mm kerb at walking pace, front wheels: 8.0 s, max 4.4 km/h, wheel ground max [0.120 0.120 0.000 0.000] m, peak Fz [5430 5066 3665 2987] N, underbody 0 N, end (88.0, 15.7) up 0.999, origin -0.059 m above ground
+  la Paciosa totals: 130.0 s simulated, max speed 80 km/h, max lat 0.87 g, lowest frame node 0.033 m, max beam strain 1.2e-4, NaN resets 0, physics faults 0

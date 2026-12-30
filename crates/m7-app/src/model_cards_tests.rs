@@ -31,9 +31,6 @@ const OWED: [(&str, &[&str]); 9] = [
 
 const FAMILIES: [&str; 4] = ["cars", "people", "trees", "landmarks"];
 
-/// Built from their sources but not kept: the game does not have these cars yet.
-const NOT_KEPT: [&str; 2] = ["zeppa", "scatoletta"];
-
 fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
@@ -180,10 +177,7 @@ fn every_model_has_its_card() {
         let owed = OWED.iter().find(|o| o.0 == c.key).map_or(&[][..], |o| o.1);
         assert_eq!(c.credits, owed, "{}: the credits it owes", c.folder);
     }
-    let mut files: Vec<String> = (cards.iter())
-        .filter(|c| !NOT_KEPT.contains(&c.key.as_str()))
-        .map(Card::file)
-        .collect();
+    let mut files: Vec<String> = cards.iter().map(Card::file).collect();
     files.sort();
     assert_eq!(files, finished());
 }
@@ -207,10 +201,7 @@ fn fingerprint(built: &str) -> String {
 #[test]
 fn every_finished_file_says_what_it_is() {
     let mut wrong = Vec::new();
-    for c in cards()
-        .iter()
-        .filter(|c| !NOT_KEPT.contains(&c.key.as_str()))
-    {
+    for c in &cards() {
         let bytes = std::fs::read(root().join(c.file())).unwrap();
         let length = u32::from_le_bytes(bytes[12..16].try_into().unwrap()) as usize;
         let json: serde_json::Value = serde_json::from_slice(&bytes[20..20 + length]).unwrap();

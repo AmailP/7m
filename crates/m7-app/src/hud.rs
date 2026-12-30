@@ -237,6 +237,48 @@ pub(crate) fn ring_mark(
     });
 }
 
+/// The ring the dials' numbers stand on, by its radius, and the size of the numbers [px].
+const NUMBERS_R: f32 = 60.0;
+const NUMBERS_PX: f32 = 14.0;
+
+/// Where the number of `v` stands on a dial to `max`: right and down of the face's centre [px]. (The scale runs clockwise from 45 degrees
+/// under 9 o'clock.)
+fn number_at(v: f32, max: f32) -> Vec2 {
+    let a = (-45.0 + 270.0 * (v / max).clamp(0.0, 1.0)).to_radians();
+    -NUMBERS_R * Vec2::new(a.cos(), a.sin())
+}
+
+/// The steps of a dial's marks and of its numbers: the ones asked for where the numbers fit, else the next round step (1, 2, 2.5, 4
+/// or 5 times a power of ten) whose numbers do and are written without rounding, one that ends on the scale's end before one that
+/// does not, with four marks to a number, five at 2.5 and 5. Numbers fit when a gap stays between every two neighbours where they
+/// stand, beside or above each other: a quarter of their size, the usual space between words (our choice). A character of the font
+/// takes 0.6 of its size, of which a zero leaves 0.065 blank on either side, and its tallest digit is 0.73 high (the font's own
+/// figures).
+fn steps_that_fit(max: f32, minor: f32, major: f32, number: &impl Fn(f32) -> String) -> (f32, f32) {
+    let fits = |step: f32| {
+        let width = |v: f32| (0.6 * number(v).len() as f32 - 0.13) * NUMBERS_PX;
+        let clear = |(v, next): (f32, f32)| {
+            let apart = (number_at(next, max) - number_at(v, max)).abs();
+            let between = apart - Vec2::new(0.5 * (width(v) + width(next)), 0.73 * NUMBERS_PX);
+            between.max_element() >= 0.25 * NUMBERS_PX
+        };
+        let last = (max / step + 1e-3).floor() as i32;
+        (0..last).map(|k| (k as f32 * step, (k + 1) as f32 * step)).all(clear)
+    };
+    if fits(major) {
+        return (minor, major);
+    }
+    // (2.5 written in whole numbers would read 2, 5, 8)
+    let written = |v: f32| number(v).parse::<f32>().unwrap_or(f32::NAN);
+    let exact = |step: f32| 2.0 * written(step) == written(2.0 * step);
+    let decade = 10f32.powf(major.log10().floor());
+    let round = (0..8).flat_map(|d| [(1.0, 4.0), (2.0, 4.0), (2.5, 5.0), (4.0, 4.0), (5.0, 5.0)].map(|(m, marks)| (m * decade * 10f32.powi(d), marks)));
+    let wide: Vec<_> = round.filter(|&(step, _)| step > major && fits(step) && exact(step)).take(4).collect();
+    let ends = |step: f32| (max / step - (max / step).round()).abs() < 1e-3;
+    let chosen = wide.iter().find(|(step, _)| *step <= max && ends(*step)).or(wide.first());
+    chosen.map_or((max, max), |&(step, marks)| (step / marks, step))
+}
+
 /// One round gauge in the classic style: black face, light rim, white ticks and numbers
 /// on a 270 deg sweep, a red sector from `red_from`. Returns the face, for the needle and
 /// the read-outs.
@@ -252,9 +294,7 @@ fn gauge(
     marker: impl Component,
 ) -> Entity {
     let (white, dim) = (WHITE, DIM);
-    // (A scale's end may come from another file than its step: no more numbers than a dial holds.)
-    let wider = (max / major / crate::cars::game::MOST_NUMBERS).max(1.0);
-    let (minor, major) = (minor * wider, major * wider);
+    let (minor, major) = steps_that_fit(max, minor, major, &number);
     let angle = |v: f32| -45.0 + 270.0 * (v / max).clamp(0.0, 1.0);
     let mut face = gauge_face(p);
     face.with_children(|d| {
@@ -265,7 +305,7 @@ fn gauge(
                 r += max / 80.0;
             }
         }
-        let n = (max / minor).round() as i32;
+        let n = (max / minor + 1e-3).floor() as i32;
         for k in 0..=n {
             let v = k as f32 * minor;
             let is_major = (v / major).fract().abs() < 1e-3;
@@ -279,14 +319,13 @@ fn gauge(
             );
         }
         // Numbers on a ring inside the ticks.
-        let m = (max / major).round() as i32;
+        let m = (max / major + 1e-3).floor() as i32;
         for k in 0..=m {
             let v = k as f32 * major;
             let label = number(v);
-            let a = angle(v).to_radians();
-            // Angle measured clockwise from 9 o'clock (the face is 174 px inside the rim).
-            let (x, y) = (87.0 - 60.0 * a.cos(), 87.0 - 60.0 * a.sin());
-            let w = 8.4 * label.len() as f32;
+            // (the face is 174 px inside the rim)
+            let Vec2 { x, y } = number_at(v, max) + 87.0;
+            let w = 0.6 * NUMBERS_PX * label.len() as f32;
             d.spawn((
                 Node {
                     position_type: PositionType::Absolute,
@@ -294,7 +333,7 @@ fn gauge(
                     top: px(y - 9.0),
                     ..default()
                 },
-                text(&label, 14.0, white),
+                text(&label, NUMBERS_PX, white),
             ));
         }
         // Unit, under the hub.
@@ -1588,6 +1627,33 @@ fn update_control_hud(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A gap stays between a dial's numbers whatever its scale, and a step that leaves one is kept: the speedometers and rev counters
+    /// of the game's cars are numbered as their files say.
+    #[test]
+    fn a_dial_has_the_numbers_that_fit() {
+        let speed = |v: f32| format!("{v:.0}");
+        for k in crate::cars::CarKind::ALL {
+            let d = k.dials();
+            let steps = (d.speedo_major / 4.0, d.speedo_major);
+            assert_eq!(steps_that_fit(d.speedo_max, d.speedo_major / 4.0, d.speedo_major, &speed), steps, "{k:?}");
+            assert_eq!(steps_that_fit(d.tacho_max, 500.0, 1000.0, &|v| speed(v / 1000.0)), (500.0, 1000.0), "{k:?}");
+        }
+        for (max, step) in [(200.0, 20.0), (250.0, 25.0), (240.0, 40.0)] {
+            assert_eq!(steps_that_fit(max, step / 4.0, step, &speed), (step / 4.0, step), "to {max}");
+        }
+        for (max, asked, step) in [(240.0, 20.0, 40.0), (300.0, 20.0, 50.0), (260.0, 20.0, 40.0), (320.0, 20.0, 40.0), (400.0, 20.0, 40.0), (400.0, 10.0, 40.0), (90.0, 2.0, 10.0), (45.0, 2.0, 5.0)] {
+            let (marks, given) = steps_that_fit(max, asked / 4.0, asked, &speed);
+            println!("to {max} by {asked}: numbers every {given}, marks every {marks}");
+            assert_eq!(given, step, "to {max} by {asked}");
+        }
+        assert_eq!(steps_that_fit(22500.0, 500.0, 1000.0, &|v| speed(v / 1000.0)).1, 2000.0);
+        // A scale's end far from its step (another file's), as the longest a file may name and beyond.
+        for (max, asked) in [(800.0, 20.0), (9000.0, 20.0)] {
+            let (marks, given) = steps_that_fit(max, asked / 4.0, asked, &speed);
+            assert!(max / given <= 12.0 && max / marks <= 60.0, "to {max}: {given} {marks}");
+        }
+    }
 
     /// The top bar's lines are dark by day, and light on a dark ground once the sun is down.
     #[test]

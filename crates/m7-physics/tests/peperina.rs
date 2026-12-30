@@ -26,6 +26,8 @@ mod built;
 mod once;
 mod par;
 use built::as_built;
+mod sprint;
+use sprint::{flat_out, with_change};
 use once::once;
 use par::{par_map, par_map_with};
 
@@ -725,32 +727,6 @@ fn suspension_at_the_wheel_and_roll_stiffness_split() {
 
 // ---- Straight-line performance ---------------------------------------------------------
 
-/// Flat out from rest, shifting at `shift_rpm` up to `top`, with the throttle backed off to
-/// hold about 10 % slip on the driven front wheels. Returns the shifts (gear, rpm, km/h).
-fn drive_flat_out(car: &mut Car, t_end: f64, top: i32, shift_rpm: f64, mut each: impl FnMut(&Car, f64) -> bool) -> Vec<(i32, f64, f64)> {
-    let mut shifts = Vec::new();
-    let mut thr: f64 = 1.0;
-    let mut last = -1.0;
-    let mut t = 0.0;
-    while t < t_end {
-        let tl = *car.telemetry();
-        let k = tl.wheels[0].kappa.max(tl.wheels[1].kappa);
-        thr = (thr + 0.04 * (0.10 - k)).clamp(0.05, 1.0);
-        let mut c = Controls { throttle: thr, ..Default::default() };
-        if tl.rpm > shift_rpm && car.gear() >= 1 && car.gear() < top && t - last > 0.5 && idle(car) {
-            c.shift_up = true;
-            shifts.push((car.gear(), tl.rpm, tl.speed * 3.6));
-            last = t;
-        }
-        car.step(DT, &c);
-        t += DT;
-        if each(car, t) {
-            break;
-        }
-    }
-    shifts
-}
-
 fn car_rolling(trim: Trim, gear: i32, v: f64) -> Car {
     let mut car = trim_car(trim);
     for _ in 1..gear {
@@ -767,10 +743,10 @@ fn car_rolling(trim: Trim, gear: i32, v: f64) -> Car {
 /// and the resistances at the top speed.
 fn performance(trim: Trim) -> (f64, f64, f64) {
     let name = trim_name(trim);
-    let mut car = trim_car(trim);
+    let mut car = Car::new(with_change(trim_car(trim).params(), sprint::CHANGE));
     let shift = car.params().engine.limiter_rpm - 300.0;
     let mut t100 = None;
-    let shifts = drive_flat_out(&mut car, 40.0, 5, shift, |c, t| {
+    let shifts = flat_out(&mut car, shift, 5, 40.0, |c, t| {
         if t100.is_none() && c.telemetry().speed >= 100.0 / 3.6 {
             t100 = Some(t);
         }
@@ -788,7 +764,7 @@ fn performance(trim: Trim) -> (f64, f64, f64) {
     let mut best: (f64, f64, i32) = (0.0, 0.0, 0);
     for top in [4, 5] {
         let mut c = car_rolling(trim, top, 30.0);
-        drive_flat_out(&mut c, 90.0, top, 1e9, |_, _| false);
+        flat_out(&mut c, 1e9, top, 90.0, |_, _| false);
         let v = c.telemetry().speed * 3.6;
         println!("  top speed in {top}: {v:.1} km/h at {:.0} rpm", c.telemetry().rpm);
         if v > best.0 {
@@ -801,7 +777,7 @@ fn performance(trim: Trim) -> (f64, f64, f64) {
     let fz = car.info().total_mass * p.gravity - q * (p.aero.cla_front + p.aero.cla_rear);
     let rr = 0.5 * fz * (p.tyre_front.rolling_resistance + p.tyre_rear.rolling_resistance);
     println!(
-        "  at {:.1} km/h ({:.0} rpm in {}): drag {:.0} N ({:.1} kW), rolling resistance {:.0} N ({:.1} kW), total {:.1} kW at the wheels; 0-100 km/h {t100:.1} s",
+        "  at {:.1} km/h ({:.0} rpm in {}): drag {:.0} N ({:.1} kW), rolling resistance {:.0} N ({:.1} kW), total {:.1} kW at the wheels; 0-100 km/h {t100:.2} s; {}",
         best.0,
         best.1,
         best.2,
@@ -809,7 +785,8 @@ fn performance(trim: Trim) -> (f64, f64, f64) {
         drag * v / 1e3,
         rr,
         rr * v / 1e3,
-        (drag + rr) * v / 1e3
+        (drag + rr) * v / 1e3,
+        sprint::range(&p, shift, 5, 100.0 / 3.6)
     );
     (t100, best.0, best.1)
 }

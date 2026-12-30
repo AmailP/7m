@@ -5,6 +5,9 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
+#[path = "../../m7-physics/tests/common/folders.rs"]
+mod folders;
+
 /// A player's folder of this test's own with the car "prova" in it, a copy of `of`: gone when
 /// dropped.
 struct Home(PathBuf);
@@ -53,17 +56,19 @@ fn said(out: &Output) -> String {
 #[test]
 fn a_seventh_car_is_listed_and_driven() {
     let home = Home::new("drive", "camoscio", "il Camoscio");
-    // (And a vehicle that is only parked, copied: its model's root still has the name it had.)
-    let (from, to) = (Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/cars/lepre"), home.0.join("cars/coniglio"));
+    // (And a vehicle that is only parked, copied, with no car behind it: its model's root still has the name it had.)
+    let (from, to) = (Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/cars/bus"), home.0.join("cars/coniglio"));
     std::fs::create_dir_all(&to).unwrap();
-    std::fs::copy(from.join("car.ron"), to.join("car.ron")).unwrap();
-    std::fs::copy(from.join("lepre.glb"), to.join("coniglio.glb")).unwrap();
+    let parked = std::fs::read_to_string(from.join("car.ron")).unwrap();
+    assert!(parked.contains("car: \"berta\","));
+    std::fs::write(to.join("car.ron"), parked.replacen("car: \"berta\",", "", 1)).unwrap();
+    std::fs::copy(from.join("bus.glb"), to.join("coniglio.glb")).unwrap();
     let help = said(&home.run(&["--help"]));
     assert!(help.contains("prova"), "{help}");
     let out = home.run(&["--selftest"]);
     let text = said(&out);
     assert!(out.status.success(), "{text}");
-    assert!(text.contains("8 cars and 9 parked kinds"), "{text}");
+    assert!(text.contains(&format!("{} cars and {} parked kinds", folders::driven().len() + 1, folders::parked_kinds() + 2)), "{text}");
     assert!(!text.contains("left out"), "{text}");
     let lines = |key: &str, label: &str| -> Vec<String> {
         let of = |l: &&str| l.contains(key) || l.contains(label);

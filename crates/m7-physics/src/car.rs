@@ -198,6 +198,8 @@ pub struct CarInfo {
     pub front_camber_deg: [f64; 3],
     /// Road-wheel steer angle of the front right wheel at full lock [deg].
     pub full_lock_deg: f64,
+    /// How long the car was given to come to a stand after its settling [s]: 0 for one that stood already.
+    pub stood_after: f64,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -1268,7 +1270,7 @@ impl Model {
         let br = &p.brakes;
         let bcap: [f64; 4] = std::array::from_fn(|w| {
             let axle = w / 2;
-            let pedal = inp.brake * if axle == 0 { br.front_max } else { br.rear_max };
+            let pedal = if axle == 0 { inp.brake * br.front_max } else { br.rear_torque(inp.brake, 0.5 * (x[S + 2] + x[S + 3])) };
             if axle == br.handbrake_axle {
                 pedal + inp.handbrake * br.handbrake_max + rr_cap[w]
             } else {
@@ -1883,6 +1885,11 @@ const ABOARD_SETTLE_PERIODS: f64 = 6.0;
 /// ride frequency): keeps the build finite for a set-up with next to no spring rate.
 const ABOARD_SETTLE_MAX: f64 = 10.0;
 
+/// How long a car that still moves as it is built gets to come to a stand, and how long it has to stand, so that the
+/// turning point of a swing is not taken for one [s] (assumed: some 3 ride periods, and a third of one).
+const STILL_WITHIN: f64 = 3.0;
+const STILL_FOR: f64 = 0.3;
+
 impl Car {
     /// Build the FEM frame, its modes, the suspension and drivetrain, set the spring
     /// perches for design ride height, and settle the car at rest on the ground. The
@@ -2072,7 +2079,7 @@ impl Car {
             params.drive.transfer.as_ref().map(|t| final_inst(1 - driven_axle, &t.drive, t.input_axis, &mut flex)),
         ];
         let arbs: [Option<ArbInst>; 2] = [0, 1].map(|axle| {
-            params.axle(axle).anti_roll_nodes().map(|names| {
+            params.axle(axle).suspension.anti_roll_nodes().map(|names| {
                 let own = params.axle(axle).own_anti_roll().map(|(pts, k)| {
                     let a = [wheel_at[2 * axle].0, wheel_at[2 * axle + 1].0];
                     ([pts[0] - asm[a[0]].cg0, pts[1] - asm[a[1]].cg0], [pts[0].y, pts[1].y], k)
@@ -2292,6 +2299,7 @@ impl Car {
             sprung_inertia: i_s,
             cg,
             design_loads,
+            stood_after: 0.0,
             frame_tube_mass: frame.tube_mass,
             frame_panel_mass: frame.panel_mass,
             frame_nodes: frame.nodes.len(),
@@ -2417,6 +2425,21 @@ impl Car {
             let time = (ABOARD_SETTLE_PERIODS / ride).min(ABOARD_SETTLE_MAX);
             for _ in 0..(time / dt).round() as usize {
                 car.step(dt, &free);
+            }
+        }
+        // A wheel on a trailing arm moves fore and aft with its travel: where the springs were set to another height, its
+        // tyre is wound up by the brakes above and the car springs back as they let go. It is given the time to
+        // come to a stand; one that stands already is not touched.
+        if !car.stands_still() {
+            let steps = |t: f64| (t / dt).round() as usize;
+            let mut still = 0;
+            for _ in 0..steps(STILL_WITHIN) {
+                car.step(dt, &free);
+                car.info.stood_after += dt;
+                still = if car.stands_still() { still + 1 } else { 0 };
+                if still >= steps(STILL_FOR) || car.fault.is_some() {
+                    break;
+                }
             }
         }
         car.time = 0.0;
@@ -2997,7 +3020,7 @@ impl Car {
                 return Err(format!("could not build the car: {msg}"));
             }
         };
-        if !new.x.iter().all(|v| v.is_finite()) || new.velocity().norm() > 1e-2 || new.angular_velocity().norm() > 1e-2 {
+        if !new.x.iter().all(|v| v.is_finite()) || !new.stands_still() {
             return Err("the new set-up does not settle".into());
         }
         let (o, or) = (&self.x, &self.rest);
@@ -3040,6 +3063,11 @@ impl Car {
         new.step_inputs_telemetry();
         *self = new;
         Ok(())
+    }
+
+    /// Slower than 1 cm/s and 0.01 rad/s.
+    fn stands_still(&self) -> bool {
+        self.velocity().norm() <= 1e-2 && self.angular_velocity().norm() <= 1e-2
     }
 
     fn check_finite(&self) -> bool {

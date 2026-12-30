@@ -15,6 +15,8 @@ use std::sync::Arc;
 
 mod built;
 use built::as_built;
+mod sprint;
+use sprint::{flat_out, with_change};
 
 const DT: f64 = 0.001;
 
@@ -57,33 +59,6 @@ fn roll_pitch(car: &Car) -> (f64, f64) {
     let z = r * Vector3::z();
     let x = r * Vector3::x();
     ((-z.y).asin(), x.y.asin())
-}
-
-/// Shift up near the fuel cut; throttle held so that the driven wheels' slip stays near
-/// 0.08 (a driver feeling for grip). Returns the speeds at the shifts [km/h].
-fn drive_flat_out(car: &mut Car, t_end: f64, top: i32, mut each: impl FnMut(&Car, f64) -> bool) -> Vec<(i32, f64, f64)> {
-    let mut shifts = Vec::new();
-    let mut thr: f64 = 1.0;
-    let mut last = -1.0;
-    let mut t = 0.0;
-    let driven: Vec<usize> = if car.transfer_engaged() { vec![0, 1, 2, 3] } else { vec![0, 1] };
-    while t < t_end {
-        let tl = *car.telemetry();
-        let k = driven.iter().map(|&w| tl.wheels[w].kappa).fold(f64::MIN, f64::max);
-        thr = (thr + 0.04 * (0.08 - k)).clamp(0.05, 1.0);
-        let mut c = Controls { throttle: thr, ..Default::default() };
-        if tl.rpm > 5800.0 && car.gear() >= 1 && car.gear() < top && t - last > 0.5 {
-            c.shift_up = true;
-            shifts.push((car.gear(), tl.rpm, tl.speed * 3.6));
-            last = t;
-        }
-        car.step(DT, &c);
-        t += DT;
-        if each(car, t) {
-            break;
-        }
-    }
-    shifts
 }
 
 #[test]
@@ -356,9 +331,9 @@ fn engine_table_matches_the_factory_chart() {
 /// 0-100 km/h [s] and top speed [km/h] on a tyre set, printing the gear speeds, and the
 /// drag and rolling-resistance forces and powers at the top speed.
 fn performance(set: &str) -> (f64, f64) {
-    let mut car = car_on(set);
+    let mut car = Car::new(with_change(car_on(set).params(), sprint::CHANGE));
     let mut t100 = None;
-    let shifts = drive_flat_out(&mut car, 40.0, 5, |c, t| {
+    let shifts = flat_out(&mut car, 5800.0, 5, 40.0, |c, t| {
         if t100.is_none() && c.telemetry().speed >= 100.0 / 3.6 {
             t100 = Some(t);
         }
@@ -383,7 +358,7 @@ fn performance(set: &str) -> (f64, f64) {
     let mut best: (f64, f64) = (0.0, 0.0);
     for top in [4, 5] {
         let mut c = car_rolling(set, top);
-        drive_flat_out(&mut c, 90.0, top, |_, _| false);
+        flat_out(&mut c, 5800.0, top, 90.0, |_, _| false);
         let v = c.telemetry().speed * 3.6;
         println!("  top speed in {top}th: {v:.1} km/h at {:.0} rpm", c.telemetry().rpm);
         if v > best.0 {
@@ -408,7 +383,8 @@ fn performance(set: &str) -> (f64, f64) {
         p.tyre_front.rolling_resistance,
         (drag + rr) * v / 1e3
     );
-    println!("  0-100 km/h {t100:.1} s, top speed {:.1} km/h (period: 18.1 s, 134-135 km/h)", best.0);
+    let range = sprint::range(car_on(set).params(), 5800.0, 5, 100.0 / 3.6);
+    println!("  0-100 km/h {t100:.2} s, top speed {:.1} km/h (period: 18.1 s, 134-135 km/h); {range}", best.0);
     (t100, best.0)
 }
 
@@ -444,14 +420,17 @@ fn braking(set: &str) -> (f64, f64) {
         car.set_motion(Vector3::new(100.0 / 3.6, 0.0, 0.0), Vector3::zeros());
         let x0 = car.cg_position();
         let mut t = 0.0;
-        let mut locked = false;
+        let mut locked = None;
         while car.telemetry().speed > 0.05 && t < 15.0 {
             car.step(DT, &Controls { brake: pedal, ..Default::default() });
-            locked |= car.telemetry().wheels.iter().any(|w| w.spin_speed.abs() < 0.5 && car.telemetry().speed > 3.0);
+            if locked.is_none() && car.telemetry().speed > 3.0 {
+                locked = car.telemetry().wheels.iter().position(|w| w.spin_speed.abs() < 0.5);
+            }
             t += DT;
         }
         let d = (car.cg_position() - x0).norm();
-        println!("{} pedal {pedal:.1}: {d:.1} m in {t:.2} s{}", name(set), if locked { ", wheels locked" } else { "" });
+        let first = locked.map_or(String::new(), |w| format!(", {} locks first", ["front left", "front right", "rear left", "rear right"][w]));
+        println!("{} pedal {pedal:.1}: {d:.1} m in {t:.2} s, mean {:.2} g{first}", name(set), (100.0f64 / 3.6).powi(2) / (2.0 * d * 9.81));
         if d < best.0 {
             best = (d, pedal);
         }
@@ -919,7 +898,7 @@ fn low_grip_climb_needs_the_lever_in() {
 }
 
 /// The alternative road-pattern set, for comparison: the same manoeuvres, with
-/// regression-guard bands around its current values (0-100 km/h 17.3 s, top speed
+/// regression-guard bands around its current values (0-100 km/h 18.2 s, top speed
 /// 140.8 km/h, 44.2 m from 100 km/h, understeer 0.49 deg/g, limit 0.83 g), not a
 /// validation.
 #[test]
@@ -935,7 +914,7 @@ fn road_tyre_set_for_comparison() {
         name(set)
     );
     assert!((136.0..145.0).contains(&top), "top {top}");
-    assert!((16.3..18.3).contains(&t100), "0-100 {t100}");
+    assert!((17.2..19.2).contains(&t100), "0-100 {t100}");
     assert!((40.0..48.0).contains(&d), "stop {d}");
     assert!((0.4..0.6).contains(&k), "understeer {k}");
     assert!((0.79..0.87).contains(&ay), "limit {ay}");

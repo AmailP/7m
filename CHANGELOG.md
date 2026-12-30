@@ -5,6 +5,22 @@
 - Beaches are a thin layer of loose sand over firm, damp sand, no longer loose sand without a bottom. Every car pulls away
   on them, and gets going again after spinning its wheels; before, hardly any did. They roll more freely there; the
   five cars measured need 3 to 8 m more to stop from 50 km/h. The off-road area's sand is as deep as it was.
+- **Four more cars**, eleven in all: **la Lepre**, a small sports saloon of 1972, and **la Codamozza**, a small hatchback of 1989 with a
+  cut-off tail, which so far stood parked at the roadside; **la Scatoletta**, a plain box-shaped hatchback of 1980; and **la Zeppa**, a
+  wedge-shaped V6 saloon of 1987 with her gearbox at the rear axle. Each has two or three engines (L), two sizes of tyre and
+  paints of her own.
+- A car's file can bring its own paints, by name and colour (`own_colours`).
+- La Piera's floor no longer reaches out through her front wheels.
+- La Peperina has five doors, as the car her weight is taken from, and the lining over her windscreen no longer shows outside. She
+  touches things a little differently and drives as before.
+- La Berta has the doors and the louvres she was missing: a cab door each side, two side doors on the right, louvres high on the
+  rear quarters.
+- The HUD's dials number what fits: a gap stays between the numbers whatever the scale. La Zeppa's speedometer to 240 km/h is numbered every 40, as la Scheggia's is.
+- **The valve in the rear brake line** works as the part does: full pressure up to a cut-in, a share of the rise beyond it, and on la Lepre
+  a cut-in that follows the load on the rear axle. La Lepre, la Scatoletta, la Zeppa, la Codamozza and la Gipippa have it. On a light
+  pedal la Gipippa's rear brakes do more than before, at full pedal less. A car's file says it with `rear_valve`.
+- A De Dion axle can have an anti-roll bar (`bar_nodes` in the car's file). A file with a bar that nothing takes hold of is now
+  refused with the reason; before, the bar did nothing.
 - **La Gipippa**, a seventh car: an open 4x4 of the early 1980s with a 4.2 litre six, five gears, two live axles on leaf springs,
   rear drive and a lever with three places, 2WD, 4WD and 4WD low (X or J). She has any of the sixteen paints and a setup of her own,
   `highway`. The low range goes in and out below 5 km/h with the clutch open.
@@ -14,6 +30,8 @@
   the lever in the axles then fought each other.
 - Houses in the country where OpenStreetMap has none: the game can show those of an open technical map, once the world's
   bricks carry them. Every house OpenStreetMap has stays.
+- The hill villages of Tusa and Pettineo, on ground made from a surveyed map where no lidar was flown: places for G and
+  `--at Tusa`, `--at Pettineo`, once the world's bricks carry them.
 - Make a race of your own on the roads: on the course map (Cmd-F, or Ctrl-F on Windows and Linux) press N, click the start, the
   splits, the finish and the cones, and the game finds the way between them. T puts you in its start box to try it, Cmd-S saves it
   among your races. The list and a card at the finish of the try say the next step each time. The list has the region's races, yours to be opened, the game's as copies. Races from one place to another only: laps are not there yet.
@@ -24,7 +42,7 @@
 - What a car touches walls, posts, other cars and kerbs with is measured from its model, no longer typed in beside it. Hits come out a
   little different, and la Scheggia's rear wheels now climb a square kerb of 12 cm on which her floor used to hang. Mirrors and plates
   do not count.
-- The vehicles that are only parked (il Bus, la Lepre, la Codamozza) are folders in `cars/` too, and each car's file says
+- The vehicles that are only parked are folders in `cars/` too, and each car's file says
   how often it is parked, where and in which colours. The look of the suspension's links and la Piera's cloth roof,
   as it folds back and with the light it lets in, are in the model files; closed, the cloth now covers the whole opening: a
   slot behind the windscreen is gone. No car is named in the game's code any more, and a test holds that. The tuning
@@ -142,6 +160,9 @@
 - The rock under Arco's castle has its own trees, from the Province's lidar: olives over the slope, rows of cypresses below the keep, and round trees. The slope
   between it and the first houses has olives and cypresses too. It comes with a
   set of scene bricks that has the folder `overrides/`.
+- No tree or bush stands on a cliff any more, on every real road: none where the ground is steeper than 60 degrees. Some were the
+  cliff's own height, which the lidar shows as a tree's; the real ones on such faces go with them, as the game's ground cannot tell them
+  apart. The surveyed trees of Arco's castle rock stay where the survey has them.
 - The limestone round Arco and Riva is pale, as it is there, and the paved ground between the houses is about as dark as the lanes' stone. It comes with a
   set of scene bricks that has the folder `overrides/`. Everywhere else the ground looks as before.
 - For developers: `overrides/ours/trees.ron` says which kinds of tree grow in an area, in what shares and up to which height; a places' file gives trees one by one from a

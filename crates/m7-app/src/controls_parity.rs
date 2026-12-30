@@ -18,17 +18,17 @@
 //! test of its own (`the_sim_fills_the_cars_side_as_the_cases_do`) and by the
 //! case `SHIFTS`, which runs through `shape_input` itself.
 //!
-//! **The record** is `controls_parity.json`: per car and case the 64-bit FNV-1a hash of
+//! **The record** is a file for each car, `tests/recorded/<key>/controls_parity.json`: per car and case the 64-bit FNV-1a hash of
 //! every tick's `Controls` (the f64 bits), and for diagnosis the values at `SAMPLES` and at
-//! the end, rounded to six decimals. A deliberate change of the shaping records it anew:
-//! `M7_RECORD_CONTROLS_PARITY=1 cargo test --release -p m7-app -- controls_parity`.
+//! the end, rounded to six decimals. A deliberate change of the shaping records it anew, and a new car its own:
+//! `M7_RECORD_CONTROLS=<key> cargo test --profile quick -p m7-app --bin 7m -- todays_shaping_is_reproduced` (`all`: every car's).
 //! The hashes are of a macOS build on Apple silicon: the shaping uses `powf`, `atan`, `cos`,
 //! `exp_m1` and `ln_1p` of the system's maths library, which differs in the last digits
 //! elsewhere (as for the roadster's regression trace), so they are compared there alone.
 //!
-//! **On every system** the same traces are held within a tolerance too: `controls_values.txt`
-//! has, per car and case, the averages of every tick's `Controls` (`near.rs`), written with
-//! the record, or alone with `M7_RECORD_CONTROLS_VALUES=1`. `wheel_to_steer` is plain arithmetic: its hash holds everywhere.
+//! **On every system** the same traces are held within a tolerance too: `controls_values.txt`,
+//! beside it, has per car and case the averages of every tick's `Controls` (`near.rs`), written with
+//! the record. `wheel_to_steer` is plain arithmetic: its hash holds everywhere.
 
 use crate::cars::CarKind;
 use crate::controls::settings::Settings;
@@ -36,19 +36,17 @@ use crate::controls::shaping::curve::{Control, Curve, Response};
 use crate::controls::shaping::{Aids, RawInput};
 use crate::controls::{slip_rate_of, CarSide, Controller, Scripted};
 use crate::near::{differs, Kept, Near, EXACT_HERE};
+use crate::recorded::CONTROLS;
 use crate::sim::{Sim, DT};
 use crate::sim_car::SimCar;
 use crate::wheel::{wheel_to_steer, WheelSettings};
 use m7_physics::{Car, Controls};
 use serde_json::Value;
-use std::fmt::Write;
+use std::collections::HashMap;
 
-const RECORDED: &str = include_str!("controls_parity.json");
-const FILE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src/controls_parity.json");
+/// `wheel_to_steer`'s grid, which is no car's (`wheel_grid`).
+const WHEEL_GRID: u64 = 0x6bc0168f98285b75;
 
-/// The same traces as averages, one line each: words, the two averages, car | case.
-const VALUES: &str = include_str!("controls_values.txt");
-const VALUES_FILE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src/controls_values.txt");
 /// How far those averages may be, of values between -1 and 1. A portable maths library in
 /// place of macOS's moved 113 of the 518 hashes, no value by more than 3.3e-16 (measured on
 /// 25 December 2026); this is thirty times that (assumed margin). One tick of the longest
@@ -1015,37 +1013,25 @@ fn everything() -> (Traces, u64) {
     (all, wheel_grid())
 }
 
-/// The file's text: one line per car and case.
-fn to_text(all: &Traces, wheel: u64) -> String {
-    let mut s = String::from("{\n");
-    let _ = writeln!(
-        s,
-        "\"about\": \"Recorded by controls_parity.rs on macOS, Apple silicon. Rows: steer, throttle, brake, clutch, handbrake at ticks {SAMPLES:?} and at the end.\","
-    );
-    let _ = writeln!(s, "\"wheel_to_steer\": \"{wheel:016x}\",");
-    s += "\"cases\": [\n";
-    for (i, (car, case, t)) in all.iter().enumerate() {
-        let end = if i + 1 == all.len() { "" } else { "," };
-        let rows = serde_json::to_string(&t.rows()).unwrap();
-        let _ = writeln!(
-            s,
-            "{{\"car\": \"{car}\", \"case\": \"{case}\", \"hash\": \"{:016x}\", \"rows\": {rows}}}{end}",
-            t.hash
-        );
-    }
-    s += "]\n}\n";
-    s
+/// The cases of one car, those of its variants too ("scheggia, long rack").
+fn of_car<'a>(all: &'a Traces, key: &'a str) -> impl Iterator<Item = &'a (String, String, Trace)> {
+    all.iter().filter(move |(car, ..)| car.split(',').next() == Some(key))
 }
 
-/// What differs between the recorded text and these traces, one line each.
-fn differences(recorded: &str, all: &Traces, wheel: u64) -> Vec<String> {
-    let v: Value = serde_json::from_str(recorded).expect("controls_parity.json");
+/// The record's lines, one per case.
+fn record_lines<'a>(all: impl Iterator<Item = &'a (String, String, Trace)>) -> Vec<String> {
+    let line = |(car, case, t): &(String, String, Trace)| {
+        let rows = serde_json::to_string(&t.rows()).unwrap();
+        format!("{{\"car\": \"{car}\", \"case\": \"{case}\", \"hash\": \"{:016x}\", \"rows\": {rows}}}", t.hash)
+    };
+    all.map(line).collect()
+}
+
+
+/// What differs between the records and these traces, one line each.
+fn differences(old: &[Value], all: &Traces) -> Vec<String> {
     let mut out = Vec::new();
-    if v["wheel_to_steer"].as_str() != Some(&format!("{wheel:016x}")) {
-        out.push("wheel_to_steer's grid".to_string());
-    }
     let empty = Vec::new();
-    let old = v["cases"].as_array().unwrap_or(&empty);
     let is = |r: &Value, car: &str, case: &str| r["car"] == car && r["case"] == case;
     for (car, case, t) in all {
         let Some(r) = old.iter().find(|r| is(r, car, case)) else {
@@ -1082,14 +1068,13 @@ fn differences(recorded: &str, all: &Traces, wheel: u64) -> Vec<String> {
     out
 }
 
-/// The averages' file: one line per car and case.
-fn values_text(all: &Traces) -> String {
-    let mut s = String::new();
-    for (car, case, t) in all {
+/// The averages' lines: words, the two averages, car | case.
+fn value_lines<'a>(all: impl Iterator<Item = &'a (String, String, Trace)>) -> Vec<String> {
+    let line = |(car, case, t): &(String, String, Trace)| {
         let (words, [a, b]) = t.near.kept();
-        let _ = writeln!(s, "{words:016x} {a:?} {b:?} {car} | {case}");
-    }
-    s
+        format!("{words:016x} {a:?} {b:?} {car} | {case}")
+    };
+    all.map(line).collect()
 }
 
 /// `figures` with the full lock `n` of its last digits away.
@@ -1101,19 +1086,16 @@ fn lock_moved(figures: &Figures, n: i64) -> Figures {
     }
 }
 
-/// What is beyond the tolerance between the averages' file and these traces of `cars`, for the
+/// What is beyond the tolerance between the averages' lines and these traces of `cars`, for the
 /// full lock as it is and within `LOCK_DIGITS` of it.
-fn beyond_tolerance(recorded: &str, all: &Traces, cars: &[(String, Figures)]) -> Vec<String> {
+fn beyond_tolerance(recorded: &[String], all: &Traces, cars: &[(String, Figures)]) -> Vec<String> {
     let line = |l: &str| -> (Kept, String) {
         let v: Vec<&str> = l.splitn(4, ' ').collect();
         let n = |k: usize| v[k].parse::<f64>().unwrap();
         let words = u64::from_str_radix(v[0], 16).unwrap();
         ((words, [n(1), n(2)]), v[3].to_string())
     };
-    let was: Vec<_> = recorded.lines().map(line).collect();
-    if was.len() != all.len() {
-        return vec![format!("{} traces, recorded {}", all.len(), was.len())];
-    }
+    let was: HashMap<String, Kept> = recorded.iter().map(|l| line(l)).map(|(was, name)| (name, was)).collect();
     let cases = cases();
     let near_the_lock = |i: usize, was: Kept| {
         let Some((_, figures)) = cars.get(i / cases.len()) else {
@@ -1125,19 +1107,19 @@ fn beyond_tolerance(recorded: &str, all: &Traces, cars: &[(String, Figures)]) ->
             differs(t.near.kept(), was, TOLERANCE).is_none()
         })
     };
-    let of = |(i, ((car, case, t), (was, name))): (
-        usize,
-        (&(String, String, Trace), &(Kept, String)),
-    )| {
+    let of = |(i, (car, case, t)): (usize, &(String, String, Trace))| {
         let here = format!("{car} | {case}");
-        if here != *name {
-            return Some(format!("{here}: recorded in its place: {name}"));
-        }
-        differs(t.near.kept(), *was, TOLERANCE)
-            .filter(|_| !near_the_lock(i, *was))
+        let Some(&was) = was.get(&here) else {
+            return Some(format!("{here}: not recorded"));
+        };
+        differs(t.near.kept(), was, TOLERANCE)
+            .filter(|_| !near_the_lock(i, was))
             .map(|e| format!("{here}: {e}"))
     };
-    all.iter().zip(&was).enumerate().filter_map(of).collect()
+    let mut out: Vec<String> = all.iter().enumerate().filter_map(of).collect();
+    let run = |name: &&String| all.iter().any(|(car, case, _)| **name == format!("{car} | {case}"));
+    out.extend(was.keys().filter(|n| !run(n)).map(|n| format!("{n}: recorded, but no longer run")));
+    out
 }
 
 /// A lock a last digit away is another system's and passes; one a millionth away, or a
@@ -1145,7 +1127,7 @@ fn beyond_tolerance(recorded: &str, all: &Traces, cars: &[(String, Figures)]) ->
 #[test]
 fn a_locks_last_digits_are_no_change() {
     let cars: Vec<_> = cars().into_iter().filter(|(k, _)| k == "gipippa").collect();
-    let recorded = values_text(&traces(&cars, today));
+    let recorded = value_lines(traces(&cars, today).iter());
     let moved = |f: &dyn Fn(&Figures) -> Figures| -> Vec<String> {
         let there: Vec<_> = cars.iter().map(|(k, c)| (k.clone(), f(c))).collect();
         beyond_tolerance(&recorded, &traces(&there, today), &there)
@@ -1170,32 +1152,36 @@ fn a_locks_last_digits_are_no_change() {
 #[test]
 fn todays_shaping_is_reproduced() {
     let (all, wheel) = everything();
-    if std::env::var("M7_RECORD_CONTROLS_VALUES").is_ok_and(|v| v == "1") {
-        assert!(EXACT_HERE && differences(RECORDED, &all, wheel).is_empty());
-        std::fs::write(VALUES_FILE, values_text(&all)).unwrap();
-        return;
-    }
-    if std::env::var("M7_RECORD_CONTROLS_PARITY").is_ok_and(|v| v == "1") {
+    let [parity, values] = CONTROLS.files else { unreachable!() };
+    if let Some(keys) = CONTROLS.asked() {
         assert!(EXACT_HERE, "recorded on a macOS arm64 build only");
-        std::fs::write(FILE, to_text(&all, wheel)).unwrap();
-        std::fs::write(VALUES_FILE, values_text(&all)).unwrap();
-        println!("recorded {} traces in {FILE}", all.len());
-        for (car, figures) in cars() {
-            println!("{car}: {figures:?}");
+        for key in &keys {
+            let mut record = record_lines(of_car(&all, key));
+            let last = record.len() - 1;
+            record[..last].iter_mut().for_each(|l| l.push(','));
+            CONTROLS.write(key, parity, &[vec!["[".into()], record, vec!["]".into()]].concat());
+            CONTROLS.write(key, values, &value_lines(of_car(&all, key)));
         }
         return;
     }
-    let mut bad = beyond_tolerance(VALUES, &all, &cars());
+    let (recorded, mut bad) = CONTROLS.lines(values);
+    bad.extend(beyond_tolerance(&recorded, &all, &cars()));
     if EXACT_HERE {
-        bad.extend(differences(RECORDED, &all, wheel));
+        let mut old: Vec<Value> = Vec::new();
+        for kind in CarKind::ALL {
+            match CONTROLS.read(kind.key(), parity) {
+                Ok(text) => old.extend(serde_json::from_str::<Vec<Value>>(&text).unwrap_or_else(|e| panic!("{}: {e}", kind.key()))),
+                Err(e) => bad.push(e),
+            }
+        }
+        bad.extend(differences(&old, &all));
     }
-    let grid = format!("\"wheel_to_steer\": \"{wheel:016x}\"");
-    assert!(RECORDED.contains(&grid), "wheel_to_steer's grid");
+    assert_eq!(wheel, WHEEL_GRID, "wheel_to_steer's grid: {wheel:#018x}");
     assert!(
         bad.is_empty(),
         "{} of {} traces differ from the recorded ones:\n{}",
         bad.len(),
-        all.len() + 1,
+        all.len(),
         bad.join("\n")
     );
 }

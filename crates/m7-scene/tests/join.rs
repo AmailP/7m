@@ -1563,7 +1563,8 @@ fn a_lane_between_two_streets_has_no_step() {
 #[test]
 fn what_stands_on_a_bank_cut_back_is_set_down_or_left_out() {
     let m = middle(cell());
-    let bank = |p: P2| 10.0 + (3.0 * (p[1] - m[1] - 7.0)).clamp(0.0, 25.0);
+    // (up to a shelf 12 m over the road, level where they stand: on the bank itself nothing does)
+    let bank = |p: P2| 10.0 + (3.0 * (p[1] - m[1] - 7.0)).clamp(0.0, 12.0);
     let mut g = ground(cell(), |p| Some(bank(p)), |_| 0.0, |_| None);
     let at = |x: f64, z: f64| [m[0] + x, m[1] + z];
     g.tops = (0..12).map(|i| { let p = at(60.0 + 6.0 * i as f64, 12.0); Top { i: (p[0] / NODE) as i64, k: (p[1] / NODE) as i64, dm: 40, low: false } }).collect();
@@ -2917,6 +2918,11 @@ fn the_smaller_area_has_the_word() {
 /// Two bricks side by side in a wood of tall tops, each with its own ground and the rim of the other's, and the
 /// trees of ours that both are given; (their line's place, their scenes)
 fn both(trees: &Trees) -> (P2, [Scene; 2]) {
+    both_on(|_| 20.0, trees)
+}
+
+/// The same on ground of this height by how far a place lies from the line's place.
+fn both_on(h: impl Fn(P2) -> f64, trees: &Trees) -> (P2, [Scene; 2]) {
     let a = cell();
     let ([x, z], other) = east_side(a);
     let map = Brick { land: vec![Land { kind: land::TREES, tags: Tags::default(), rings: vec![ring([x - 200.0, z - 200.0], [x + 200.0, z + 200.0])] }], ..Default::default() };
@@ -2924,7 +2930,7 @@ fn both(trees: &Trees) -> (P2, [Scene; 2]) {
     let maps = [(a, &parts[0]), (other, &parts[1])];
     let f = frame_of(a);
     let of = |c: Cell| {
-        let mut g = ground(c, |_| Some(20.0), |_| 0.0, |_| None);
+        let mut g = ground(c, |p| Some(h([p[0] - x, p[1] - z])), |_| 0.0, |_| None);
         let node = [x, z].map(|v| (v / NODE).round() as i64);
         let all = (-20..20).flat_map(|k| (-20..20).map(move |i| Top { k: node[1] + 5 * k, i: node[0] + 5 * i, dm: 120, low: false }));
         g.tops = all.filter(|t| f.cell(t.i as f64 * NODE, t.k as f64 * NODE, c.level) == c).collect();
@@ -3021,4 +3027,61 @@ fn a_listed_tree_by_the_line_between_two_bricks_is_in_both() {
     assert_eq!(olives(&a, 45.0).len(), 9);
     assert_eq!(at_the_line(&a, x, 45.0), at_the_line(&b, x, 45.0));
     assert!(olives(&a, 85.0).len() < 17 && olives(&b, 85.0).len() < 17, "past its margin a brick has none");
+}
+
+/// How many trees of each source stand on a hillside that rises 60 m to the south as steeply as this (rise over run): tall
+/// tops, bushes, what grows where something flat stands, listed trees and an orchard's rows, each in a strip of its own.
+fn on_a_slope(rise: f64) -> [usize; 5] {
+    const STRIPS: [P2; 5] = [[0.0, 40.0], [60.0, 100.0], [120.0, 160.0], [180.0, 220.0], [240.0, 280.0]];
+    let m = middle(cell());
+    let within = |p: P2, n: usize| (STRIPS[n][0]..=STRIPS[n][1]).contains(&p[0]) && (10.0..=46.0).contains(&p[1]);
+    let of = |p: P2| [p[0] - m[0], p[1] - m[1]];
+    let hill = |p: P2| 20.0 + rise * of(p)[1].clamp(0.0, 60.0);
+    let mut g = ground(cell(), |p| Some(hill(p)), |p| if within(of(p), 2) { 6.0 } else { 0.0 }, |p| within(of(p), 2).then(|| hill(p) + 6.0));
+    let node = m.map(|v| (v / NODE) as i64);
+    let tops = |n: usize, dm: u32, low: bool| (1..=3).flat_map(move |k| (0..=3).map(move |i| Top { k: node[1] + 6 * k, i: node[0] + STRIPS[n][0] as i64 / 2 + 2 + 5 * i, dm, low }));
+    g.tops = tops(0, 60, false).chain(tops(1, 15, true)).collect();
+    let rows = Land { kind: land::ORCHARD, tags: Tags::default(), rings: vec![ring([m[0] + STRIPS[4][0], m[1] + 10.0], [m[0] + STRIPS[4][1], m[1] + 46.0])] };
+    let map = Brick { land: vec![rows], ..Default::default() };
+    let mine: Vec<(P2, f64, u8)> = (0..8).map(|i| ([184.0 + 4.0 * i as f64, 14.0 + 4.0 * i as f64], 6.0, 6)).collect();
+    let b = join::Base::new(cell(), Records { maps: &[(cell(), &map)], ground: &g, rims: &[], past: Vec::new(), bricks: [cell()].into(), clear: &[] });
+    let b = b.with_trees(listed([STRIPS[3][0], 10.0], [STRIPS[3][1], 46.0], &mine));
+    let (edge, inner) = (b.edge(), b.inner());
+    let all = trees_of(&b.scene(inner, &[&edge]));
+    // (a tree stands up to a metre and a half off its strip)
+    std::array::from_fn(|n| all.iter().filter(|t| (STRIPS[n][0] - 5.0..STRIPS[n][1] + 5.0).contains(&t.0[0])).count())
+}
+
+/// Whatever a tree comes from, it stands on a slope and not on a wall (35 and 70 degrees); a list's trees alone do.
+#[test]
+fn no_tree_stands_on_a_wall_but_a_lists() {
+    let [tall, low, grown, listed, rows] = on_a_slope(0.7);
+    assert!((tall, low, listed) == (12, 12, 8) && grown > 10 && rows > 30, "{tall} {low} {grown} {listed} {rows}");
+    assert_eq!(on_a_slope(2.75), [0, 0, 0, 8, 0]);
+}
+
+/// The figure: 60 degrees, a rise of 1.73 m a metre.
+#[test]
+fn a_wall_begins_at_60_degrees() {
+    let tall = |rise: f64| on_a_slope(rise)[0];
+    assert_eq!((tall(1.70), tall(1.76)), (12, 0));
+}
+
+/// Two bricks say the same of a tree by their line, on a wall that runs across it and on the slope under it: on the wall
+/// a list's trees stand in both and no top beside them does.
+#[test]
+fn a_wall_over_two_bricks_has_a_lists_trees_alone_in_both() {
+    let face = |p: P2| 20.0 + 0.7 * p[1].clamp(-60.0, 0.0) + 2.75 * p[1].clamp(0.0, 60.0);
+    let ([x, z], _) = east_side(cell());
+    let outline = vec![[x - 30.0, z - 60.0], [x + 30.0, z - 60.0], [x + 30.0, z + 60.0], [x - 30.0, z + 60.0]];
+    let trees: Vec<(P2, f64, u8)> = (-5..=5).map(|i| ([x + 5.0 * i as f64, z + 10.0 * i as f64 + 5.0], 6.0, 6)).collect();
+    for (ours, on_the_wall) in [(Trees::default(), 0), (Trees { lists: vec![TreeList { outline, trees }], ..Default::default() }, 6)] {
+        let (_, [a, b]) = both_on(face, &ours);
+        let (a, b) = (at_the_line(&a, x, 40.0), at_the_line(&b, x, 40.0));
+        assert_eq!(a, b);
+        let between = |from: f64, to: f64| a.iter().filter(|t| (from..to).contains(&(t.p[2] as f64 - z))).collect::<Vec<_>>();
+        assert!(between(-56.0, -4.0).len() > 5, "{}", between(-56.0, -4.0).len());
+        let wall = between(4.0, 56.0);
+        assert!(wall.len() == on_the_wall && wall.iter().all(|t| t.kind == 6), "{wall:?}");
+    }
 }

@@ -4,16 +4,17 @@
 # Axes: nose to -Y, Z up, metres, +X the car's left (the driver's side). Origin on the ground, mid-wheelbase.
 #
 # Figures and their basis
-#   factory dimension sheet (type approval drawing): length 4.330, wheelbase 2.510, width 1.630,
-#     height 1.400, track 1.365 front / 1.358 rear (steel wheels), steering wheel 0.383 across,
+#   homologation form of such a car: wheelbase 2.510, tracks 1.396 / 1.382, overhangs 0.865 / 1.045, width 1.678, rims 6.5 x 14.
+#   factory dimension sheet of the narrow sister (type approval drawing): height 1.400, steering wheel 0.383 across,
 #     heights on the sheet's end views: 0.700 top of the lamp band, 0.375 the apron's lamps, 0.780 top of the tail band.
-#   read off the sheet's side view by proportion (+-2 cm): overhangs 0.847 / 0.973, bonnet edge 0.70, scuttle 0.92,
+#   read off that sheet's side view by proportion (+-2 cm): bonnet edge 0.70, scuttle 0.92,
 #     roof's front edge at y -0.26, its rear edge at y +1.19, rear window's foot at y +1.74 and z 1.045,
 #     boot's rear edge z 1.03, waist 0.92 rising to 0.95, arch radius 0.335, door lines, bumper and lamp bands.
-#   ASSUMED: tyre 185/70 R13 (radius 0.295, section 0.185; the sheet gives the rims only, 5.5J x 13),
-#     underside 0.21 (the sheet's side view reads between 0.20 and 0.30), wheel-housing inner wall 0.50,
-#     the whole cabin (seats, dashboard, dials: speedometer to 220 km/h, rev counter to 8000 rpm), the driver's
-#     eye (0.36, 0.13, 1.10), the lever's pivot. The car has no physics and no entry in the game yet.
+#   the tyre by its size, 195/60 R14: radius 0.295, section 0.195.
+#   read off the homologation form's photograph by proportion: the rear apron's lower edge, level with the wheels' centres: 0.30.
+#   ASSUMED: the front apron and the skirts between the arches (in the body's colour), underside 0.21, wheel-housing inner wall
+#     0.50, the whole cabin (seats, dashboard, dials: speedometer to 240 km/h, rev counter to 8000 rpm), the driver's
+#     eye (0.36, 0.13, 1.10), the lever's pivot.
 import sys, os, math
 exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "shared", "helpers.py")).read())
 from mathutils import Matrix
@@ -22,12 +23,16 @@ CAR = "zeppa"
 T = .035                       # wall of the shell
 G = .010                       # groove
 YF, YR = -1.255, 1.255         # wheel centres
-TF, TR = 1.365, 1.358          # tracks
-RW, WW = .295, .0925           # tyre radius, half section
+TF, TR = 1.396, 1.382          # tracks
+RW, WW = .295, .0975           # tyre radius, half section
 RA = .335                      # arch radius
+# The wheels as `m7_physics::Car` stands on them at rest, seen from this model (left, back, up), and how far the outward left end
+# of each axle lies back and up of its right one, over a metre. From `assets/cars/zeppa/car.ron`: a change there moves them.
+WHEELS = {"wheel_fl": (.69802, -1.25505, .29302, -.00173, .00018), "wheel_fr": (-.69796, -1.25503, .29286, .00172, -.00006),
+          "wheel_rl": (.69100, 1.25493, .29577, 0, .00010), "wheel_rr": (-.69100, 1.25493, .29562, 0, .00010)}
 X_IN = .50                     # inner wall of the wheel housings
 ZF = .27                       # cabin floor
-YN, YT = -2.102, 2.228         # bumper faces: 0.847 ahead of the front axle, 0.973 behind the rear one
+YN, YT = -2.120, 2.300         # bumper faces: 0.865 ahead of the front axle, 1.045 behind the rear one
 HUB = "c_C8CACC"
 SEAT, HARD, FACE, DIALC = "c_3A3A3E", "c_141416", "c_060608", "c_1A1A1B"
 
@@ -105,6 +110,7 @@ def body():
     cr.append(inner(R.r[-1], -.035))
     cr.append(inner(R.tpre, -.045, flat=R.tpre[4].z - T))
     cav = to_obj("cavity", Part().loft([full(r) for r in cr], LINING), True)
+    boolean(cav, Part().box((-.52, -.85, ZF), (.52, -.58, .60), LINING), "UNION")                       # the footwell, ahead to the wheel housings
     g = Part()
     hb = lambda y: [(y + .39, -.2), (y + .39, .67), (y - .39, .67), (y - .39, -.2)]          # the housings inside are boxes
     for y in (YF, YR): g.prism_x(hb(y), X_IN - .035, .95, LINING); g.prism_x(hb(y), -.95, -X_IN + .035, LINING)
@@ -164,12 +170,12 @@ def body():
         pts = [(-x, y) for x, y in pts_half[::-1] if x > 0] + list(pts_half) + list(inner_half) + [(-x, y) for x, y in inner_half[::-1] if x > 0]
         d.prism([(x, y, z0) for x, y in pts], (0, 0, 1), 0, z1 - z0, m)
     # bumpers: a deep dark bar round the corners to the arch, the painted apron set back under it
-    plan([(.70, YN + .013), (.815, YN + .10), (.815, -1.60)], [], .46, .585)
-    plan([(.70, YN + .04), (.80, YN + .12), (.80, -1.595)], [], .25, .47, PAINT)
-    plan([(.70, YT), (.815, YT - .09), (.815, 1.60)], [(.74, 1.60), (.74, 2.10)], .46, .61)
-    plan([(.70, YT - .03), (.80, YT - .11), (.80, 1.595)], [(.735, 1.595), (.735, 2.095)], .27, .47, PAINT)
+    plan([(.70, YN + .013), (.832, YN + .11), (.832, -1.60)], [], .44, .585)
+    plan([(.70, YN + .025), (.825, YN + .12), (.825, -1.595)], [], .21, .45, PAINT)
+    plan([(.70, YT), (.832, YT - .11), (.832, 1.60)], [(.74, 1.60), (.74, 2.10)], .44, .61)
+    plan([(.70, YT - .02), (.825, YT - .12), (.825, 1.595)], [(.735, 1.595), (.735, 2.095)], .30, .45, PAINT)
     d.slab((0, YN + .013, .5225), (0, -1, 0), (1, 0, 0), .52, .10, .013, .012, "plate")
-    for sg in (1, -1): d.slab((sg * .47, YN + .04, .375), (0, -1, 0), (1, 0, 0), .17, .075, .015, .02, DARK, "lamp")
+    for sg in (1, -1): d.slab((sg * .47, YN + .025, .375), (0, -1, 0), (1, 0, 0), .17, .075, .015, .02, DARK, "lamp")
     # the lamp band on the nose, from the bumper to the bonnet's edge: a plain panel between two lamps
     yn = R.ncap[0].y; z0, z1 = .592, .686
     d.slab((0, yn, .637), (0, -1, 0), (1, 0, 0), .62, .094, .004, .012, DARK)
@@ -208,11 +214,12 @@ def body():
         for y in (.19, 1.04): d.slab(f(side_pt(R, y, .80)), nx, (0, 1, 0), .11, .04, .018, .012, DARK)       # door handles
         d.slab((sg * .805, -.585, .985), (0, 1, 0), (1, 0, 0), .15, .09, .03, .03, DARK, "c_9EADBD")          # mirror, its glass to the rear
         for y in (YF, YR):                                                                                     # arch lips, painted
-            il = arch_line(y, -.004)[1:-1]; ol = arch_line(y, .05)[1:-1]; x0, x1 = .755, .808; vs = []; fs = []; k = len(il)      # the lip fades out above the feet
+            il = arch_line(y, -.004)[1:-1]; ol = arch_line(y, .05)[1:-1]; x0, x1 = .755, .839; vs = []; fs = []; k = len(il)      # the lip fades out above the feet
             for (iy, iz), (oy, oz) in zip(il, ol): vs += [(sg * x0, iy, iz), (sg * x1, iy, iz), (sg * x1, oy, oz)]
             for i in range(k - 1):
                 for j in range(3): fs.append([3 * i + j, 3 * i + (j + 1) % 3, 3 * i + 3 + (j + 1) % 3, 3 * i + 3 + j])
             fs += [[0, 1, 2], [3 * k - 1, 3 * k - 2, 3 * k - 3]]; d.add(vs, fs, PAINT)
+    for sg in (1, -1): d.prism_x([(YF + .345, .21), (YR - .345, .21), (YR - .345, .335), (YF + .345, .335)], *sorted((sg * .77, sg * .822)), PAINT)     # side skirts between the arches
     # (the exhaust pipe, hidden under the valance in every view, is given back for the rear door's line: 12 triangles)
     R.width = 2 * max(abs(q.x) for q in d.v if not (-.66 < q.y < -.50 and .93 < q.z < 1.04))
     return b, d, glass, R
@@ -234,6 +241,7 @@ def wheel(side):
 
 # ------------------------------------------------------------------ the cabin (all of it ASSUMED: the sheet shows no cabin figures)
 DX = .36                                    # the driver sits here
+DS = .09                                    # how far back of the first drawing the front seats stand (estimate): the driver clears the wheel
 YD0 = -.63                                  # the dashboard's front, at the scuttle
 DN = V((0, .13, .02)).normalized()          # the instrument face looks at the driver
 DUP = V((0, -.02, .13)).normalized()        # up the face
@@ -243,13 +251,14 @@ DIALS = {"needle_speed": .082, "needle_revs": -.082}
 def furniture():
     c = Part()
     sp = [(-.42, ZF - .02), (.10, ZF - .02), (.18, ZF + .20), (.30, ZF + .72), (.21, ZF + .74), (.08, ZF + .26), (-.42, ZF + .23)]
+    sp = [(y + DS, z) for y, z in sp]
     for x in (DX, -DX):
-        c.prism_x(sp, x - .24, x + .24, SEAT); c.prism_x([(.23, ZF + .72), (.31, ZF + .72), (.34, ZF + .92), (.26, ZF + .93)], x - .12, x + .12, SEAT)
+        c.prism_x(sp, x - .24, x + .24, SEAT); c.prism_x([(.23 + DS, ZF + .72), (.31 + DS, ZF + .72), (.34 + DS, ZF + .92), (.26 + DS, ZF + .93)], x - .12, x + .12, SEAT)
     xb = .46
     c.prism_x([(.55, ZF - .02), (.99, ZF - .02), (1.08, ZF + .24), (1.19, ZF + .68), (1.10, ZF + .70), (.99, ZF + .28), (.55, ZF + .24)], -xb, xb, SEAT)
     c.box((-xb, 1.15, ZF + .64), (xb, 1.67, ZF + .66), HARD)                                             # the shelf under the rear window
     xd = .70
-    c.prism_x([(YD0, .56), (YD0 + .20, .60), (YD0 + .24, .76), (YD0 + .16, .865), (YD0, .87)], -xd, xd, HARD)
+    c.prism_x([(YD0, .70), (YD0 + .20, .705), (YD0 + .24, .77), (YD0 + .16, .865), (YD0, .87)], -xd, xd, HARD)
     c.prism_x([(YD0 + .06, .85), (YD0 + .23, .82), (YD0 + .21, .955), (YD0 + .08, .965)], DX - .19, DX + .19, HARD)   # binnacle
     P = lambda sx, t, h=0.0: DC + V((sx, 0, 0)) + DUP * t + DN * h
     def mark(pts, m):                                                   # a flat mark on a dial, facing the driver
@@ -261,13 +270,13 @@ def furniture():
         mark([P(cx + dd.x * r + p.x * w, dd.y * r + p.y * w, .0095) for r, w in ((r0, -hw), (r0, hw), (r1, hw), (r1, -hw))], m)
     c.slab(DC, DN, (1, 0, 0), .34, .12, .004, .012, FACE)
     for name, cx in DIALS.items(): c.disc(P(cx, 0), DN, (1, 0, 0), .052, 8, .008, .004, DIALC)
-    for k in range(12): ray(DIALS["needle_speed"], -135 + 270 / 11 * k, .036, .049, .003, "white")        # every 20 km/h of 220
+    for k in range(13): ray(DIALS["needle_speed"], -135 + 270 / 12 * k, .036, .049, .003, "white")        # every 20 km/h of 240
     for k in range(9): ray(DIALS["needle_revs"], -135 + 33.75 * k, .036, .049, .003, "red" if k >= 7 else "white")   # every 1000 rpm of 8000
     c.box((-.10, -.45, ZF - .02), (.10, .55, ZF + .08), HARD)                                             # tunnel
     c.prism([(-.02, .22, ZF + .07), (.02, .22, ZF + .07), (.02, .25, ZF + .07), (-.02, .25, ZF + .07)], (0, -1, .45), 0, .24, HARD)   # handbrake
-    for x, z, w in ((DX + .13, .44, .06), (DX + .02, .44, .07), (DX - .11, .40, .05)):                    # pedals
-        c.slab((x, YD0 + .10, z), (0, 1, .5), (1, 0, 0), w, .08, .02, .0, SEAT)
-        c.prism([(x - .01, YD0 + .02, z), (x + .01, YD0 + .02, z), (x + .01, YD0 + .02, z + .02), (x - .01, YD0 + .02, z + .02)], (0, 1, 0), 0, .09, HARD)
+    for x, w in ((DX + .13, .06), (DX + .02, .07), (DX - .10, .05)):                                      # pedals, ahead of the shoes, hung from the footwell's top
+        c.slab((x, -.822, .39), (0, 1, .3), (1, 0, 0), w, .08, .008, .012, SEAT)
+        c.box((x - .01, -.822 - .016, .41), (x + .01, -.822 - .002, .60), HARD)
     return c
 
 def node(name, mesh, root, cols, at):
@@ -279,6 +288,23 @@ def node(name, mesh, root, cols, at):
     for j in range(3): m[j][3] = at[j]
     o.matrix_world = m; return o
 
+def split_off(me, take):
+    """The faces whose numbers are in `take` out of a finished mesh, as a mesh of their own; every corner keeps its normal."""
+    N = [[me.corner_normals[l].vector.copy() for l in q.loop_indices] for q in me.polygons]; out = []
+    for want in (True, False):
+        x = me.copy(); bm = bmesh.new(); bm.from_mesh(x); bm.faces.ensure_lookup_table()
+        bmesh.ops.delete(bm, geom=[f for f in bm.faces if (f.index in take) != want], context="FACES"); bm.to_mesh(x); bm.free()
+        x.normals_split_custom_set([n for i, ns in enumerate(N) if (i in take) == want for n in ns]); out.append(x)
+    bpy.data.meshes.remove(me); return out
+def joined(a, b):
+    """Two finished meshes as one, every corner with its normal."""
+    N = [c.vector.copy() for m in (a, b) for c in m.corner_normals]; names = [m.name for m in a.materials]; remap = []
+    for m in b.materials:
+        if m.name not in names: a.materials.append(m); names.append(m.name)
+        remap.append(names.index(m.name))
+    k = len(a.polygons); bm = bmesh.new(); bm.from_mesh(a); bm.from_mesh(b); bm.faces.ensure_lookup_table()
+    for f in bm.faces[k:]: f.material_index = remap[f.material_index]
+    bm.to_mesh(a); bm.free(); bpy.data.meshes.remove(b); a.normals_split_custom_set(N); return a
 def part_mesh(name, part, angle=30):
     o = to_obj(name, part); me = finish(o, angle=angle); bpy.data.objects.remove(o); me.name = name; return me
 
@@ -303,7 +329,7 @@ def steering_wheel(root):
     p.box((-.045, -.014, -.045), (.045, .030, .045), SEAT)               # hub pad
     p.box((-.025, .030, -.025), (.025, .135, .025), HARD)                # column, into the dashboard
     t = math.radians(24); y = V((0, -math.cos(t), -math.sin(t))); x = V((-1, 0, 0)); z = x.cross(y)
-    return node("steering_wheel", part_mesh("steering_wheel", p), root, (x, y, z), V((DX, -.30, .83)))
+    return node("steering_wheel", part_mesh("steering_wheel", p), root, (x, y, z), V((DX, -.30, .835)))
 
 def gear_lever(root):
     """Origin at its pivot on the tunnel; written standing in neutral along local Z."""
@@ -335,19 +361,21 @@ def main():
     b, det, glass, R = body()
     tmp = bpy.data.objects.new("t", b.data.copy()); sc.collection.objects.link(tmp); tmp.data = finish(tmp, mirror=True); sh = checks(tmp); bpy.data.objects.remove(tmp)
     print("OUT shell alone: %d triangles, open edges %d, points without a mirror twin %d" % (sh["tris"], sh["open_edges"], sh["unmirrored_verts"]))
-    nb = finish(b, det, mirror=True); bpy.data.objects.remove(b); nb.name = "body"
+    nb = finish(b, det, mirror=True); bpy.data.objects.remove(b)
     def fixed(name, me):
         o = bpy.data.objects.new(name, me); sc.collection.objects.link(o); o.parent = root; return o
-    fixed("body", nb)
+    li = [m.name for m in nb.materials].index(LINING)                   # the room inside is the cabin's (STYLE rule 6)
+    lining, nb = split_off(nb, {q.index for q in nb.polygons if q.material_index == li}); nb.name = "body"; fixed("body", nb); tris_lining = len(lining.polygons)
     fixed("glass", part_mesh("glass", glass))
     co = to_obj("n", furniture())                                       # the flat marks on the dials face the driver
     bm = bmesh.new(); bm.from_mesh(co.data)
     bmesh.ops.reverse_faces(bm, faces=[f for f in bm.faces if all(e.is_boundary for e in f.edges) and f.normal.dot(DN) < 0])
-    bm.to_mesh(co.data); bm.free(); cm = finish(co); bpy.data.objects.remove(co); cm.name = "cabin"; fixed("cabin", cm)
-    for side, names, tr in ((1, ("wheel_fl", "wheel_rl"), 1), (-1, ("wheel_fr", "wheel_rr"), -1)):
+    bm.to_mesh(co.data); bm.free(); cm = finish(co); bpy.data.objects.remove(co); cm = joined(cm, lining); cm.name = "cabin"; fixed("cabin", cm)
+    for side, names in ((1, ("wheel_fl", "wheel_rl")), (-1, ("wheel_fr", "wheel_rr"))):
         wm = part_mesh("wheel_l" if side > 0 else "wheel_r", wheel(side), angle=40)
-        for n, y, t in zip(names, (YF, YR), (TF, TR)):
-            o = fixed(n, wm); o.location = (side * t / 2, y, RW)
+        for n in names:
+            x, back, up, dy, dz = WHEELS[n]; o = fixed(n, wm); o.location = (x, back, up)
+            o.rotation_mode = "QUATERNION"; o.rotation_quaternion = V((1, 0, 0)).rotation_difference(V((1, dy, dz)))
     needle("needle_speed", root); needle("needle_revs", root); steering_wheel(root); gear_lever(root); camera(root)
     bpy.ops.outliner.orphans_purge(do_local_ids=True, do_linked_ids=True, do_recursive=True)
     bpy.context.view_layer.update()
@@ -359,10 +387,9 @@ def main():
             for i in range(3): lo[i] = min(lo[i], w[i]); hi[i] = max(hi[i], w[i])
     print("OUT size: length %.3f (sheet 4.330; nose %.3f, tail %.3f)  width with mirrors %.3f, without %.3f (sheet 1.630)  height %.3f (sheet 1.400)" % (hi[1] - lo[1], lo[1], hi[1], hi[0] - lo[0], R.width, hi[2]))
     bm = bmesh.new(); bm.from_mesh(ob["body"].data); bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-4)
-    for e in bm.edges:
-        if len(e.link_faces) != 2: print("OUT open edge", [tuple(round(c, 3) for c in v.co) for v in e.verts], len(e.link_faces))
+    print("OUT body: %d open edges, where the room's lining, which is the cabin's, joins the window frames" % sum(1 for e in bm.edges if len(e.link_faces) != 2))
     bm.free()
-    print("OUT proud parts: %d triangles" % (tris_of(ob["body"]) - sh["tris"]))
+    print("OUT proud parts: %d triangles" % (tris_of(ob["body"]) + tris_lining - sh["tris"]))
     cnt = {}
     for q in ob["body"].data.polygons: k = ob["body"].data.materials[q.material_index].name; cnt[k] = cnt.get(k, 0) + 1
     print("OUT body by material:", cnt)

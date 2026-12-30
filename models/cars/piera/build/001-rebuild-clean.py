@@ -493,6 +493,21 @@ for nm in ("cabin", "cabin_trim"):
         hit = H.ray_cast(V((2 * s_, p.y, p.z)), V((-s_, 0, 0)))[0]
         if hit is not None and abs(p.x) > abs(hit.x) - .026 and abs(p.x) > .3: vtx.co.x = s_ * (abs(hit.x) - .026); moved += 1
     print("OUT", nm, "vertices moved in", moved)
+# The floor's front corners reached out through the front wheels: ahead of the wheels' back edge (y -0.735) the floor
+# is as narrow as the housings' inner walls let it be.
+def narrow_floor(y_full=-.66, y_in=-.72, x_in=.475):
+    me = bpy.data.objects["cabin_trim"].data; mi = [m.name for m in me.materials].index("c_0D0D0E_matt")
+    bm = bmesh.new(); bm.from_mesh(me)
+    floor = lambda: [f for f in bm.faces if f.material_index == mi and max(v.co.z for v in f.verts) < .21 and max(abs(v.co.x) for v in f.verts) > .55]
+    for y in (y_full, y_in):
+        fs = floor(); geom = set(fs)
+        for f in fs: geom.update(f.edges); geom.update(f.verts)
+        bmesh.ops.bisect_plane(bm, geom=list(geom), plane_co=(0, y, 0), plane_no=(0, 1, 0))
+    vs = {v for f in floor() for v in f.verts if v.co.y < y_in + 1e-4 and abs(v.co.x) > x_in}
+    for v in vs: v.co.x = x_in if v.co.x > 0 else -x_in
+    bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if len(f.verts) > 3]); bm.to_mesh(me); bm.free()
+    print("OUT cabin_trim: the floor's front corners moved in, %d points" % len(vs))
+narrow_floor()
 # The cabin's own wipers lie parked at the screen's foot, fitted to the first model's scuttle; this scuttle is 2 cm
 # higher and they came through it as a dark bar. They go down as one piece until their top is 4 mm under the skin.
 me_ = bpy.data.objects["cabin_trim"].data; mi_ = [m.name for m in me_.materials].index("c_0F0F12_matt"); wv = set()

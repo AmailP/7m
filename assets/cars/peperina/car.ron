@@ -1003,14 +1003,14 @@
                 label: "Pressure",
                 min: 0.8,
                 max: 2.4,
-                text: "Inflation pressure. Lower: a softer tyre (lower radial rate, the car sits lower on it), less cornering stiffness, so that axle runs at a bigger slip angle, and more rolling resistance; peak grip is taken as unchanged. The factory's 1.2 front / 1.6 rear makes the lighter front end slip first; equal pressures or a soft rear let the tail, with the engine behind it, come round.",
+                text: "Inflation pressure. Lower: a softer tyre (lower radial rate, the car sits lower on it), less cornering stiffness, so that axle runs at a bigger slip angle, and more rolling resistance; peak grip is taken as unchanged. The slicks are set to 1.9 all round, the road tyres to 2.1 front / 2.0 rear. A softer front pushes wide sooner; a softer rear lets the light tail come round sooner.",
             ),
             (
                 sets: TyrePressure(Rear),
                 label: "Pressure",
                 min: 0.8,
                 max: 2.4,
-                text: "Inflation pressure. Lower: a softer tyre (lower radial rate, the car sits lower on it), less cornering stiffness, so that axle runs at a bigger slip angle, and more rolling resistance; peak grip is taken as unchanged. The factory's 1.2 front / 1.6 rear makes the lighter front end slip first; equal pressures or a soft rear let the tail, with the engine behind it, come round.",
+                text: "Inflation pressure. Lower: a softer tyre (lower radial rate, the car sits lower on it), less cornering stiffness, so that axle runs at a bigger slip angle, and more rolling resistance; peak grip is taken as unchanged. The slicks are set to 1.9 all round, the road tyres to 2.1 front / 2.0 rear. A softer front pushes wide sooner; a softer rear lets the light tail come round sooner.",
             ),
             (
                 sets: BeamBar,

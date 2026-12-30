@@ -1,14 +1,14 @@
 # 7m
 
-A low-fi driving game with sim-level physics: four very different cars on 29 km of real
+A low-fi driving game with sim-level physics: eleven very different cars on 29 km of real
 Sicilian coast road, from Castel di Tusa to Cefalù, or in a parking lot full of kerbs and
 cones. A lightweight open-wheel roadster, a small 1980s hatchback 4x4, a 1960s
-rear-engined city car and a front-drive club racing hatchback on slicks, each built from
-its own measurements, and each with an Italian nickname of our own: la Scheggia, il
-Camoscio, la Piera, la Peperina. The cars are simulated, not
-scripted: RK4 at 1 kHz, a flexible chassis, link, strut, leaf-spring and swinging-arm
-suspension, Magic Formula tyres, and an engine, clutch, gearbox and differential. Every
-slide comes out of the physics.
+rear-engined city car, a front-drive club racing hatchback on slicks, a family saloon, a
+minibus, an open 4x4, three small front-drive cars and a rear-drive sports saloon, each
+built from its own measurements, and each with an Italian nickname of our own. The cars are
+simulated, not scripted: RK4 at 1 kHz, a flexible chassis, link, strut, leaf-spring and
+swinging-arm suspension, Magic Formula tyres, and an engine, clutch, gearbox and
+differential. Every slide comes out of the physics.
 
 On the desktop the sun stands where it stands in Sicily at that moment: it rises, sets and
 lights the road as it does on the real day, and a time shift in the drawer (Setups tab)
@@ -96,10 +96,11 @@ Drive with the arrow keys or W A S D, Space for the handbrake, K / M (or E / Q) 
 up / down. Press **H** in the game for every key; the setup drawer's **Keyboard** tab
 (Tab) changes them. Keyboard, gamepad and steering wheel with pedals all work.
 
-Seven cars, switched with O (or start with `7m --car camoscio`,
-`7m --car piera`, `7m --car peperina`, `7m --car paciosa`, `7m --car berta` or `7m --car gipippa`):
+Eleven cars, switched with O (or start with `7m --car camoscio`,
+`7m --car piera`, `7m --car peperina`, `7m --car paciosa`, `7m --car berta`, `7m --car gipippa`,
+`7m --car lepre`, `7m --car scatoletta`, `7m --car zeppa` or `7m --car codamozza`):
 
-- **La Scheggia** (barchetta), the roadster: about 500 kg, rear drive, a limited-slip differential and two engines
+- **La Scheggia** (barchetta), the roadster: about 565 kg, rear drive, a limited-slip differential and two engines
   to choose from (L).
 - **Il Camoscio** (4x4), the hatchback 4x4: 48 CV, front drive with a lever that brings in the rear axle (X),
   on mud-and-snow tyres. Slow, tall and soft, and it climbs where the others spin.
@@ -115,7 +116,7 @@ Seven cars, switched with O (or start with `7m --car camoscio`,
   gears, rear drive through an open differential on a rigid axle. Soft and roomy: it
   rolls, it understeers a little, and full throttle out of a tight corner spins the
   inside rear wheel. Sixteen paints.
-- **La Berta**: an early-1960s forward-control minibus with a row of side windows, a 44 PS
+- **La Berta**: a mid-1960s forward-control minibus with a row of side windows, a 44 PS
   air-cooled flat four behind the rear axle, swing axles and torsion bars. You sit over
   the front wheels with the road right under the split screen. Slow and tall: it leans
   a lot, the tail rises and steps out if you corner it hard, and 113 km/h is all it has.
@@ -123,6 +124,14 @@ Seven cars, switched with O (or start with `7m --car camoscio`,
 - **La Gipippa** (4x4), the open one: an early-1980s 4x4 without doors or roof, a 4.2 litre six, rear drive with a lever for the
   front axle and a low range (X), two live axles on leaf springs. It crawls up what the others slide down; on a fast
   bend it leans a lot, and braking in one swings the tail out. Sixteen paints.
+- **La Lepre** (berlina sport), the sports saloon: a small boxy two-door of 1972, front drive, 67 PS from a 1.3 and four
+  gears. Three engines (L), two sizes of tyre, six paints.
+- **La Scatoletta**, the box-shaped small hatchback of 1980: 45 PS, 740 kg with its driver, leaf springs behind and nothing to
+  stop it leaning. Two engines, two sizes of tyre, eight paints.
+- **La Zeppa** (berlina sport), the wedge saloon of 1987: a 3.0 litre V6 in front, the gearbox and a limited-slip differential at the rear
+  axle, 236 km/h. Two engines, two sizes of tyre, three paints.
+- **La Codamozza** (utilitaria), the small hatchback of 1989 with the cut-off tail: 56 PS, five gears, light and willing. Two engines, two
+  sizes of tyre, seven paints.
 
 ![Il Camoscio in Finale](docs/img/camoscio.png)
 
@@ -143,6 +152,16 @@ Seven cars, switched with O (or start with `7m --car camoscio`,
 ![La Gipippa on the training area](docs/img/gipippa.png)
 
 ![From la Gipippa's seat](docs/img/gipippa-cockpit.png)
+
+![La Lepre between the hills and the railway](docs/img/lepre.png)
+
+![La Scatoletta at Castel di Tusa](docs/img/scatoletta.png)
+
+![La Zeppa on the coast road by Finale](docs/img/zeppa.png)
+
+![From la Zeppa's seat](docs/img/zeppa-cockpit.png)
+
+![La Codamozza above the sea at Sant'Ambrogio](docs/img/codamozza.png)
 
 Through the gate in the parking lot's west wall there is an off-road training area:
 strips of every ground from asphalt to deep mud, slope ramps up to 50 %, side slopes, an
@@ -246,6 +265,7 @@ clicked (here with `--control`, this computer only, and a made-up key):
   were made.
 - [Developing](docs/developing.md): building from source, packaging, command-line
   options, live tuning over MCP, tests, the web build.
+- [Adding a car](docs/adding-a-car.md): the standard a car is made to, and the steps.
 - [How to submit a pull request](docs/submitting-a-pull-request.md): the steps, and which
   tests to run.
 - [Architecture](docs/architecture.md): the crates and how they fit together, as C4

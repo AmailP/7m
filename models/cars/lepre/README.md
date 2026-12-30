@@ -2,20 +2,22 @@
 
 - Licence: MIT OR Apache-2.0
 - Group: ours
-- Measured from: published dimensions and the proportions of our first model of her, built in code; provisional, no drawing used
+- Measured from: the dimensions of a homologation form (July 1971, with its extensions to July 1972), and proportions read off views of the front and the rear; details by eye from photographs
 
-It takes materials from la Paciosa's `start.glb`, no shape. The shape is provisional: it was built without a drawing.
+She takes materials from la Paciosa's `start.glb`, no shape. Her proportions are measured in views of the front and the rear, her
+size is a homologation form's; what is assumed stands at the head of `001`.
 
 ```sh
 mkdir -p target/models/lepre
 blender -b --python-exit-code 1 --python models/cars/lepre/build/001-build.py -- models/cars/paciosa/start.glb target/models/lepre -
-blender -b --python-exit-code 1 target/models/lepre/lepre.blend --python models/cars/lepre/build/002-export.py
+blender -b --python-exit-code 1 target/models/lepre/lepre.blend --python models/cars/lepre/build/002-people.py -- target/models/lepre/game.glb target/models/lepre/people.blend
 ```
 
-The shape was trimmed for the parked budget (1,450 triangles of body, glass, wheels and the door mirror, a node of its own, `mirror_l`), accepted on 25 December 2026.
+`002` puts in the driver's place and what the car says to the game. `models/build.sh lepre` runs both and puts the file in
+`assets/cars/lepre/lepre.glb`. Parked and driven she is the same file. The parked car
+is the body, the glass, the mirror and the wheels, within 1,500 triangles; it leaves out the cabin and `cabin_2`, the faces of the
+outside that only the driven car shows (the underside, the lower faces of the bumpers and lamps, the window frames behind the
+panes).
 
-```sh
-blender -b --python-exit-code 1 target/models/lepre/lepre.blend --python models/cars/lepre/build/003-parked-export.py -- OUT.glb
-```
-
-La Lepre is a parked car in the game, which reads its outside only: `003` writes that file, and `models/build.sh lepre` puts it in `assets/cars/lepre/lepre.glb`. The step goes when the game finds this car's whole file.
+The wheels stand where the physics has them at rest (`WHEELS` in `001`, from `assets/cars/lepre/car.ron`): when her masses, springs
+or suspension change, those figures are written anew.

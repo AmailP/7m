@@ -4,17 +4,16 @@
 #
 # Shape: the shell of its sister il Camoscio, as modelled there (../../camoscio/build/001-build.py: rings, door,
 # windows, lamps, cabin; figures measured there on the first model), set on this car's own figures:
-#   - wheel nodes as in the starting file (wheelbase 2.160, track 1.280, centres 0.275 above the ground);
-#   - length 3.390 with overhangs 0.660 / 0.570, height 1.430, tyre 0.550 across and 0.135 wide: `parked`
-#     in assets/cars/codamozza/car.ron, which gives no basis for them (period figures, unverified: the sister's
-#     factory sheet has 0.585 / 0.635 for the same shell). The game refuses a parked file more than 2 cm off them.
-#   - width: the shell is the sister's (1.485 over the rubbing strips); the kind's 1.51 is met with the mirrors.
-#   - the body stands 31 mm lower than the sister's (1.461 -> 1.430): everything of the body is written at the
-#     sister's heights and lowered by ZD at the end.
-# Its own: plain arches without flares, a thin rubbing strip, road wheels with a pale disc, a grille in a bright
-# frame, a flat roof without ribs, no bonnet vent, no mud flaps.
+#   - homologation form of such a car: wheelbase 2.160, tracks 1.254 / 1.249, height 1.445, overhangs 0.585 / 0.635 (those of the
+#     sister's shell, so the shell keeps its length); tyre 0.546 across and 0.135 wide (the first tyre
+#     set of the car's file); the wheels stand where the physics has them at rest with the driver aboard (WHEELS);
+#   - width: the shell is the sister's (1.456); 1.460 over the rubbing strips (the maker's brochure, July 1980);
+#   - the body stands 6 mm lower than as the sister's is written: everything of the body is written at the sister's heights and
+#     lowered by ZD at the end.
+# Its own: plain arches without flares, a thin rubbing strip, road wheels with a pale disc, a front panel in the body's
+# colour with slots to one side, a flat roof without ribs, no bonnet vent, no mud flaps.
 # ASSUMED, flagged: the driver's eye (camera_forward), the steering wheel and the speedometer's scale (160 km/h)
-# are the sister's, moved with the body; the car has no physics to read them from.
+# are the sister's, moved with the body.
 # Helpers: models/shared/helpers.py.
 import sys, os
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -25,14 +24,22 @@ exec(open(os.path.join(HERE, "..", "..", "..", "shared", "start.py")).read())
 SISTER = os.path.join(HERE, "..", "..", "..", "..", "target", "models", "camoscio", "camoscio.glb")
 START = "codamozza"            # the root's name in the starting file, la Codamozza's
 ROOT = "scatoletta"            # and in the finished one
-ZD = .031                      # the body is written at the sister's heights and lowered by this
+ZD = .006                      # the body is written at the sister's heights and lowered by this
 T = .035                       # wall of the shell
 G = .010                       # groove
-YF, YR = -1.035, 1.125         # wheel centres (as in the starting file)
+YF, YR = -1.075, 1.085         # the arches' middles
+RW, WW = .2731, .135           # the tyre: radius and width of the first set in assets/cars/scatoletta/car.ron
+# The chassis' origin in this model, in the file's axes (X left, Y up, Z to the nose): the middle between the wheels, 15 mm over the
+# model's ground, as the car's file has her unladen height, 1.445, at about 1.430 with the driver and a full tank (estimate).
+ORIGIN = (0., .015, -.005)
+# The wheels' centres there: where `m7_physics::Car` stands on its wheels at rest, (left, up, back) in the chassis' frame, and how
+# they are turned there [deg]: their tops leaning out, their fronts turned in.
+WHEELS = {"wheel_fl": (.62703, .25327, -1.07991, .494, .050), "wheel_fr": (-.62695, .25308, -1.07995, .507, .054),
+          "wheel_rl": (.62452, .26211, 1.08010, 0, 0), "wheel_rr": (-.62448, .26172, 1.08004, 0, 0)}
 X_IN = .485                    # inner wall of the wheel housings
 HUB = "c_CCCCC7"               # the pale wheel disc (the first model's colour): the accent
-FA, RA = .04, .03              # how far the front and the rear of the sister's shell move to meet these wheels
-YN, YT = -1.640, 1.650         # the shell's nose and tail; with the bumpers -1.695 and +1.695
+FA, RA = 0., 0.              # how far the front and the rear of the sister's shell move to meet these wheels
+YN, YT = -1.605, 1.675         # the shell's nose and tail; with the bumpers -1.695 and +1.695
 
 def _hex(name):
     v = [int(name[i:i + 2], 16) / 255 for i in (2, 4, 6)]
@@ -66,8 +73,8 @@ def rings():
     R.B1 = deck(-1.280 + FA, .703, .26, .880)                           # the bonnet's kink
     R.S2 = deck(-.750 + FA, .722, .23, .939)                            # scuttle
     R.r = [roof(-.220 + FA, .726, .23, .945, 1.395, .000, .545),        # roof: front edge
-           roof(.447 + .035, .728, .23, .958, 1.433, .018, .570),       # at the pillar behind the door
-           roof(1.220, .711, .23, .975, 1.441, .000, .570)]             # rear edge
+           roof(.447, .728, .23, .958, 1.433, .018, .570),       # at the pillar behind the door
+           roof(1.235, .711, .23, .975, 1.441, .000, .570)]             # rear edge
     R.tpre = deck(YT - .040, .702, .40, 1.000)                          # the rear window's foot
     R.tcap = deck(YT, .700, .40, 1.000, dx=.03)
     R.all = [R.ncap, R.npre, R.B1, R.S2] + R.r + [R.tpre, R.tcap]
@@ -137,7 +144,7 @@ def body():
                 vp, vn = n.cross(dp), n.cross(dn); q = path[i]; v = (vp + vn) / (1 + vp.dot(vn))
             L.append(q + v * G / 2); Rr.append(q - v * G / 2)
         boolean(b, Part().prism(L + Rr[::-1], n, -G, .03, DARK))
-    yd0, yd1 = -.607 + FA, .453 + .035
+    yd0, yd1 = -.607 + FA, .447
     for sg in (1, -1):
         f = (lambda q: V(q)) if sg > 0 else (lambda q: mx(V(q)))
         r0, r1 = ring_at(R, yd0), ring_at(R, yd1)
@@ -189,10 +196,8 @@ def body():
     # the face: a dark band between the lamps, the grille in a bright frame with a small plain plaque
     yn = YN
     d.slab((0, yn, .695), (0, -1, 0), (1, 0, 0), .80, .176, .004, .012, DARK)
-    d.slab((0, yn, .692), (0, -1, 0), (1, 0, 0), .72, .150, .010, .012, "chrome")
-    d.slab((0, yn, .692), (0, -1, 0), (1, 0, 0), .68, .110, .016, .012, "c_38383E")
-    for z in (.665, .719): d.slab((0, yn, z), (0, -1, 0), (1, 0, 0), .68, .022, .022, .012, DARK)
-    d.slab((0, yn, .692), (0, -1, 0), (1, 0, 0), .06, .045, .030, .012, "white")
+    d.slab((0, yn, .692), (0, -1, 0), (1, 0, 0), .75, .160, .008, .012, PAINT)
+    for z in (.652, .672, .692, .712, .732): d.slab((-.22, yn, z), (0, -1, 0), (1, 0, 0), .20, .009, .011, .012, DARK)      # slots to one side: assumed
     for sg in (1, -1):
         # the lamp on the nose and the turn light round the corner onto the body side, no frame (as the sister's)
         xs = sorted((sg * .380, sg * .593, sg * .686), key=abs); y1, z0, z1 = yn - .007, .612, .770
@@ -209,7 +214,7 @@ def body():
     d.slab((a + c2) / 2 + u * .10 + v * .035, rn, u, .30, .022, .016, .028, DARK)
     # tail lamps round the corners: one block, three bands
     for sg in (1, -1):
-        x0, x1 = sorted((sg * .57, sg * .716)); zs = (.700, .754, .860, .936)
+        x0, x1 = sorted((sg * .57, sg * .697)); zs = (.700, .754, .860, .936)
         vs = [(x, y, z) for z in zs for x, y in ((x0, YT - .030), (x1, YT - .030), (x1, YT + .017), (x0, YT + .017))]
         d.add(vs, [[0, 1, 2, 3]], "white"); d.add(vs, [[12, 13, 14, 15]], "amber")
         for i, m in enumerate(("white", "red", "amber")): d.add(vs, [[4 * i + j, 4 * i + (j + 1) % 4, 4 * i + 4 + (j + 1) % 4, 4 * i + 4 + j] for j in range(4)], m)
@@ -218,7 +223,7 @@ def body():
         f = (lambda q: V(q)) if sg > 0 else (lambda q: mx(V(q)))
         nx = f(V((1, 0, .033)))
         y0, y1 = YF + .215, YR - .215                                                                          # the rubbing strip, arch to arch
-        d.slab(f(V((.7425, (y0 + y1) / 2, .58))), nx, (0, 1, 0), y1 - y0, .055, 0, .040, DARK)
+        d.slab(f(V((.730, (y0 + y1) / 2, .58))), nx, (0, 1, 0), y1 - y0, .055, 0, .040, DARK)
         hp = side_pt(R, .390, .835); d.slab(f(hp), nx, (0, 1, 0), .11, .04, .018, .012, DARK)
         d.slab((sg * .700, -.54, .995), (0, 1, 0), (1, 0, 0), .125, .09, .03, .03, DARK, "c_9EADBD")           # mirror, its glass to the rear
     # the roof is plain: no ribs on the two-wheel-drive car
@@ -228,9 +233,9 @@ def body():
 
 # ------------------------------------------------------------------ wheels
 def wheel(side):
-    """A road wheel: 12 sides, chamfered shoulder, a dished pale disc. Radius 0.275 and width 0.135 (the kind's
-    tyre), centred on the node's origin, the axle along X, the outer face at +side."""
-    w, Rr, rf = .0675, .275, .170; n = 12; vs = []; fs = []
+    """A road wheel: 12 sides, chamfered shoulder, a dished pale disc. Of the tyre's size (RW, WW), centred on
+    the node's origin, the axle along X, the outer face at +side."""
+    w, Rr, rf = WW / 2, RW, .170; n = 12; vs = []; fs = []
     prof = [(-w, Rr), (w - .020, Rr), (w, Rr - .028), (w, rf)]
     for i in range(n):
         a = 2 * math.pi * i / n
@@ -339,7 +344,10 @@ def main():
             n = bpy.data.objects.new(name, new); root.users_collection[0].objects.link(n); n.parent = root; n.rotation_mode = "QUATERNION"
     for side, names in ((1, ("wheel_fl", "wheel_rl")), (-1, ("wheel_fr", "wheel_rr"))):
         w = to_obj("w", wheel(side)); wm = finish(w, angle=40); bpy.data.objects.remove(w); wm.name = "wheel_l" if side > 0 else "wheel_r"
-        for n in names: ob[n].data = wm
+        for n in names:
+            x, up, back, lean, toe = WHEELS[n]; o = ob[n]; o.data = wm; o.location = (x, back - ORIGIN[2], up + ORIGIN[1])
+            o.rotation_mode = "QUATERNION"; o.rotation_quaternion = (Matrix.Rotation(-side * math.radians(toe), 3, "Z") @ Matrix.Rotation(side * math.radians(lean), 3, "Y")).to_quaternion()
+    root["m7_chassis_origin"] = list(ORIGIN)
     needle_speed(root); gear_lever(root)
     # the steering wheel and the driver's eye: the sister's, moved with the scuttle and the lowered body (ASSUMED)
     for o in parts_of(SISTER, ["steering_wheel", "camera_forward"]):

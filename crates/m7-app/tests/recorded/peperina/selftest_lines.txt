@@ -1,0 +1,11 @@
+  la Peperina launch: 3 s full throttle -> 45.4 km/h in gear 2, at x = -62.3 m, front wheel slip up to 2.06 (over 0.3 for 0.33 s); traction aid off: 32.2 km/h, slip up to 12.19 (over 0.3 for 0.74 s)
+  la Peperina slalom: 7 cones 10 m apart at 29 km/h in 18.7 s, peak lateral 1.12 g, off the line by up to 0.27 m, 0.01 m off the centre line after the last cone, cones touched 0
+  la Peperina brake: 0-80 km/h in 5.6 s, stop in 28.7 m (2.6 s), wheels locked (FL FR RL RR) [1, 1, 0, 0], heading at rest -0.3 deg (straight ahead: 0)
+  la Peperina constant radius 16 m: held up to 1.28 g within 1 m of the line, ran 0.2 m wide after 45.0 s; inside rear tyre off the ground by up to 7 mm (at 1.27 g, 50 km/h)
+  la Peperina speed bump 30 km/h: 8.3 s, max 28.6 km/h, wheel ground max [0.060 0.060 0.060 0.060] m, peak Fz [7932 7669 6093 5793] N, underbody 0 N, end (-0.3, 48.2) up 1.000, origin -0.000 m above ground
+    lowest body point over the bump: AF_l 49 mm clear; within 20 mm: []
+  la Peperina square 120 mm kerb at walking pace: 8.0 s, max 4.0 km/h, wheel ground max [0.120 0.120 0.000 0.000] m, peak Fz [6356 6120 2628 2290] N, underbody 0 N, end (88.0, 15.7) up 0.999, origin -0.060 m above ground
+    lowest body point over the kerb: AF_l 20 mm clear; within 20 mm: ["AF_l"]
+  la Peperina along the 45 mm kerb strip at 30 km/h: 4.4 s, max 28.4 km/h, wheel ground max [0.000 0.000 0.000 0.000] m, peak Fz [3331 3011 2798 2524] N, underbody 0 N, end (33.7, 10.5) up 1.000, origin -0.000 m above ground
+    lowest body point on the strip: AF_l 60 mm clear; within 20 mm: []
+  la Peperina totals: 116.8 s simulated, max speed 80 km/h, max lat 1.28 g, lowest frame node 0.032 m, max beam strain 9.3e-5, NaN resets 0, physics faults 0

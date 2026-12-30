@@ -188,7 +188,9 @@ A cypress is at least 7 m tall with a radius at most the greater of 1.3 m and 14
 An olive is at most 6.5 m tall with a radius at least 1 m. These are estimates for this hill;
 the rest are round. A broad crown can give several tops and a tree under
 another none. The list preserves the trial's corrected selection and exports only location,
-height above ground and kind, not the terrain height.
+height above ground and kind, not the terrain height. The game stands 1,486 of them: 116
+lack the room a tree needs there. 28 of them are on ground steeper than 60 degrees, where it stands
+no other tree.
 
 **Cliff.** A first survey, which no reader takes yet: two traces along the rock's south-east and
 east faces, 25 and 9 stations, 2 m apart on the grid. Each row holds its `trace` (1 or 2), the

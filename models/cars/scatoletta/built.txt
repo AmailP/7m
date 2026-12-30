@@ -1,0 +1,20 @@
+blender 5.3.1
+in   9395fb68e7d0e2f9e2b83e88932cfe2c80e8bde6c8a3ccbb7c735aa0dbb99fcc  models/build.sh
+in   4118b836a8b050434b6eb7123701e9489ba1dcd334c7053533625eb871872b12  models/cars/camoscio/build/001-build.py
+in   e7c689e606b36db9eedbd260bda41997a2c7a7ff92978a4ab662a83cddbb9ce5  models/cars/camoscio/build/002-gear-lever.py
+in   9e112940d4ce84772e7784aa0d593d5dd030061c67adfd2a3f01193efdf97cea  models/cars/camoscio/build/003-people.py
+in   97c532924a08bbda0a94eb12c7d7906ec57d9b0339036e9942493b8981425b5a  models/cars/camoscio/build/offroad-wheels.py
+in   54716310f66007cf0ade782900f9d969755d8e45bc0e5f8707a2f6629a03bc04  models/cars/camoscio/build/trim.py
+in   6c4c392200b2bc9fef048acb6ffb9770b578dd4e3ded126f351381eb1e2c22d6  models/cars/camoscio/start.glb
+in   48e484b23a14d34da9cb16dc2efca7e64500423667b485345c00ea29ba1a9367  models/cars/codamozza/start.glb
+in   496624ef26262d1a6502be0e2bb137c10b42c42d427968e9724f11cb5a6df0fc  models/cars/scatoletta/build/001-build.py
+in   adafdb5803186dced59fee0c31aa27f77be1a6f4713c22c1ee3195230446f2a2  models/cars/scatoletta/build/002-people.py
+in   0d71fff8bb24b4d976fe8fe2d18b128f3d706ab53a2fc58d127d8bb59c1d685c  models/shared/check.py
+in   99c65ea13f0c3ca6f5b5b97947ead7fce5843e25744f0967d4becce10f051129  models/shared/clean.py
+in   21588c983ee1895ea3606ff747e25851b9d21e274169cdce5fe7b33698218b6d  models/shared/game.py
+in   edc62510fd735df284233a1caf978a9c685687ba5ff7137d9765f4eee3b79da5  models/shared/helpers.py
+in   288477a99d443595915f9e7a68a1fa5e3b3cb1ddd78b5b21e7011565b1029310  models/shared/identity.py
+in   9e733999d1eea928cf88a716d687987707b9300773ee1fa282095e28d7019232  models/shared/people.py
+in   7acadadc4abb6c64003f29c6b9582972ed014845487b0d048a5ea84b1f9ae8ea  models/shared/start.py
+card 0c2bca46b45baa57c20776fcc5cfb2715ac3264e51a896f23d22129a0981e40e  models/cars/scatoletta/README.md
+out  d7a483362e169ff9647b0ec23e9097042a7dc616ad973751e875a6e50b478b2b  assets/cars/scatoletta/scatoletta.glb

@@ -77,7 +77,8 @@ The archive and the
 outlines stay out of git; the outlines are one of the bakers' files (`packaging/inputs/open.txt`).
 
 The box's west side is where the scene's streets thin out to single roads (measured: of the houses west of it one stands
-within 25 m of a street, nine within 50 m); further west whole settlements would stand in open fields. The file for the coast's bakes:
+within 25 m of a street, nine within 50 m); further west whole settlements would stand in open fields. Its south side lies on
+the hill of Tusa's made ground, some 300 m south of the village's start; that ground goes 4.9 km further south, without outlines. The file for the coast's bakes:
 
 ```bash
 python3 -I tools/house-outlines.py CTR_ATA_2012_2013_B_Edificato.zip CTR_B_Edificato_1_A CODICE "B001 B006" 33 410500,4204000,440000,4215500 OUT.txt

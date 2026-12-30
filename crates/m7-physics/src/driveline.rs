@@ -337,9 +337,12 @@ impl DrivelineParams {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BrakeParams {
-    /// Maximum brake torque per front / rear wheel at full pedal [Nm].
+    /// Maximum brake torque per front / rear wheel at full pedal [Nm]; the rear's without `rear_valve`.
     pub front_max: f64,
     pub rear_max: f64,
+    /// The valve in the rear brake line, where the car has one whose law is given.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rear_valve: Option<RearValve>,
     /// Handbrake torque per wheel of `handbrake_axle` at full lever [Nm].
     pub handbrake_max: f64,
     /// Axle the handbrake acts on: 0 front, 1 rear.
@@ -396,7 +399,36 @@ pub mod handbrake_hw {
     }
 }
 
+/// A pressure-reducing valve in the rear brake line: the line's whole pressure up to the cut-in, `share` of what it rises beyond it. Where
+/// the part's lever follows the rear axle, the cut-in goes with the gap between axle and body, which is how such a part feels the load.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RearValve {
+    /// Line pressure at full pedal [Pa]: that of `rear_max` and `front_max`.
+    pub line: f64,
+    /// Pressure at which the valve cuts in, the rear wheels at their design height [Pa].
+    pub cut_in: f64,
+    /// What it lets on of the rise beyond the cut-in: 0 (a limiter) to 1 (no valve).
+    pub share: f64,
+    /// How the cut-in rises with the rear wheels' mean travel into bump [Pa/m]; 0 for a fixed one.
+    #[serde(default, skip_serializing_if = "crate::car_file::is_zero")]
+    pub cut_in_per_travel: f64,
+}
+
+impl RearValve {
+    /// The part of the full line pressure that reaches the rear brakes, at pedal `brake` (0 to 1) and the rear wheels' mean `travel` [m].
+    pub fn passed(&self, brake: f64, travel: f64) -> f64 {
+        let cut_in = (self.cut_in + self.cut_in_per_travel * travel).max(0.0) / self.line;
+        brake.min(cut_in + self.share * (brake - cut_in))
+    }
+}
+
 impl BrakeParams {
+    /// Pedal torque on a rear wheel [Nm], at pedal `brake` (0 to 1) and the rear wheels' mean `travel` [m].
+    pub fn rear_torque(&self, brake: f64, travel: f64) -> f64 {
+        self.rear_valve.as_ref().map_or(brake, |v| v.passed(brake, travel)) * self.rear_max
+    }
+
     pub fn front_bias(&self) -> f64 {
         self.front_max / (self.front_max + self.rear_max)
     }
@@ -1193,6 +1225,24 @@ mod tests {
             tau: 0.004,
             efficiency: 1.0,
             spin_loss: 0.0,
+        }
+    }
+
+    /// The rear line's pressure by hand, line 100 bar, cut-in 20 bar, 0.4 beyond it: the whole below the cut-in, 20 + 0.4 x 30 = 32 of 50
+    /// bar, 52 of 100. The wheels 50 mm into droop, at 2 bar a centimetre, cut in at 10 bar; far into droop at none, never below. A
+    /// share of 1, and no valve, give the pedal's.
+    #[test]
+    fn rear_valve_by_hand() {
+        let v = RearValve { line: 10e6, cut_in: 2e6, share: 0.4, cut_in_per_travel: 20e6 };
+        for (brake, travel, passed) in [(0.1, 0.0, 0.1), (0.2, 0.0, 0.2), (0.5, 0.0, 0.32), (1.0, 0.0, 0.52), (0.5, -0.05, 0.26), (0.5, -0.5, 0.2), (0.0, -0.5, 0.0)] {
+            assert!((v.passed(brake, travel) - passed).abs() < 1e-12, "{brake} {travel}: {}", v.passed(brake, travel));
+        }
+        let mut b = BrakeParams { front_max: 1000.0, rear_max: 500.0, rear_valve: None, handbrake_max: 0.0, handbrake_axle: 1 };
+        for brake in [0.0, 0.13, 0.5, 1.0] {
+            b.rear_valve = None;
+            assert_eq!(b.rear_torque(brake, 0.02), brake * 500.0);
+            b.rear_valve = Some(RearValve { share: 1.0, ..v.clone() });
+            assert!((b.rear_torque(brake, 0.02) - brake * 500.0).abs() < 1e-9);
         }
     }
 

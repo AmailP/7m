@@ -1,0 +1,6 @@
+scatoletta, at rest | 21303a74d75fecbd 76bdc8b125fdfb8f
+scatoletta, see-through | 119169249c0d873c cca39203179a618b
+scatoletta, moved | adab066ce2133a21 087ae1f47a139ddd
+scatoletta, 145 tyres, at rest | 8c634af35d77d57c f66bb469eb2172e9
+scatoletta, 145 tyres, see-through | b58d1e7fa1a9dff2 42ac0273a6e04403
+scatoletta, 145 tyres, moved | 52384c3ec00ae440 20316f48057adedd

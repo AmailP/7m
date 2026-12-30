@@ -1,0 +1,4 @@
+camoscio, at rest | 1da4423d996b4702 be77ae74b544b64f
+camoscio, see-through | 1cc6c6a8e9346f5a 939ebff6c8b7383d
+camoscio, moved | 0734250b057c6afb 10afe7bc96a2d541
+camoscio, frame only | 68699ada2c1227bc 939ebff6c8b7383d

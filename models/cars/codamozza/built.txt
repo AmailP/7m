@@ -1,13 +1,13 @@
 blender 5.3.1
-in   3980a42279fe68f84c006616b22bc8985d960237f1df3a1b5060148397513f27  models/build.sh
+in   9395fb68e7d0e2f9e2b83e88932cfe2c80e8bde6c8a3ccbb7c735aa0dbb99fcc  models/build.sh
 in   4118b836a8b050434b6eb7123701e9489ba1dcd334c7053533625eb871872b12  models/cars/camoscio/build/001-build.py
 in   e7c689e606b36db9eedbd260bda41997a2c7a7ff92978a4ab662a83cddbb9ce5  models/cars/camoscio/build/002-gear-lever.py
 in   9e112940d4ce84772e7784aa0d593d5dd030061c67adfd2a3f01193efdf97cea  models/cars/camoscio/build/003-people.py
 in   97c532924a08bbda0a94eb12c7d7906ec57d9b0339036e9942493b8981425b5a  models/cars/camoscio/build/offroad-wheels.py
 in   54716310f66007cf0ade782900f9d969755d8e45bc0e5f8707a2f6629a03bc04  models/cars/camoscio/build/trim.py
 in   6c4c392200b2bc9fef048acb6ffb9770b578dd4e3ded126f351381eb1e2c22d6  models/cars/camoscio/start.glb
-in   3a40f06d3218b29de02523c523842f30082ea6492b23acbf824fb93434bf01e9  models/cars/codamozza/build/001-build.py
-in   4c621c709725e88749d60afbf014b159b845d22a61f757f0d761f968de5c6ede  models/cars/codamozza/build/002-parked-export.py
+in   1716d8884009ad31600c60bdd5e1e022549e358e2db9579ac714f3687638d4da  models/cars/codamozza/build/001-build.py
+in   e869abd605d0156fa9a5454b00733cd7ae3f357a58d700641cd3cbb8be680656  models/cars/codamozza/build/002-people.py
 in   82a766229c19dce86c4f8eaf2a7be489b626ac9ed58b445b7371a5b0a890227e  models/cars/codamozza/build/unseen.py
 in   48e484b23a14d34da9cb16dc2efca7e64500423667b485345c00ea29ba1a9367  models/cars/codamozza/start.glb
 in   0d71fff8bb24b4d976fe8fe2d18b128f3d706ab53a2fc58d127d8bb59c1d685c  models/shared/check.py
@@ -18,4 +18,4 @@ in   288477a99d443595915f9e7a68a1fa5e3b3cb1ddd78b5b21e7011565b1029310  models/sh
 in   9e733999d1eea928cf88a716d687987707b9300773ee1fa282095e28d7019232  models/shared/people.py
 in   7acadadc4abb6c64003f29c6b9582972ed014845487b0d048a5ea84b1f9ae8ea  models/shared/start.py
 card 5e624e68c268cf61b2d4b166f94ae9448a2784b9d0e3115e0c51bd5cfce7c5b8  models/cars/codamozza/README.md
-out  2453a307d1aa68350379b0820354bf21b7ad6d10c1efc5e6cc42f997e96616cf  assets/cars/codamozza/codamozza.glb
+out  901baa1ac9a9871cd2c2cc1c099c1a984ac941353442d0460611364b246a03f9  assets/cars/codamozza/codamozza.glb
