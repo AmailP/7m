@@ -340,8 +340,8 @@ assumed). The game side (`game:` in `assets/cars/paciosa/car.ron`) draws it in t
 saloon's shell as a four-door: see [La Paciosa as drawn](#la-paciosa-as-drawn).
 
 - Published (database or reference unless said): length 4.340 m, width 1.700 m, height
-  1.362 m (the game's parked body is 4.27 m long and 1.36 m high; the physics uses the
-  published figures), wheelbase 2.579 m, tracks 1.422 / 1.422 m; kerb mass 1130 kg (the
+  1.362 m (all of the later series, from 1976; the drawn body has them), wheelbase
+  2.579 m, tracks 1.422 / 1.422 m; kerb mass 1130 kg (the
   four-door in both trims), taken in the period definition, ready to drive with a full
   54 l tank and no driver (assumed: the definition is not stated with the figure); the
   75 kg driver is added once, as a mass item; 2294 cc, 90.0 × 60.14 mm, 79 kW (108 PS)
@@ -1870,20 +1870,21 @@ Tuning to meet a test changes physical parameters, never adds fudge factors.
 - **The lot's parked cars** are the road scenes' parked vehicles (`vehicles`, drawn from
   `parking::mesh`, merged into one body and one glass mesh: two draw calls for all of
   them). Their colliders are the boxes the old stand-ins had (1.84 × 4.24 m, nose into
-  the bay; `layout::PARKED_HALF`), kept so the self-test and recorded drives that hit
-  them do not change. Only the kinds that fit that box are parked here (`lot` in their `car.ron`):
-  il Bus (1.72 × 4.28 m) and la Paciosa (1.70 × 4.27 m) and la Lepre
+  the bay; `layout::PARKED_HALF`), kept, so a drive that hits one meets the same
+  box; how the car hit then moves goes by its kind's own figures. Only the kinds that fit that
+  box are parked here (`lot` in their `car.ron`):
+  il Bus (1.72 × 4.28 m) and la Paciosa (1.70 × 4.34 m) and la Lepre
   (1.59 × 3.89 m); each stands with its tail on the box's aisle end, the only end a car
   can reach, so a hit from the aisle lands where the body is. At the far end, against
-  the kerb or wall, il Bus's and la Paciosa's noses reach 3 to 4 cm past the box and la
-  Lepre's stops 0.35 m short of it; the
+  the kerb or wall, il Bus's nose reaches 4 cm and la Paciosa's 10 cm past the box
+  (0.18 m short of the kerb) and la Lepre's stops 0.35 m short of it; the
   box's sides are 6 to 12 cm beyond the bodies (about the mirrors). Il Camoscio and
   la Piera, 0.85 m and more shorter than the box, are left out. Kind and colour come
   from a hash of the car's number (`lot_vehicle`), not from the lot's random sequence,
   which is unchanged. The Test Yard's two cars of the reversing challenge are drawn the
   same way on their unchanged boxes, the tail on the box's end towards the line the
-  driver reverses from; there the far end is open asphalt, so a van's or a saloon's nose
-  shows 3 to 4 cm past its box. On `low` (the lot in its mid detail, `lot` in `assets/quality.json`) each
+  driver reverses from; there the far end is open asphalt, so a van's nose shows 4 cm
+  past its box and a saloon's 10 cm. On `low` (the lot in its mid detail, `lot` in `assets/quality.json`) each
   car is its body with its glass drawn opaque and dark, in the body mesh
   (`parking::append_low`), as on the road scenes.
 - **The ground's look** (`ground_look`) is made in code from the road scenes' tools
@@ -2795,9 +2796,9 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
 
 `game:` in `assets/cars/paciosa/car.ron` is la Paciosa's game side; its limits:
 
-- She is drawn from her file (`assets/cars/paciosa/paciosa.glb`): a four-door, 4.28 m long,
-  1.70 m wide (her one door mirror, on the left, apart) and 1.36 m high, where the physics uses
-  the published 4.34 m. The 60 mm are in the overhangs: the model's wheelbase and tracks
+- She is drawn from her file (`assets/cars/paciosa/paciosa.glb`): a four-door, 4.34 m long,
+  1.70 m wide (her one door mirror, on the left, apart) and 1.36 m high, as published. Her
+  overhangs, 0.77 and 0.99 m, are an estimate. The model's wheelbase and tracks
   (2.58 m, 1.42 m) are within 2 mm of the physics' (2.579 m, 1.422 m).
 - Ground clearance: no figure was found for this car. The physics' lowest point is the
   crossmember under the engine, 144 mm off the road at rest, an estimate from the suspension's

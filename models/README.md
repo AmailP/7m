@@ -247,6 +247,9 @@ driver's places):
 - `m7_chassis_origin` on a car's root says where it sits on the physics' chassis; without it the
   file is refused. The model and the origin move together or not at all: the wheels must stand
   where the physics has them.
+- The file's own frame is under the middle of a car that is also parked, bumper to bumper, where it is stood (the widest gap is
+  la Peperina's, 3.5 cm). A car that is only driven may have it elsewhere: la Gipippa's is about 16 cm off.
+  `move_frame` (`shared/frame.py`) moves it, with the car and its origin, when a car's length changes.
 - What the car touches walls, poles and cones with is measured from the file: the box round
   `body`, cut in two where a cabin or a roll hoop stands on it, a box round each wheel, and the lowest edge of the nose. The custom property `m7_contact`
   on a node says what the name does not: `"body"` (counts as the body), `"corner"` (belongs to the

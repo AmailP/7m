@@ -20,8 +20,11 @@ say_springs_hidden("wheel_fl", "wheel_fr")
 # What gives way, or only lies on the body, is a node of its own and does not count where the car touches things.
 # (The mirror is its head and its stalk.)
 apart("mirror_l", "none", (.905, -.667, .909), (.830, -.665, .873))
-apart("plate_front", "none", (0, -2.071, .420)); apart("plate_rear", "none", (0, 2.108, .700))
+apart("plate_front", "none", (0, -2.097, .420)); apart("plate_rear", "none", (0, 2.142, .700))
 # Halogen headlamps, assumed for the dearest engine of the range (both kinds of lamp are sold for such saloons):
 # the 1980s' measured beam, of lamps some years younger than hers.
 say_lamps("halogen-1985")
+exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "shared", "frame.py")).read())
+# (4.34 m long, 0.77 m of it ahead of the front axle: the middle is 2.45 cm further back than the starting file's.)
+move_frame(.0245)
 write(sys.argv[sys.argv.index("--") + 1:])
