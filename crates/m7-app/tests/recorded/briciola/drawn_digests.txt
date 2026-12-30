@@ -1,0 +1,6 @@
+briciola, at rest | eab5c492aaa0d934 c75297d26c11d944
+briciola, see-through | 58d64933c2989dd2 e2999f2b5bd93880
+briciola, moved | 268163f9b576b24b dcafbb1164447307
+briciola, 165 tyres, at rest | 052271cbc2ffb2ef c75297d26c11d944
+briciola, 165 tyres, see-through | 4532a37c13bf7570 e2999f2b5bd93880
+briciola, 165 tyres, moved | 1b075e9ea71c228a dcafbb1164447307

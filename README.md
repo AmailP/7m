@@ -1,11 +1,11 @@
 # 7m
 
-A low-fi driving game with sim-level physics: thirteen very different cars on 29 km of real
+A low-fi driving game with sim-level physics: fourteen very different cars on 29 km of real
 Sicilian coast road, from Castel di Tusa to Cefalù, or in a parking lot full of kerbs and
 cones. A lightweight open-wheel roadster, a small 1980s hatchback 4x4, a 1960s
 rear-engined city car, a front-drive club racing hatchback on slicks, a family saloon, a
-minibus, an open 4x4, three small front-drive cars, a rear-drive sports saloon and
-a mid-engined wedge, each
+minibus, an open 4x4, three small front-drive cars, a rear-drive sports saloon, a
+mid-engined wedge and a tiny 1960s saloon on rubber springs, each
 built from its own measurements, and each with an Italian nickname of our own. The cars are
 simulated, not scripted: RK4 at 1 kHz, a flexible chassis, link, strut, leaf-spring and
 swinging-arm suspension, Magic Formula tyres, and an engine, clutch, gearbox and
@@ -97,9 +97,10 @@ Drive with the arrow keys or W A S D, Space for the handbrake, K / M (or E / Q) 
 up / down. Press **H** in the game for every key; the setup drawer's **Keyboard** tab
 (Tab) changes them. Keyboard, gamepad and steering wheel with pedals all work.
 
-Thirteen cars, switched with O (or start with `7m --car camoscio`,
+Fourteen cars, switched with O (or start with `7m --car camoscio`,
 `7m --car piera`, `7m --car peperina`, `7m --car paciosa`, `7m --car berta`, `7m --car gipippa`,
-`7m --car lepre`, `7m --car scatoletta`, `7m --car zeppa`, `7m --car codamozza`, `7m --car soffione` or `7m --car visiera`):
+`7m --car lepre`, `7m --car scatoletta`, `7m --car zeppa`, `7m --car codamozza`, `7m --car soffione`,
+`7m --car visiera` or `7m --car briciola`):
 
 - **La Scheggia** (barchetta), the roadster: about 565 kg, rear drive, a limited-slip differential and two engines
   to choose from (L).
@@ -137,6 +138,8 @@ Thirteen cars, switched with O (or start with `7m --car camoscio`,
   At 2000 rpm the push takes two seconds to come, at 5000 it is there almost at once. Two engines, two sizes of tyre, four paints.
 - **La Visiera** (berlinetta), the very short wedge coupé of the 1970s: a V6 across the car behind two seats, 190 PS, 1105 kg with its
   driver, 242 km/h. She turns in at once and asks for a quiet hand at speed. Two engines, two sizes of tyre, six paints.
+- **La Briciola** (utilitaria sport), the smallest: a square two-door of 1964, three metres long, front drive, rubber cones for springs, 76 bhp and 715 kg with its
+  driver. Three engines, two sizes of tyre, six paints.
 
 ![Il Camoscio in Finale](docs/img/camoscio.png)
 
@@ -170,6 +173,8 @@ Thirteen cars, switched with O (or start with `7m --car camoscio`,
 
 ![Il Soffione on the coast road at Sant'Ambrogio](docs/img/soffione.png)
 ![La Visiera on the coast road at Finale](docs/img/visiera.png)
+
+![La Briciola in Cefalù](docs/img/briciola.png)
 
 Through the gate in the parking lot's west wall there is an off-road training area:
 strips of every ground from asphalt to deep mud, slope ramps up to 50 %, side slopes, an

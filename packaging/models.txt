@@ -9,6 +9,7 @@
 #   (cd assets && shasum -a 256 cars/*/*.glb models/people/*.glb)
 #
 f2e847eac061c4db1cbb1cce3e28fa9b6e700edd3751972eb50596d9f18af79b  cars/berta/berta.glb
+67f9850ded5f06930a5b259b2f20cb0a22916b2cf806a0f419a7a67635249e43  cars/briciola/briciola.glb
 a235a75b972a623b5f71c4c67023309b28d2bc26707d7ab7ff7b1e9b7b5794c5  cars/bus/bus.glb
 68dd4fe6d2bab485e7cce6d6b3c5ca3dc9641ffcdef7b101f764bd0b7fb96807  cars/camoscio/camoscio.glb
 1167c3dc7d9a91e2b95fc8e6d583b815ab9daf07aefd4be265b9698a917254bb  cars/codamozza/codamozza.glb

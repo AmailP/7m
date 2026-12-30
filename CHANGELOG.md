@@ -33,6 +33,10 @@
 - Semi-trailing arms can carry an anti-roll bar.
 - **La Visiera**, a very short wedge coupé of the 1970s with a V6 across the car behind her two seats. Two engines (L), 190 and 240 PS, two sizes of
   tyre, six paints and a setup of her own, `highway`.
+- **La Briciola**, the smallest car: a square two-door of 1964 on ten-inch wheels, with rubber cones for springs. Three engines (L), 76, 70 and
+  65 bhp, two sizes of tyre, six paints and a setup of her own, `hills`.
+- A car's spring can be of rubber, stiffer the more it carries (`rubber`); a double wishbone's spring can stand on the upper arm
+  (`spring_at`) and its damper by itself (`damper`).
 - A car's file can bring its own paints, by name and colour (`own_colours`).
 - `7m --headless [S]` lets the car drive itself without a window or a picture and prints how it went: where it left the
   asphalt, what it hit, where ground is missing. `--log FILE` keeps the recording.

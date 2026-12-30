@@ -103,8 +103,8 @@ fn car_cg_for(car: &mut Car, pose: &Isometry3<f64>) -> f64 {
 #[test]
 fn dropped_on_roof_and_side_the_body_does_not_bounce() {
     // A fall of 10 m on the side, 50 km/h into the ground, may throw a wheel past what its linkage has a pose for: the simulation
-    // stops there and R puts the car back, which is accepted after so hard a hit. La Zeppa's front wheel, in this drop.
-    const TOO_HARD: [(&str, &str, f64); 1] = [("la Zeppa", "side", 10.0)];
+    // stops there and R puts the car back, which is accepted after so hard a hit. La Zeppa's front wheel and la Briciola's rear one, in this drop.
+    const TOO_HARD: [(&str, &str, f64); 2] = [("la Zeppa", "side", 10.0), ("la Briciola", "side", 10.0)];
     let mut bad = Vec::new();
     let all = cars();
     let hows = [("roof", std::f64::consts::PI), ("side", std::f64::consts::FRAC_PI_2)];

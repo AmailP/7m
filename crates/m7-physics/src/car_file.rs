@@ -578,6 +578,12 @@ impl CarFile {
             bad.say(None, "steering: assist: full_at is above 0, max is not below".into());
         }
         for (end, axle) in [("front", &p.front), ("rear", &p.rear)] {
+            if axle.springs.rubber.is_some_and(|r| !(r.load > 0.0 && axle.springs.rate > 0.0)) {
+                bad.say(None, format!("{end} suspension: springs: rubber: load is above 0, and so is the rate under it"));
+            }
+            if axle.springs.rubber.is_some() && !axle.suspension.on_the_axles_springs() {
+                bad.say(None, format!("{end} suspension: springs: rubber: this kind has no spring of the axle's"));
+            }
             if axle.anti_roll_bar != 0.0 && axle.suspension.anti_roll_nodes().is_none() {
                 bad.say(None, format!("{end} suspension: nothing takes its anti_roll_bar (a DeDion or a SemiTrailing says where in bar_nodes; other kinds may have no bar)"));
             }

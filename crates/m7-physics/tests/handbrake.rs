@@ -639,6 +639,23 @@ fn visiera_handbrake_locks_the_rears_only() {
     );
 }
 
+/// The smallest one: small drums under a light tail.
+#[test]
+fn briciola_handbrake_locks_the_rears_only() {
+    check(
+        "la Briciola",
+        &car("briciola"),
+        &[30.0, 60.0, 100.0],
+        &Bands {
+            in_gear: 0.2,
+            clutch_down: 0.2,
+            front_slip: 0.08,
+            turn_deg: 120.0,
+            decel: (0.25, 0.50),
+        },
+    );
+}
+
 /// The minibus: 250 mm drums at the rear, leading and trailing shoes; rear engine and rear
 /// drive through the hub gears. The drums are on the wheels' side of the hub gears (they
 /// turn with the wheels), so the handbrake's torque is the wheels' with no ratio between.

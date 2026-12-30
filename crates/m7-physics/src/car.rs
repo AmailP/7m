@@ -267,15 +267,25 @@ impl SpringInst {
         }
     }
 
-    /// Spring rate of the unit [N/m] (0 for a damper).
-    fn rate(&self, p: &CarParams) -> f64 {
+    /// Spring rate of the unit while it carries `force` [N/m] (0 for a damper).
+    fn rate(&self, p: &CarParams, force: f64) -> f64 {
         match self.law {
-            UnitLaw::CoilOver => p.coilover(self.axle).rate,
+            UnitLaw::CoilOver | UnitLaw::Spring => p.coilover(self.axle).rate_under(force),
             UnitLaw::Damper | UnitLaw::DamperBare | UnitLaw::Stops => 0.0,
             UnitLaw::Leaf { rate, .. } => rate,
-            UnitLaw::Spring => p.coilover(self.axle).rate,
             UnitLaw::Torsion { rate, .. } => rate / self.r0.norm_squared(),
         }
+    }
+
+    /// The free length with which the unit pushes with `force` in the design pose, its perch
+    /// adjustment included.
+    fn trimmed(&self, p: &CarParams, force: f64) -> f64 {
+        let co = p.coilover(self.axle);
+        let free = match self.law {
+            UnitLaw::CoilOver | UnitLaw::Spring => co.length_under(force, self.design_length),
+            _ => self.design_length + force / self.rate(p, force),
+        };
+        free + co.perch_offset
     }
 
     /// A torsion unit at its point `pt` with its pivot at `top` (chassis frame): its
@@ -1454,7 +1464,7 @@ impl Model {
                     let fs = rate * (sp.free_length - len);
                     fs - friction * fs.abs() * ldot / (ldot * ldot + v0 * v0).sqrt()
                 }
-                UnitLaw::Spring => (p.coilover(sp.axle).rate * (sp.free_length - len)).max(0.0),
+                UnitLaw::Spring => p.coilover(sp.axle).spring_force(sp.free_length, len),
                 UnitLaw::Torsion { .. } => unreachable!("handled above"),
             };
             coil_len[i] = len;
@@ -2210,8 +2220,7 @@ impl Car {
             let fs = mat.lu().solve(&rhs).expect("twist-beam static solve");
             for b in 0..2 {
                 let i = sid[b];
-                let co = params.coilover(springs[i].axle);
-                springs[i].free_length = springs[i].design_length + fs[b] / springs[i].rate(&params) + co.perch_offset;
+                springs[i].free_length = springs[i].trimmed(&params, fs[b]);
                 spring_preload[i] = fs[b];
                 // Motion ratio in heave: both wheels together.
                 let tw = m.tw[b][0] + m.tw[b][1];
@@ -2245,8 +2254,7 @@ impl Car {
             let (_, fs) = static_spring_forces(&asm[a], &k, &pts, &dirs, &wrench);
             let tw = asm[a].coordinate_twists(&k);
             for (j, &i) in sids.iter().enumerate() {
-                let co = params.coilover(springs[i].axle);
-                springs[i].free_length = springs[i].design_length + fs[j] / springs[i].rate(&params) + co.perch_offset;
+                springs[i].free_length = springs[i].trimmed(&params, fs[j]);
                 spring_preload[i] = fs[j];
                 // Motion ratio dL/ds for that wheel's heave (beam axle: both coordinates).
                 let mut twist = Vector6::zeros();
@@ -2293,8 +2301,13 @@ impl Car {
         }
         let full_lock_deg = -angles(params.steering.rack_travel * params.steering.rack_per_rad.signum(), 0.0).0;
         let corner_mass = |i: usize, unsprung: f64| design_loads[i] / g - unsprung;
-        let k_wf = springs[0].rate(&params) * motion_ratio[0].powi(2);
-        let k_wr = springs[2].rate(&params) * motion_ratio[2].powi(2);
+        // The axle's: on rubber each side has the rate of its own load, and the mean counts.
+        let wheel_rate = |w: usize| {
+            let at = |w: usize| springs[w].rate(&params, spring_preload[w]) * motion_ratio[w].powi(2);
+            let coil = if w == 0 { &params.front_coilover } else { &params.rear_coilover };
+            if coil.rubber.is_some() { 0.5 * (at(w) + at(w + 1)) } else { at(w) }
+        };
+        let (k_wf, k_wr) = (wheel_rate(0), wheel_rate(2));
         // Unsprung mass per wheel: its assembly's share.
         let unsprung = |w: usize| {
             let a = &asm[wheel_at[w].0];
@@ -3318,10 +3331,9 @@ impl Car {
             let len = (pt - sp.top(&ppos, &pvel).0).norm();
             let co = p.coilover(sp.axle);
             e += match sp.law {
-                UnitLaw::CoilOver => 0.5 * co.rate * (sp.free_length - len).max(0.0).powi(2),
+                UnitLaw::CoilOver | UnitLaw::Spring => co.spring_energy(sp.free_length, len),
                 UnitLaw::Damper | UnitLaw::DamperBare | UnitLaw::Stops => 0.0,
                 UnitLaw::Leaf { rate, .. } => 0.5 * rate * (sp.free_length - len).powi(2),
-                UnitLaw::Spring => 0.5 * co.rate * (sp.free_length - len).max(0.0).powi(2),
                 UnitLaw::Torsion { .. } => 0.0,
             };
             match sp.law {

@@ -12,7 +12,9 @@
 //! coordinates, heave and roll), so `links + coordinates = 6` per assembly.
 //!
 //! Kinds:
-//! * [`DoubleWishbone`]: 5 links, 1 coordinate per corner.
+//! * [`DoubleWishbone`]: 5 links, 1 coordinate per corner. The spring, with the damper in it,
+//!   bears on the lower ball joint; or on the upper one, and the damper may stand by itself. A seat
+//!   on either arm is said by the arm's lever.
 //! * [`DeDion`]: 4 links, 2 coordinates.
 //! * [`MacPherson`]: one assembly per wheel (hub carrier + strut tube), lower arm (2
 //!   links), tie rod (1 link) and the strut top mount held on the strut axis (2 plane
@@ -85,6 +87,30 @@ use crate::knuckle::{KnucklePair, Knuckles};
 use crate::suspension::{build_assembly, AssemblyDef, LinkDef, LineRow, MAX_COORDS, MAX_LINKS};
 use nalgebra::{Matrix3, Vector3};
 
+/// One of a double wishbone's two ball joints.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Joint {
+    #[default]
+    Lower,
+    Upper,
+}
+
+impl Joint {
+    fn is_lower(&self) -> bool {
+        *self == Joint::Lower
+    }
+}
+
+/// A damper that stands beside its spring: its mount on the unsprung assembly (an arm's outer
+/// end, at its ball joint) and its frame node (base name). The castor setting does not move it
+/// (a few millimetres at most: left out).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SeparateDamper {
+    pub body: Vector3<f64>,
+    pub node: String,
+}
+
 /// Double-wishbone corner (right-hand side given; the left is the mirror image).
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -102,12 +128,20 @@ pub struct DoubleWishbone {
     /// offset from it, rack centred. On the front axle the inner end moves with the rack.
     pub rack_node: String,
     pub tie_rod_inner_offset: Vector3<f64>,
-    /// Coil-over: frame node at the top; the bottom is on the lower ball joint.
+    /// Coil-over: frame node at the top; the bottom is on the lower ball joint (or on the upper:
+    /// `spring_at`).
     pub coilover_node: String,
-    /// A spring seated on the lower arm inboard of the ball joint: the arm's inner node,
+    /// A spring seated on the arm inboard of the ball joint: the arm's inner node,
     /// which shares the unit's reaction by the seat's lever ratio along chassis Z (the top
     /// node straight above the seat; see `SpringMount`). None: all of it at the top.
     pub coilover_second: Option<String>,
+    /// The ball joint the spring bears on, and with it the arm its seat is on. `coilover_second`
+    /// is a node of the same arm's.
+    #[serde(default, skip_serializing_if = "Joint::is_lower")]
+    pub spring_at: Joint,
+    /// A damper of its own, with the stops on it. None: it is inside the spring, on one line with it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub damper: Option<SeparateDamper>,
     /// Unsprung assembly (upright, hub, brake, wheel, tyre, share of links).
     pub mass: f64,
     pub cg: Vector3<f64>,
@@ -515,6 +549,12 @@ impl LeafAxle {
 }
 
 impl Suspension {
+    /// Whether the wheels stand on the axle's own springs (`CoilOver::rate`), not on leaves or bars of the kind.
+    pub(crate) fn on_the_axles_springs(&self) -> bool {
+        use Suspension::*;
+        !matches!(self, LeafAxle(_) | SteeredLeafAxle(_) | TransverseLeaf(_) | TwinTrailingArm(_) | SwingAxle(_))
+    }
+
     /// Frame nodes (full names) that react the anti-roll bar's moment, if the kind has a
     /// bar (double wishbone and strut: at the lower arm pivots, where the bar's mounts
     /// are).
@@ -578,6 +618,7 @@ impl Suspension {
             Suspension::DoubleWishbone(s) => {
                 let mut all = vec![("lower_front_node", s.lower_front_node.as_str()), ("lower_rear_node", s.lower_rear_node.as_str()), ("upper_front_node", s.upper_front_node.as_str()), ("upper_rear_node", s.upper_rear_node.as_str()), ("rack_node", s.rack_node.as_str()), ("coilover_node", s.coilover_node.as_str())];
                 all.extend(s.coilover_second.as_deref().map(|n| ("coilover_second", n)));
+                all.extend(s.damper.as_ref().map(|d| ("damper", d.node.as_str())));
                 all
             }
             Suspension::DeDion(s) => {
@@ -872,9 +913,7 @@ impl Axle {
                         (rk.0, rk.1, mirror(fc.tie_rod_inner_offset, right), front),
                     ];
                     let lbj = mirror(fc.lower_ball_joint, right);
-                    let mut ubj_d = fc.upper_ball_joint;
-                    ubj_d.x -= (ubj_d.y - fc.lower_ball_joint.y) * self.caster_adjust_deg.to_radians().tan();
-                    let ubj = mirror(ubj_d, right);
+                    let ubj = mirror(self.upper_ball_joint(fc), right);
                     let tro = mirror(fc.tie_rod_outer, right);
                     let body = [lbj, lbj, ubj, ubj, tro];
                     let wc = mirror(fc.wheel_centre, right);
@@ -1208,6 +1247,13 @@ impl Axle {
         Some(KnucklePair::new(&s.knuckles, asm, def.cg0, s.axle.wheel_centre, node, self.caster_adjust_deg.to_radians(), front))
     }
 
+    /// A right-hand double wishbone's upper ball joint where the castor setting has it.
+    fn upper_ball_joint(&self, fc: &DoubleWishbone) -> Vector3<f64> {
+        let mut joint = fc.upper_ball_joint;
+        joint.x -= (joint.y - fc.lower_ball_joint.y) * self.caster_adjust_deg.to_radians().tan();
+        joint
+    }
+
     /// The spring/damper units: the load-carrying unit of each wheel (left then right),
     /// then any separate dampers.
     pub(crate) fn spring_mounts(&self) -> Vec<SpringMount> {
@@ -1222,21 +1268,31 @@ impl Axle {
             law: UnitLaw::CoilOver,
         };
         match &self.suspension {
-            Suspension::DoubleWishbone(fc) => [false, true]
-                .map(|right| {
-                    let mut m = coil(
-                        right as usize,
-                        right,
-                        mirror(fc.lower_ball_joint, right),
-                        side_name(&fc.coilover_node, right),
-                    );
+            Suspension::DoubleWishbone(fc) => {
+                let foot = match fc.spring_at {
+                    Joint::Lower => fc.lower_ball_joint,
+                    Joint::Upper => self.upper_ball_joint(fc),
+                };
+                let spring = |right: bool| {
+                    let mut m = coil(right as usize, right, mirror(foot, right), side_name(&fc.coilover_node, right));
                     if let Some(n) = &fc.coilover_second {
                         m.second = Some(side_name(n, right));
                         m.lever_z = true;
                     }
+                    if fc.damper.is_some() {
+                        m.law = UnitLaw::Spring;
+                    }
                     m
-                })
-                .into(),
+                };
+                let damper = |d: &SeparateDamper, right: bool| {
+                    let mut m = coil(right as usize, right, mirror(d.body, right), side_name(&d.node, right));
+                    m.law = UnitLaw::Damper;
+                    m
+                };
+                let mut v: Vec<SpringMount> = [false, true].map(spring).into();
+                v.extend(fc.damper.iter().flat_map(|d| [false, true].map(|right| damper(d, right))));
+                v
+            }
             Suspension::DeDion(rr) => {
                 [false, true].map(|right| coil(0, right, mirror(rr.coilover_body, right), side_name(&rr.coilover_node, right))).into()
             }

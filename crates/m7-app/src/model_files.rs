@@ -398,7 +398,7 @@ pub(crate) mod tests {
             files += 1;
         }
         println!("{files} files, {count} numbers");
-        assert_eq!(files, 20);
+        assert_eq!(files, 21);
     }
 
     /// `packaging/models.txt` lists every built-in file with its checksum.

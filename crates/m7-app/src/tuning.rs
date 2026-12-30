@@ -1218,7 +1218,8 @@ mod tests {
     /// themselves (48.2 and 25 kN/m), which set the unit rates the physics uses through
     /// the lever ratios, and round-trip; the common "at the unit" rates and a rear camber
     /// or toe (a rigid axle) are not listed; dampers, the front bar, the brake balance
-    /// and the front alignment are. Its own are on no other car.
+    /// and the front alignment are. A spring's rate at the spring is listed only on
+    /// a car whose own file asks for that row.
     #[test]
     fn paciosa_tunables() {
         use crate::cars::CarKind;
@@ -1287,7 +1288,9 @@ mod tests {
             if other != k {
                 let p = other.params();
                 let names: Vec<&str> = for_car(other, &p).map(|(_, t)| t.name).collect();
-                assert!(!names.iter().any(|n| n.contains("coil_spring_rate")), "{other:?}");
+                // (Listed only where a car's own file asks for the row.)
+                let own: Vec<&str> = other.game().rows.iter().map(|r| r.tunable().name).collect();
+                assert!(names.iter().all(|n| !n.contains("coil_spring_rate") || own.contains(n)), "{other:?}");
             }
         }
     }
