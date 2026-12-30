@@ -38,7 +38,7 @@ fn mix(a: [f32; 4], b: [f32; 4], t: f32) -> [f32; 4] {
     ]
 }
 
-/// What the drawing of a scene brick (`world_bricks`) stores beside its cut of the map:
+/// What the drawing of a scene brick (`brick_pictures`) stores beside its cut of the map:
 /// each building's and tree's own number (`world::building_key`, `world::tree_key`: the same
 /// in every brick that holds them; their looks are seeded by their places on the earth,
 /// `look_key` and `road_view::tree_calls`, as in every scene), and the church porches (by their

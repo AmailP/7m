@@ -7,7 +7,8 @@ use crate::place::Detail;
 use crate::quality::Preset;
 use crate::setts_world_tests::Drawn;
 use crate::world_bake::CHUNK_LEVEL;
-use crate::world_bricks::{tests::{drive_through, nearest_thing}, Bricks, BRICK_LEVEL};
+use crate::brick_pictures::Pictures;
+use crate::world_bricks::{tests::{drive_through, nearest_thing}, BRICK_LEVEL};
 use m7_osm_format::{key, over, surface, Brick, Object};
 use m7_scene::format::{flags, StructKind};
 use m7_scene::s2cell::{latlon_of_xyz, xyz_of_latlon, Cell};
@@ -228,7 +229,7 @@ fn room(t: &SceneTerrain, layout: &crate::layout::Layout, road: usize, s: f64) -
 
 /// What is wrong on a stretch: what the car meets, a step under its wheels, another surface than the map's, and
 /// paving drawn elsewhere than it is felt.
-fn wrong(p: &Place, w: &Way, b: &Bricks, road: &crate::scene::RoadScene, layout: &crate::layout::Layout) -> Vec<String> {
+fn wrong(p: &Place, w: &Way, b: &Pictures, road: &crate::scene::RoadScene, layout: &crate::layout::Layout) -> Vec<String> {
     let (t, r) = (&road.terrain, &road.scene.roads[w.road]);
     let mut out = Vec::new();
     // (where on the road, how wide and steep it is there, and what stands nearest)
@@ -379,7 +380,7 @@ fn the_places_to_check_are_driven() {
     let turn = std::sync::atomic::AtomicUsize::new(0);
     // (three bricks at a time, each with bricks read for it alone and let go after: it holds a gigabyte or two)
     let one_brick = || while let Some((brick, places)) = by.get(turn.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
-        let regions = Bricks::regions_uncached(&root).unwrap();
+        let regions = Pictures::regions_uncached(&root).unwrap();
         let t0 = std::time::Instant::now();
         let b = regions.iter().find(|b| b.brick_cells().contains(&brick.id())).unwrap_or_else(|| panic!("no brick {}", brick.token()));
         let full = b.full(*brick).unwrap();

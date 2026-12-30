@@ -1237,9 +1237,12 @@ mod tests {
             assert_eq!(two.header(c).unwrap().world.frame, two.header(nine).unwrap().world.frame);
         }
         let w = crate::world_store::World::open(&root, None).unwrap();
-        assert_eq!(w.far_objects().iter().map(|o| o.cell).collect::<BTreeSet<_>>(), seen);
+        let pictures = crate::brick_pictures::of(w.region());
+        pictures.read_now([w.directory.start[0], w.directory.start[1]]);
+        let fars = pictures.of_level(crate::world_bake::FAR_LEVEL);
+        assert_eq!(fars.iter().map(|o| o.cell).collect::<BTreeSet<_>>(), seen);
         let b = m7_scene::world::grow(f.bbox(brick), 1000.0);
-        for o in w.far_objects() {
+        for o in fars {
             let of = o.parts.iter().filter(|p| p.group == 0).flat_map(|p| &p.pos).map(|v| [v[0] as f64 + o.reference[0], v[1] as f64, v[2] as f64 + o.reference[2]]);
             let past: Vec<f64> = of.filter(|v| v[0] < b[0] || v[0] > b[1] || v[2] < b[2] || v[2] > b[3]).map(|v| v[1]).collect();
             assert!(o.parts.iter().flat_map(|p| p.pos.iter().flatten()).all(|v| v.is_finite()), "{}: a corner without a height", o.cell.token());

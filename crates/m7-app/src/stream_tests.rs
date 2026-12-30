@@ -2207,7 +2207,7 @@ fn faces(place: &'static Made, at: [f64; 2], low: bool, level: u8) -> (m7_scene:
     let m = made::middle(made::cell());
     let tile = f.cell(m[0] + at[0], m[1] + at[1], m7_scene::world::TILE_LEVEL);
     let mut out = Vec::new();
-    for (k, mut o) in crate::world_bricks::brick_pictures_at(road, sh, &f, tile.face, tile, low, level) {
+    for (k, mut o) in crate::brick_pictures::brick_pictures_at(road, sh, &f, tile.face, tile, low, level) {
         assert_eq!(crate::world_bake::expand(&mut o, crate::world_bake::build_origin(&f, tile)), 0);
         for p in &o.parts {
             for t in p.pos.chunks_exact(3) {

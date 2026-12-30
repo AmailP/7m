@@ -397,8 +397,6 @@ pub const MID_CELL: f64 = 64.0;
 /// outer ring today: 256 m cells to 32 km); made wherever the area's panorama reaches.
 pub const FAR_LEVEL: u8 = 9;
 pub const FAR_CELL: f64 = 256.0;
-/// The directory's S2 level (about 270 km): the one object with a fixed name.
-pub const DIR_LEVEL: u8 = 5;
 /// Draw group of the lakes' surfaces in a far object (the sea's material; not a chunk
 /// layer).
 pub const LAKE_GROUP: u8 = 40;

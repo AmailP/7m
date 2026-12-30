@@ -1,6 +1,5 @@
 //! The world as the game reads it from its scene bricks: the folders `osm/` and `open/`, joined
-//! cell by cell in memory (`world_folders`, `m7_scene::join`), and the pictures built from them
-//! with the drawing's chunk builder.
+//! cell by cell in memory (`world_folders`, `m7_scene::join`). Their pictures are `brick_pictures`.
 //!
 //! - **Bricks (level 11, `BRICK_LEVEL`)**: a cell's roads, houses and things and its 2 m ground.
 //! - **Coarse cells (level 11)**: the 16 m far field, its land cover and the water round a cell,
@@ -13,28 +12,23 @@
 //! (`world::building_key`, `world::tree_key`), and a brick places its own parked vehicles.
 //!
 //! The game cuts its level-13 felt tiles out of a brick read whole (`Bricks::full`,
-//! `Bricks::tile_scene`: inside the brick the cut of the whole scene), builds their
-//! level-15 pictures from them with the split chunk builder (`Bricks::chunks`), and
-//! its middle and far views from the coarse cells (`Bricks::distant`). `World` (in
-//! `world_store`) and `world_view` ask through `of`.
+//! `Bricks::tile_scene`: inside the brick the cut of the whole scene). `World` (in
+//! `world_store`) asks for them.
 
 // (What the tools and the tests alone use is not in the web build.)
 #![cfg_attr(target_arch = "wasm32", allow(dead_code))]
 
 use crate::area_look::AreaLook;
-use crate::road_view::{self, CHUNK};
-use crate::scene::RoadScene;
-use crate::world_bake::{self, CHUNK_LEVEL, FAR_CELL, FAR_LEVEL, MID_CELL, MID_LEVEL};
+use m7_open_format::FAR_LEVEL;
 use m7_scene::bricks;
 use m7_scene::lattice::Dense;
-use m7_scene::picture::{Kind, MeshObject};
 use m7_scene::s2cell::Cell;
 use m7_scene::s2frame::S2Frame;
 use m7_scene::world::{self, TILE_LEVEL};
 use m7_scene::{Scene, SceneTerrain};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 
 /// The bricks' S2 level (about 4.5 km): 16 of the game's felt tiles (`world::TILE_LEVEL`)
 /// each.
@@ -51,17 +45,12 @@ fn identity(a: u64, b: u64) -> u64 {
 
 /// The coarse grids round a box (`Bricks::coarse_grids`).
 #[derive(Default)]
-struct Coarse {
-    far: Dense,
-    cover: Dense,
-    water: Dense,
-    waters: Vec<m7_scene::format::Water>,
+pub(crate) struct Coarse {
+    pub far: Dense,
+    pub cover: Dense,
+    pub water: Dense,
+    pub waters: Vec<m7_scene::format::Water>,
 }
-
-/// How many felt tiles' pictures a run keeps, by geometry (estimate: the felt tiles whose
-/// pictures are drawn round the car, about 3 by 3, at both geometries while the setting
-/// changes, with room; each is asked for once per level-15 cell).
-const CHUNKS_HELD: usize = 32;
 
 /// How many bricks read whole a run keeps (the felt tiles round the car and the chunk
 /// workers' come from two to four; estimate).
@@ -71,99 +60,13 @@ const FULL_HELD: usize = 6;
 pub struct Full {
     /// Its cut of the scene with its 2 m ground (a joined one with the coarse grids round it).
     pub scene: Arc<Scene>,
-    /// A joined brick's terrain, for the drawing to take ([`Bricks::drawn`]).
-    terrain: Mutex<Option<Arc<SceneTerrain>>>,
+    /// A joined brick's terrain, for the drawing to take (`brick_pictures::Pictures::drawn`).
+    pub terrain: Mutex<Option<Arc<SceneTerrain>>>,
     pub parked: Vec<crate::parking::Parked>,
     /// Its exact ground and fixed obstacles, placed (`lot_brick`), if it carries them.
     pub placed: Option<crate::world_store::Brickwide>,
     /// The parts of landmarks whose foot lies in it (`landmarks`).
-    pub landmarks: Vec<Arc<crate::landmarks::Standing>>,
-}
-
-/// How many bricks made ready to draw a run keeps (estimate: the brick under
-/// the car and its neighbours as the car crosses a corner).
-const DRAWN_HELD: usize = 4;
-
-/// A brick made ready to draw (`Bricks::drawn`), with the 250 m squares of the chunk
-/// builder built so far: each is built once, from the whole brick, and gives its pieces to
-/// the felt tiles it meets as they are asked for.
-pub struct Drawn {
-    brick: Cell,
-    road: RoadScene,
-    sh: road_view::Shared,
-    look: Arc<crate::scenery_view::Look>,
-    /// Per square, level of cells, detail (whether the mid one) and look of the ground (`stamp`): the pieces of the brick's cells not yet taken, and the felt
-    /// tiles that took theirs.
-    squares: Mutex<HashMap<(i32, i32, u8, bool, u64), Arc<Mutex<Option<(world_bake::Pieces, BTreeSet<Cell>)>>>>>,
-}
-
-/// Tells the look a picture's ground was coloured with from another; 0 for none.
-pub(crate) fn stamp(look: &Option<Arc<AreaLook>>) -> u64 {
-    look.as_ref().map_or(0, |l| l.stamp())
-}
-
-impl Drawn {
-    /// The 250 m squares of the chunk builder meeting box `bb`, row by row.
-    fn squares_in(bb: [f64; 4]) -> impl Iterator<Item = (i32, i32)> {
-        let n = |v: f64| (v / CHUNK).floor() as i32;
-        (n(bb[2])..=n(bb[3])).flat_map(move |k| (n(bb[0])..=n(bb[1])).map(move |i| (i, k)))
-    }
-
-    /// The pieces of square (i, k), cut in cells of `level`: the brick's own cells only.
-    fn square(&self, f: &S2Frame, face: u8, (i, k): (i32, i32), level: u8) -> world_bake::Pieces {
-        let all = world_bake::chunk_pieces(&self.road, &self.sh, (i, k), f, face, level);
-        all.into_iter().filter(|(cell, _)| (Cell { face, level, i: cell.0, j: cell.1 }).parent(BRICK_LEVEL) == self.brick).collect()
-    }
-
-    /// Builds those of felt tile `c`'s squares that nobody has built or is building, until
-    /// `done`: threads that ask for one tile at the same time share its squares out this
-    /// way. (A tile let go and asked for again while its brick is held is built by one:
-    /// `pictures`.) `pictures` puts the pieces together in one order, whoever built them.
-    fn help(&self, f: &S2Frame, face: u8, c: Cell, low: bool, level: u8, look: u64, done: impl Fn() -> bool) {
-        road_view::with_low(low, || {
-            for (i, k) in Self::squares_in(f.bbox(c)) {
-                if done() {
-                    return;
-                }
-                let slot = self.squares.lock().unwrap().entry((i, k, level, low, look)).or_default().clone();
-                let Ok(mut sq) = slot.try_lock() else { continue };
-                if sq.is_none() {
-                    *sq = Some((self.square(f, face, (i, k), level), BTreeSet::new()));
-                }
-            }
-        })
-    }
-
-    /// The pictures of felt tile `c`'s cells of `level` (in this brick): their pieces from
-    /// every square meeting it, merged in the bake's order (row by row), skirts added.
-    fn pictures(&self, f: &S2Frame, face: u8, c: Cell, low: bool, level: u8, look: u64) -> BTreeMap<(u32, u32), MeshObject> {
-        let kind = if low { Kind::ChunkLow } else { Kind::ChunkFull };
-        road_view::with_low(low, || {
-            let mine = |cell: &(u32, u32)| (Cell { face, level, i: cell.0, j: cell.1 }).parent(TILE_LEVEL) == c;
-            let mut pending: world_bake::Pieces = BTreeMap::new();
-            for (i, k) in Self::squares_in(f.bbox(c)) {
-                let slot = self.squares.lock().unwrap().entry((i, k, level, low, look)).or_default().clone();
-                let mut sq = slot.lock().unwrap();
-                if sq.as_ref().is_none_or(|(_, took)| took.contains(&c)) {
-                    *sq = Some((self.square(f, face, (i, k), level), BTreeSet::new()));
-                }
-                let (pieces, took) = sq.as_mut().unwrap();
-                took.insert(c);
-                let keys: Vec<(u32, u32)> = pieces.keys().filter(|k| mine(k)).copied().collect();
-                for key in keys {
-                    let co = pieces.remove(&key).unwrap();
-                    pending.entry(key).or_default().merge(co);
-                }
-            }
-            let mut out = BTreeMap::new();
-            for ((i, j), co) in pending {
-                if let Some((o, _)) = world_bake::cell_object(f, Cell { face, level, i, j }, kind, co, &self.road.terrain, &self.sh) {
-                    out.insert((i, j), o);
-                }
-            }
-            out
-        })
-    }
+    pub(crate) landmarks: Vec<Arc<crate::landmarks::Standing>>,
 }
 
 // ---- Reading -----------------------------------------------------------------------------
@@ -196,13 +99,10 @@ pub struct Bricks {
     /// The parked cars of every brick read so far (some hundred bytes a car): asked for with its
     /// pictures, and when one of them is pushed.
     cars: Mutex<HashMap<Cell, Arc<Vec<crate::parking::Parked>>>>,
-    drawn: Mutex<Vec<(Cell, Arc<OnceLock<Result<Arc<Drawn>, String>>>)>>,
-    /// Its look, as last asked for: with the stamp it was made of (`look`).
-    area_look: Mutex<(u64, Option<Arc<AreaLook>>)>,
-    /// By the cell, the detail, the level they are cut in and the look of their ground (`stamp`).
-    chunks: Mutex<Vec<((Cell, bool, u8, u64), Arc<OnceLock<Result<Arc<BTreeMap<(u32, u32), MeshObject>>, String>>>)>>,
     /// The two folders it is joined from.
     pub(crate) two: crate::world_folders::Folders,
+    /// The region's look, as last asked for: with the stamp it was made of (`look`).
+    area_look: Mutex<(u64, Option<Arc<AreaLook>>)>,
     /// Its directory and its seas put together from its headers (`directory_seas`), and
     /// whether every header could be read (else it is put together again when asked).
     dir: Mutex<Option<Made>>,
@@ -240,6 +140,7 @@ pub fn regions(root: &Path) -> Result<Arc<[Arc<Bricks>]>, String> {
 }
 
 /// The region of the bricks at `root` that cell `c` (level 5 or finer) lies in.
+#[cfg(test)]
 pub fn of(root: &Path, c: Cell) -> Result<Arc<Bricks>, String> {
     let home = c.parent(bricks::LIST_LEVEL);
     let r = regions(root)?;
@@ -357,10 +258,8 @@ impl Bricks {
                 starts: Vec::new(),
                 lot: None,
                 full: Mutex::default(),
-                drawn: Mutex::default(),
-                area_look: Mutex::default(),
                 cars: Mutex::default(),
-                chunks: Mutex::default(),
+                area_look: Mutex::default(),
                 dir: Mutex::default(),
                 two,
             }))
@@ -394,18 +293,18 @@ impl Bricks {
         Some(of(c.parent(BRICK_LEVEL))).filter(|b| *b != 0).map_or(0, |b| identity(b, c.id()))
     }
 
-    /// Whether the set has ground in felt tile `c`, by its lists alone.
+    /// Whether the set has ground in brick or felt tile `c`, by its lists alone.
     pub fn has_ground(&self, c: Cell) -> bool {
         self.two.sums(c.parent(BRICK_LEVEL)).is_some()
     }
 
     /// What is put over the set's bricks.
-    pub fn overrides(&self) -> Arc<crate::overrides::Overrides> {
+    pub(crate) fn overrides(&self) -> Arc<crate::overrides::Overrides> {
         crate::overrides::of(self.two.root())
     }
 
     /// How the ground looks by area in the region; None where no area of the set concerns it.
-    pub fn look(&self) -> Option<Arc<AreaLook>> {
+    pub(crate) fn look(&self) -> Option<Arc<AreaLook>> {
         let areas = self.overrides().look.clone();
         let mut kept = self.area_look.lock().unwrap_or_else(|e| e.into_inner());
         if kept.0 != areas.stamp() {
@@ -490,8 +389,8 @@ impl Bricks {
     /// The far field, its land cover and the water cells with their list of waters round box
     /// `b` (the level-11 cells meeting it put together, on the frame's grids); none where
     /// no level-11 cell meets it (a far view beyond every far field).
-    fn coarse_grids(&self, b: [f64; 4]) -> Result<Option<Coarse>, String> {
-        let all = self.frame.cells_in(b, MID_LEVEL, 1000.0).into_iter().filter_map(|c| self.two.coarse(c).transpose()).collect::<Result<Vec<_>, _>>()?;
+    pub(crate) fn coarse_grids(&self, b: [f64; 4]) -> Result<Option<Coarse>, String> {
+        let all = self.frame.cells_in(b, BRICK_LEVEL, 1000.0).into_iter().filter_map(|c| self.two.coarse(c).transpose()).collect::<Result<Vec<_>, _>>()?;
         if all.is_empty() {
             return Ok(None);
         }
@@ -504,7 +403,7 @@ impl Bricks {
     }
 
     /// The panorama round box `b` (the level-9 cells meeting it).
-    fn panorama(&self, b: [f64; 4]) -> Result<Dense, String> {
+    pub(crate) fn panorama(&self, b: [f64; 4]) -> Result<Dense, String> {
         let all = self.frame.cells_in(b, FAR_LEVEL, 4000.0).into_iter().filter_map(|c| self.two.panorama(c).transpose()).collect::<Result<Vec<_>, _>>()?;
         Ok(m7_scene::join::merged(all.iter().map(|d| &**d)))
     }
@@ -531,240 +430,10 @@ impl Bricks {
         Ok(world::Tile { cell: c, scene, terrain })
     }
 
-    /// The level-15 pictures of brick `c` at `low` or full geometry, built from its scene
-    /// with the split chunk builder: every 250 m square chunk meeting the brick, the pieces
-    /// of its own level-15 cells merged in the bake's order (row by row), skirts added.
-    /// The last `CHUNKS_HELD` built are kept.
-    pub fn chunks(&self, c: Cell, low: bool) -> Result<Arc<BTreeMap<(u32, u32), MeshObject>>, String> {
-        self.cells(c, low, CHUNK_LEVEL)
-    }
-
-    /// `chunks`, cut in cells of `level`.
-    fn cells(&self, c: Cell, low: bool, level: u8) -> Result<Arc<BTreeMap<(u32, u32), MeshObject>>, String> {
-        // (asked once: all of the picture is of one look, whatever is read again meanwhile. What was kept under another
-        // is let go; the brick made ready to draw has no colour of the ground, and stays)
-        let look = self.look();
-        let key = (c, low, level, stamp(&look));
-        let slot = {
-            let mut held = self.chunks.lock().unwrap();
-            held.retain(|h| h.0 .3 == key.3);
-            match held.iter().find(|(k, _)| *k == key) {
-                Some((_, s)) => s.clone(),
-                None => {
-                    let s: Arc<OnceLock<_>> = Arc::default();
-                    held.push((key, s.clone()));
-                    if held.len() > CHUNKS_HELD {
-                        held.remove(0);
-                    }
-                    s
-                }
-            }
-        };
-        if slot.get().is_none() {
-            // (another thread may be at this tile already: its squares are shared out first)
-            match self.drawn(c.parent(BRICK_LEVEL)) {
-                Ok(d) => self.drawing(&d, c, &look, |s| d.help(&self.frame, self.face, c, low, level, s, || slot.get().is_some())),
-                Err(e) => {
-                    self.chunks.lock().unwrap().retain(|h| !Arc::ptr_eq(&h.1, &slot));
-                    return Err(e);
-                }
-            }
-        }
-        let out = slot.get_or_init(|| self.build_cells(c, low, level, &look).map(Arc::new)).clone();
-        // (a failure is not kept: asked again, it is tried again)
-        if out.is_err() {
-            self.chunks.lock().unwrap().retain(|h| !Arc::ptr_eq(&h.1, &slot));
-        }
-        out
-    }
-
-    /// `distant_in` in the set's look, with what is seen from far.
-    #[cfg(test)]
-    pub fn distant(&self, c: Cell) -> Result<MeshObject, String> {
-        self.distant_in(c, &self.look(), self.carried(c)?.as_ref())
-    }
-
-    /// Whether nothing is seen from far in middle object `c`, by the set's text files alone, which are read by the time it is
-    /// asked (its look comes with them): no model is asked for. False too where one of them did not answer yet.
-    pub(crate) fn carries_nothing(&self, c: Cell) -> bool {
-        if c.level != MID_LEVEL {
-            return true;
-        }
-        let reach = crate::landmark_models::REACH + world_bake::FINE_ROUND;
-        let b = world::grow(self.frame.bbox(c), reach);
-        let near = |at: [f64; 2]| {
-            let q = self.frame.local_of(m7_scene::s2cell::xyz_of_latlon(at[0], at[1]));
-            q[0] >= b[0] && q[0] <= b[1] && q[1] >= b[2] && q[1] <= b[3]
-        };
-        self.overrides().places.from_far().is_some_and(|all| !all.into_iter().any(near))
-    }
-
-    /// What is seen from far in middle object `c` or comes near it: the parts, and which of its patches are on finer cells
-    /// round them. It asks for the models. An error where one did not answer yet.
-    fn from_far(&self, c: Cell) -> Result<(Vec<Arc<crate::landmarks::Planned>>, std::collections::BTreeSet<u64>), String> {
-        let mut fine = std::collections::BTreeSet::new();
-        if c.level != MID_LEVEL || self.identity(c) == 0 {
-            return Ok((Vec::new(), fine));
-        }
-        let region = self.two.landmarks()?;
-        let mut all = region.from_far(c)?;
-        all.retain(|p| {
-            let s = crate::placed::triangles(p.part(), &region.told[p.told].at, true);
-            let over = |k: usize| s.corners.iter().map(|q| q[k]).fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| (lo.min(v), hi.max(v)));
-            let ((x0, x1), (z0, z1)) = (over(0), over(2));
-            let round = world::grow([x0, x1, z0, z1], world_bake::FINE_ROUND);
-            let meets = |b: [f64; 4]| b[0] <= round[1] && b[1] >= round[0] && b[2] <= round[3] && b[3] >= round[2];
-            let near: Vec<u64> = c.children(CHUNK_LEVEL - MID_LEVEL).filter(|k| meets(self.frame.bbox(*k))).map(|k| k.id()).collect();
-            fine.extend(&near);
-            !near.is_empty()
-        });
-        Ok((all, fine))
-    }
-
-    /// Tells what middle object `c` carries that is seen from far from what another does; 0 where it carries nothing. An error
-    /// where a model did not answer yet. (By the parts' numbers in their region and in their models alone: the places and the
-    /// models are read once a run, so nothing else of them can change. Once they are read again while the game runs, this has
-    /// to take in what each place says and its model's checksum.)
-    pub(crate) fn carries(&self, c: Cell) -> Result<u64, String> {
-        use std::hash::{Hash, Hasher};
-        let (all, _) = self.from_far(c)?;
-        let mut h = std::collections::hash_map::DefaultHasher::new();
-        all.iter().for_each(|p| (p.told, p.part).hash(&mut h));
-        Ok(if all.is_empty() { 0 } else { h.finish().max(1) })
-    }
-
-    /// What middle object `c` carries that is seen from far: the parts whose foot is in it, and finer ground round those that
-    /// come near it. Its measured heights are read for it.
-    pub(crate) fn carried(&self, c: Cell) -> Result<Option<world_bake::Carried>, String> {
-        let (all, fine) = self.from_far(c)?;
-        if all.is_empty() {
-            return Ok(None);
-        }
-        let Some(ground) = self.two.measured(c)? else { return Ok(None) };
-        let region = self.two.landmarks()?;
-        let own = all.iter().filter(|p| region.told[p.told].home == c);
-        let parts = own.map(|p| {
-            // (over open water, which has no height: at the sea's level, as nothing would be drawn of it otherwise)
-            let at = region.on(p, &|q| Some(ground.at(q)).filter(|y| !y.is_nan()).unwrap_or(0.0));
-            (crate::landmarks::chunk_of(&self.frame, &at).id(), crate::placed::triangles(p.part(), &at, true))
-        });
-        let parts = parts.collect();
-        Ok(Some(world_bake::Carried { ground, fine, parts }))
-    }
-
-    #[cfg(test)]
-    pub fn build_chunks(&self, c: Cell, low: bool) -> Result<BTreeMap<(u32, u32), MeshObject>, String> {
-        self.build_cells(c, low, CHUNK_LEVEL, &self.look())
-    }
-
-    /// Runs `draw` as felt tile `c` of the brick `d` is drawn: from the brick's origin
-    /// (one for all its tiles, so a square built for one serves its neighbours), with the
-    /// brick's look, and its ground in the colours of `look`, whose stamp `draw` is given.
-    fn drawing<R>(&self, d: &Drawn, c: Cell, look: &Option<Arc<AreaLook>>, draw: impl FnOnce(u64) -> R) -> R {
-        let of = stamp(look);
-        d.squares.lock().unwrap().retain(|k, _| k.4 == of);
-        let draw = || road_view::with_area_look(look.clone(), || draw(of));
-        crate::meshes::with_origin(world_bake::build_origin(&self.frame, c), || crate::scenery_view::with_look(Some(d.look.clone()), draw))
-    }
-
-    fn build_cells(&self, c: Cell, low: bool, level: u8, look: &Option<Arc<AreaLook>>) -> Result<BTreeMap<(u32, u32), MeshObject>, String> {
-        let d = self.drawn(c.parent(BRICK_LEVEL))?;
-        Ok(self.drawing(&d, c, look, |s| d.pictures(&self.frame, self.face, c, low, level, s)))
-    }
-
-    /// Brick `b` made ready to draw, in either detail: its scene with the coarse
-    /// grids round it, its physics surface, the drawing's shared part (the last few kept).
-    fn drawn(&self, b: Cell) -> Result<Arc<Drawn>, String> {
-        let slot = {
-            let mut held = self.drawn.lock().unwrap();
-            if let Some((_, d)) = held.iter().find(|(c, _)| *c == b) {
-                d.clone()
-            } else {
-                let d: Arc<OnceLock<Result<Arc<Drawn>, String>>> = Arc::default();
-                held.push((b, d.clone()));
-                if held.len() > DRAWN_HELD {
-                    held.remove(0);
-                }
-                d
-            }
-        };
-        let out = slot.get_or_init(|| {
-            let full = self.full(b)?;
-            let scene = full.scene.clone();
-            // (taken, not shared: a brick read stays longer than its drawing)
-            let ready = full.terrain.lock().unwrap().take();
-            let terrain = ready.unwrap_or_else(|| Arc::new(SceneTerrain::new(&scene)));
-            let road = RoadScene { scene, terrain, parked: full.parked.clone() };
-            let look = Arc::new(crate::scenery_view::Look::of(&road.scene));
-            let sh = crate::scenery_view::with_look(Some(look.clone()), || road_view::shared(&road.terrain, &road.scene));
-            Ok(Arc::new(Drawn { brick: b, road, sh, look, squares: Mutex::new(HashMap::new()) }))
-        })
-        .clone();
-        if out.is_err() {
-            self.drawn.lock().unwrap().retain(|h| !Arc::ptr_eq(&h.1, &slot));
-        }
-        out
-    }
-
-    /// The picture of level-15 cell `c` (an empty object where nothing is drawn).
-    pub fn chunk(&self, c: Cell, kind: Kind) -> Result<MeshObject, String> {
-        let all = self.chunks(c.parent(TILE_LEVEL), kind == Kind::ChunkLow)?;
-        Ok(all.get(&(c.i, c.j)).cloned().unwrap_or_else(|| {
-            let bb = self.frame.bbox(c);
-            MeshObject { cell: c, kind, reference: [(bb[0] / CHUNK).floor() * CHUNK, 0.0, (bb[2] / CHUNK).floor() * CHUNK], parts: Vec::new(), grids: Vec::new(), calls: Vec::new(), kids: Vec::new() }
-        }))
-    }
-
-    /// Level-15 cell `c` cut in bricks (`place`): each place of its tree but the whole cell,
-    /// with the pictures it is drawn from.
-    pub fn cut(&self, c: Cell) -> Result<Vec<(crate::place::Place, Vec<MeshObject>)>, String> {
-        let bricks = |low: bool| -> Result<BTreeMap<(u32, u32), Vec<MeshObject>>, String> {
-            let all = self.cells(c.parent(TILE_LEVEL), low, CHUNK_LEVEL + crate::place::LEVELS)?;
-            let o = c.child(0, 0, crate::place::LEVELS);
-            let side = crate::place::SIDE as u32;
-            Ok((0..side * side).map(|n| (n % side, n / side)).filter_map(|(i, j)| Some(((i, j), vec![all.get(&(o.i + i, o.j + j))?.clone()]))).collect())
-        };
-        Ok(crate::place::tree(|levels, i, j| self.frame.bbox(c.child(i, j, levels)), bricks(false)?, bricks(true)?))
-    }
-
     /// The header of the level-9 cell holding `c`.
-    fn head_of_cell(&self, c: Cell) -> Result<Scene, String> {
+    pub(crate) fn head_of_cell(&self, c: Cell) -> Result<Scene, String> {
         let nine = if c.level > FAR_LEVEL { c.parent(FAR_LEVEL) } else { c };
         self.two.header(nine)
-    }
-
-    /// A coarse scene of distant cell `c` round box `b` for the distant views: its header,
-    /// the far field, its cover, the water and the panorama there.
-    fn coarse_road(&self, c: Cell, b: [f64; 4]) -> Result<RoadScene, String> {
-        let mut scene = self.head_of_cell(c)?;
-        // (beyond the far field: the panorama alone)
-        let k = self.coarse_grids(b)?.unwrap_or_default();
-        // (measured is what the bricks give, not the whole cell its header is for: past their box,
-        // or everywhere where there is none, the ground is the panorama's)
-        use m7_scene::format::{COVER_TILE, GRID_TILE};
-        let ([x, z], [nx, nz]) = if k.far.is_empty() { ([-1.0e7; 2], [2; 2]) } else { ([k.far.x0, k.far.z0], [k.far.nx, k.far.nz].map(|n| (n - 1) * 8 + 1)) };
-        scene.grid.fine = m7_scene::lattice::Lattice::new(x, z, 2.0, nx, nz, GRID_TILE);
-        scene.cover.cells = m7_scene::lattice::Lattice::new(x, z, 4.0, nx / 2 + 1, nz / 2 + 1, COVER_TILE);
-        scene.grid.far = k.far;
-        scene.cover.far = k.cover;
-        scene.water = k.water;
-        scene.waters = k.waters;
-        scene.panorama = self.panorama(b)?;
-        let terrain = Arc::new(SceneTerrain::new(&scene));
-        Ok(RoadScene { scene: scene.into(), terrain, parked: Vec::new() })
-    }
-
-    /// The middle (level 11) or far (level 9) view of `c`, built from the coarse cells
-    /// (`world_bake::distant_object`): its ground
-    /// from the 16 m far field and the panorama, in the colours of `look`, its children listed by identity.
-    /// `carried`: what is seen from far in it (`carried`).
-    pub(crate) fn distant_in(&self, c: Cell, look: &Option<Arc<AreaLook>>, carried: Option<&world_bake::Carried>) -> Result<MeshObject, String> {
-        let (kind, cell, patch, kid) = if c.level == MID_LEVEL { (Kind::Mid, MID_CELL, CHUNK_LEVEL, TILE_LEVEL) } else { (Kind::Far, FAR_CELL, MID_LEVEL, MID_LEVEL) };
-        let road = self.coarse_road(c, world::grow(self.frame.bbox(c), 3.0 * cell))?;
-        let land = world_bake::Land::new(&road, cell, true);
-        let lakes = (kind == Kind::Far).then(|| world_bake::lakes_from(&road, world_bake::build_origin(&self.frame, c)));
-        let kids = c.children(kid - c.level).map(|k| self.identity(k)).collect();
-        Ok(road_view::with_area_look(look.clone(), || world_bake::distant_object(&land, &self.frame, c, kind, patch, lakes.as_ref(), kids, carried)))
     }
 
     /// The level-11 cells of the folder's bricks (where its 2 m ground is).
@@ -807,7 +476,7 @@ impl Bricks {
         let d = self.directory();
         let ids: HashMap<Cell, u64> = self.far_cells().into_iter().collect();
         let home = d.world.tile.as_ref().map(|t| Cell { face: t.face, level: t.level, i: t.i, j: t.j });
-        let mut cells: Vec<Cell> = ids.keys().map(|c| c.parent(world_bake::DIR_LEVEL)).collect();
+        let mut cells: Vec<Cell> = ids.keys().map(|c| c.parent(bricks::LIST_LEVEL)).collect();
         cells.sort();
         cells.dedup();
         let mut out = vec![(*d).clone()];
@@ -866,49 +535,12 @@ impl Bricks {
         d.sea_level = seas.iter().map(|&(c, sea)| (crate::world_store::dist_to(&self.frame, c, [start[0], start[1]]), sea)).min_by(|a, b| a.0.total_cmp(&b.0)).map_or(m7_scene::format::NO_SEA, |x| x.1);
         // (where the sky's sun and stars are seen from: the start's latitude and longitude)
         d.origin_latlon = m7_scene::s2cell::latlon_of_xyz(self.frame.xyz(start[0], start[1]));
-        let dc = self.frame.cell(start[0], start[1], world_bake::DIR_LEVEL);
+        let dc = self.frame.cell(start[0], start[1], bricks::LIST_LEVEL);
         let ids: HashMap<Cell, u64> = self.far_cells().into_iter().collect();
         d.world.tile = Some(m7_scene::format::TileRec { face: dc.face, level: dc.level, i: dc.i, j: dc.j, margin: 0.0 });
         d.world.kids = dc.children(FAR_LEVEL - dc.level).map(|k| ids.get(&k).copied().unwrap_or(0)).collect();
         (d, seas.into(), whole)
     }
-}
-
-/// The level-15 pictures of brick `c` drawn from `road` (a brick's scene, or the whole
-/// area), as the bake draws them: every square chunk meeting the brick, the pieces of the
-/// brick's own cells merged row by row, skirts added.
-#[cfg(test)]
-pub(crate) fn brick_pictures(road: &RoadScene, sh: &road_view::Shared, f: &S2Frame, face: u8, c: Cell, low: bool) -> BTreeMap<(u32, u32), MeshObject> {
-    brick_pictures_at(road, sh, f, face, c, low, CHUNK_LEVEL)
-}
-
-/// The same, cut in cells of `level`.
-#[cfg(test)]
-pub(crate) fn brick_pictures_at(road: &RoadScene, sh: &road_view::Shared, f: &S2Frame, face: u8, c: Cell, low: bool, level: u8) -> BTreeMap<(u32, u32), MeshObject> {
-    let kind = if low { Kind::ChunkLow } else { Kind::ChunkFull };
-    // (from the brick's corner, as the bricks build them: `world_bake::build_origin`)
-    crate::meshes::with_origin(world_bake::build_origin(f, c), || road_view::with_low(low, || {
-        let bb = f.bbox(c);
-        let (i0, i1) = ((bb[0] / CHUNK).floor() as i32, (bb[1] / CHUNK).floor() as i32);
-        let (k0, k1) = ((bb[2] / CHUNK).floor() as i32, (bb[3] / CHUNK).floor() as i32);
-        let mut pending: world_bake::Pieces = BTreeMap::new();
-        for k in k0..=k1 {
-            for i in i0..=i1 {
-                for (cell, co) in world_bake::chunk_pieces(road, sh, (i, k), f, face, level) {
-                    if (Cell { face, level, i: cell.0, j: cell.1 }).parent(TILE_LEVEL) == c {
-                        pending.entry(cell).or_default().merge(co);
-                    }
-                }
-            }
-        }
-        let mut out = BTreeMap::new();
-        for ((i, j), co) in pending {
-            if let Some((o, _)) = world_bake::cell_object(f, Cell { face, level, i, j }, kind, co, &road.terrain, sh) {
-                out.insert((i, j), o);
-            }
-        }
-        out
-    }))
 }
 
 // ---- Checks ------------------------------------------------------------------------------
@@ -941,12 +573,13 @@ pub fn check_whole(dir: &str) -> Result<String, String> {
 }
 
 #[cfg(test)]
-#[path = "area_look_tests.rs"]
-pub(crate) mod area_look_tests;
-
-#[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use crate::brick_pictures::{self, brick_pictures, Pictures};
+    use crate::road_view::{self, CHUNK};
+    use crate::scene::RoadScene;
+    use crate::world_bake::{self, CHUNK_LEVEL};
+    use std::collections::{BTreeMap, BTreeSet};
 
     pub(crate) fn scratch(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("m7-bricks-{name}-{}", std::process::id()));
@@ -1127,39 +760,6 @@ pub(crate) mod tests {
         assert_eq!(road.route_point(None, 5000.0, by).unwrap().0, ids[1], "on none: the nearest end");
     }
 
-    /// Threads that ask for one felt tile at the same time share the building of it out
-    /// (`Drawn::help`): while one is at a square another builds the rest, and the pictures
-    /// are those of one thread, in either detail and at the finer cells a chunk near a car is
-    /// cut in; asked for again after they were let go, the same again.
-    #[test]
-    fn a_tile_built_by_several_threads_is_the_one_built_by_one() {
-        let root = crate::world_folders::country();
-        let (f, q) = (m7_open_format::frame_of(crate::made::cell()), crate::made::middle(crate::made::cell()));
-        let c = f.cell(q[0], q[1], TILE_LEVEL);
-        for (low, level) in [(false, CHUNK_LEVEL), (true, CHUNK_LEVEL), (true, CHUNK_LEVEL + crate::place::LEVELS)] {
-            let one = Bricks::open_uncached(root).unwrap().build_cells(c, low, level, &None).unwrap();
-            assert!(!one.is_empty());
-            let several = Bricks::open_uncached(root).unwrap();
-            let d = several.drawn(c.parent(BRICK_LEVEL)).unwrap();
-            let all: Vec<_> = Drawn::squares_in(f.bbox(c)).collect();
-            assert!(all.len() > 1);
-            let slot = |(i, k): (i32, i32)| d.squares.lock().unwrap().entry((i, k, level, low, 0)).or_default().clone();
-            {
-                let first = slot(all[0]);
-                let at_work = first.lock().unwrap();
-                several.drawing(&d, c, &None, |s| d.help(&several.frame, several.face, c, low, level, s, || false));
-                assert!(at_work.is_none() && all[1..].iter().all(|&q| slot(q).lock().unwrap().is_some()), "low {low}, level {level}: the others built");
-            }
-            for again in [false, true] {
-                let got: Vec<_> = std::thread::scope(|s| (0..4).map(|_| s.spawn(|| several.cells(c, low, level).unwrap())).collect::<Vec<_>>().into_iter().map(|h| h.join().unwrap()).collect());
-                for g in got {
-                    assert!(*g == one, "low {low}, level {level}, again {again}");
-                }
-                several.chunks.lock().unwrap().clear();
-            }
-        }
-    }
-
     /// Whether the segment `a`-`b` crosses the triangle `t`.
     fn crosses(a: [f64; 3], b: [f64; 3], t: [[f64; 3]; 3]) -> bool {
         let sub = |p: [f64; 3], q: [f64; 3]| [p[0] - q[0], p[1] - q[1], p[2] - q[2]];
@@ -1285,8 +885,8 @@ pub(crate) mod tests {
     fn main_roads_are_driven_both_ways_without_contact() {
         use m7_scene::format::{flags, RoadKind};
         let only = std::env::var("M7_TILES").ok();
-        let regions = regions(Path::new(&std::env::var("M7_BRICKS").expect("M7_BRICKS"))).unwrap();
-        let mut all: Vec<(&Arc<Bricks>, Cell)> = regions.iter().flat_map(|b| b.brick_cells().into_iter().filter_map(Cell::from_id).map(move |c| (b, c))).collect();
+        let regions: Vec<_> = regions(Path::new(&std::env::var("M7_BRICKS").expect("M7_BRICKS"))).unwrap().iter().map(brick_pictures::of).collect();
+        let mut all: Vec<(&Arc<Pictures>, Cell)> = regions.iter().flat_map(|b| b.brick_cells().into_iter().filter_map(Cell::from_id).map(move |c| (b, c))).collect();
         all.retain(|(_, c)| only.as_ref().is_none_or(|o| o.split(',').any(|t| t == c.token())));
         let (next, wrong, metres) = (std::sync::atomic::AtomicUsize::new(0), std::sync::Mutex::new(Vec::new()), std::sync::Mutex::new(0.0));
         std::thread::scope(|threads| {
@@ -1416,7 +1016,7 @@ pub(crate) mod tests {
         let key = |x: f64, z: f64| ((x / CHUNK).floor() as i32, (z / CHUNK).floor() as i32);
         let bucket = |x: f64, z: f64| ((x / 4.0).floor() as i64, (z / 4.0).floor() as i64);
         let (mut mouths, mut points, mut bad) = (0, 0, BTreeSet::new());
-        for b in regions(Path::new(&std::env::var("M7_BRICKS").expect("M7_BRICKS"))).unwrap().iter() {
+        for b in regions(Path::new(&std::env::var("M7_BRICKS").expect("M7_BRICKS"))).unwrap().iter().map(brick_pictures::of) {
             for c in b.brick_cells().into_iter().filter_map(Cell::from_id) {
                 let d = b.drawn(c).unwrap();
                 let t = &d.road.terrain;
@@ -1533,7 +1133,7 @@ pub(crate) mod tests {
         let mut faults: BTreeMap<(String, u32), Fault> = BTreeMap::new();
         let mut roads = BTreeSet::new();
         let (mut seen, mut solid, mut undriven) = (BTreeMap::new(), BTreeMap::new(), BTreeSet::new());
-        let regions: Vec<Arc<Bricks>> = roots.split(',').flat_map(|r| regions(Path::new(r)).unwrap().to_vec()).collect();
+        let regions: Vec<Arc<Pictures>> = roots.split(',').flat_map(|r| regions(Path::new(r)).unwrap().iter().map(brick_pictures::of).collect::<Vec<_>>()).collect();
         for b in regions {
             // (the region)
             let root = b.cell.token();
@@ -1771,7 +1371,7 @@ pub(crate) mod tests {
         use crate::rails_view::Ground;
         // (the made-up country has a guard rail wherever the ground falls beside its road)
         let root = crate::world_folders::country();
-        let bricks = Bricks::open_uncached(root).unwrap();
+        let bricks = Pictures::open_uncached(root).unwrap();
         let f = bricks.frame;
         let (mut pieces, mut chunks) = ([0; 2], 0);
         let mut mid = [0.0; 2];
@@ -2260,7 +1860,7 @@ pub(crate) mod tests {
     #[test]
     fn a_one_cell_region_has_its_directory_alone() {
         let b = Bricks::open_uncached(crate::world_folders::country()).unwrap();
-        let cells: std::collections::BTreeSet<Cell> = b.far_cells().iter().map(|(c, _)| c.parent(world_bake::DIR_LEVEL)).collect();
+        let cells: std::collections::BTreeSet<Cell> = b.far_cells().iter().map(|(c, _)| c.parent(bricks::LIST_LEVEL)).collect();
         assert_eq!(cells.len(), 1, "the made-up area's far cells in one level-5 cell");
         let dirs = b.directories();
         assert_eq!(dirs.len(), 1);
@@ -2333,7 +1933,7 @@ pub(crate) mod tests {
         let qa = crate::made::middle(b);
         let (map, ground) = crate::parking::tests::village();
         let root = crate::world_folders::set_of("parked-drawn", map, ground);
-        let bricks = Bricks::open_uncached(&root).unwrap();
+        let bricks = Pictures::open_uncached(&root).unwrap();
         let f = bricks.frame;
         let parked = bricks.full(b).unwrap().parked.clone();
         assert!(!parked.is_empty(), "no vehicle at the street's kerbs");

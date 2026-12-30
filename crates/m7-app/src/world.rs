@@ -3087,7 +3087,7 @@ mod tests {
     /// same target as the lot scene.
     #[test]
     fn lot_brick_triangles() {
-        let b = crate::world_bricks::regions(crate::lot_brick::here()).unwrap().iter().find(|b| b.lot.is_some()).unwrap().clone();
+        let b = crate::brick_pictures::of(crate::world_bricks::regions(crate::lot_brick::here()).unwrap().iter().find(|b| b.lot.is_some()).unwrap());
         let brick = b.lot.as_ref().unwrap().home;
         let placed = b.full(brick).unwrap().placed.clone().expect("the platform's sections").1;
         let baked = placed.pieces[0].0.clone();

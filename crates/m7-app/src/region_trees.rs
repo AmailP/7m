@@ -185,7 +185,7 @@ pub(crate) mod tests {
         let any = wooded("rules-any");
         put(&any, &[("ours/trees.ron", near("kinds: { \"olive\": 100 }, on: Any"))]);
         assert_eq!(kinds(&any)[6], today[0]);
-        let b = Bricks::open_uncached(&any).unwrap();
+        let b = crate::brick_pictures::Pictures::open_uncached(&any).unwrap();
         let q = middle(cell());
         let c = b.frame.cell(q[0], q[1], crate::world_bake::CHUNK_LEVEL);
         let o = b.chunk(c, m7_scene::picture::Kind::ChunkFull).unwrap();

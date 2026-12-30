@@ -5,7 +5,7 @@
 //! Once a second the names, the sizes and the modification times of the folder's files are compared
 //! with those of the last reading. What reads is taken in, and the chunks shown are read again, each staying until
 //! the new one is there (`world_view`, by `overrides::generation`); the ground from far is built again only where its
-//! colours changed (`World::renew`). That holds for the trees' models and for the ground's colours by area: a place, its
+//! colours changed (`Pictures::renew`). That holds for the trees' models and for the ground's colours by area: a place, its
 //! model, what goes for it or a kind of ground is read at the next start (`overrides::late`). A file that does not read keeps what is there and is said
 //! once: it is tried again when the folder changes again.
 
