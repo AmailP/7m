@@ -41,9 +41,8 @@ fn mix(a: [f32; 4], b: [f32; 4], t: f32) -> [f32; 4] {
 /// What the drawing of a scene brick (`world_bricks`) stores beside its cut of the map:
 /// each building's and tree's own number (`world::building_key`, `world::tree_key`: the same
 /// in every brick that holds them; their looks are seeded by their places on the earth,
-/// `look_key` and `road_view::tree_calls`, as in every scene), the church porches (by their
-/// numbers), and the names of the places its town signs name. A
-/// whole scene is drawn without one, by the same rules, and finds them itself.
+/// `look_key` and `road_view::tree_calls`, as in every scene), and the church porches (by their
+/// numbers). A whole scene is drawn without one, by the same rules, and finds them itself.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Look {
     /// The own number of each building, then of each tree, of the part.
@@ -51,31 +50,15 @@ pub(crate) struct Look {
     pub trees: Vec<u32>,
     /// The church porches (`church_porches`), by their own numbers.
     pub porches: Vec<u32>,
-    /// The places its signs name: (the number its signs carry, name).
-    pub places: Vec<(u32, String)>,
 }
 
 impl Look {
-    /// The look of the brick `part`: its buildings' and trees' own numbers, those of its porches,
-    /// and the places its signs name, numbered in order (its signs renumbered to match).
-    pub(crate) fn of(part: &mut Scene) -> Look {
+    /// The look of the brick `part`: its buildings' and trees' own numbers, and those of its porches.
+    pub(crate) fn of(part: &Scene) -> Look {
         let buildings: Vec<u32> = part.buildings.iter().map(m7_scene::world::building_key).collect();
         let mut porches: Vec<u32> = church_porches(&part.buildings).into_iter().map(|k| buildings[k]).collect();
         porches.sort_unstable();
-        let sign = |p: &m7_scene::format::Prop| matches!(p.kind, prop::TOWN_IN | prop::TOWN_OUT | prop::NAME_SIGN) && p.value >= 0.0;
-        let mut names: Vec<String> = part.props.iter().filter(|p| sign(p)).filter_map(|p| part.places.get(p.value as usize).map(|pl| pl.name.clone())).collect();
-        names.sort();
-        names.dedup();
-        let places = &part.places;
-        for p in part.props.iter_mut().filter(|p| sign(p)) {
-            p.value = places.get(p.value as usize).and_then(|pl| names.iter().position(|n| *n == pl.name)).map_or(-1.0, |k| k as f32);
-        }
-        Look {
-            buildings,
-            trees: part.trees.iter().map(m7_scene::world::tree_key).collect(),
-            porches,
-            places: names.into_iter().enumerate().map(|(k, n)| (k as u32, n)).collect(),
-        }
+        Look { trees: part.trees.iter().map(m7_scene::world::tree_key).collect(), buildings, porches }
     }
 }
 
@@ -182,10 +165,7 @@ pub(crate) fn spawn_scenery(
         let name = if matches!(p.kind, prop::TOWN_IN | prop::TOWN_OUT | prop::NAME_SIGN)
             && p.value >= 0.0
         {
-            match &look {
-                Some(l) => l.places.iter().find(|(k, _)| *k == p.value as u32).map(|(_, n)| n.as_str()),
-                None => scene.places.get(p.value as usize).map(|pl| pl.name.as_str()),
-            }
+            scene.places.get(p.value as usize).map(|pl| pl.name.as_str())
         } else {
             None
         };

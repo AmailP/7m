@@ -73,7 +73,6 @@ pub struct Full {
     pub scene: Arc<Scene>,
     /// A joined brick's terrain, for the drawing to take ([`Bricks::drawn`]).
     terrain: Mutex<Option<Arc<SceneTerrain>>>,
-    pub look: crate::scenery_view::Look,
     pub parked: Vec<crate::parking::Parked>,
     /// Its exact ground and fixed obstacles, placed (`lot_brick`), if it carries them.
     pub placed: Option<crate::world_store::Brickwide>,
@@ -416,7 +415,7 @@ impl Bricks {
         kept.1.clone()
     }
 
-    /// Brick `b` read whole: its scene with its 2 m ground, the look of its pictures, its
+    /// Brick `b` read whole: its scene with its 2 m ground, its
     /// parked vehicles (the last few read are kept).
     pub fn full(&self, b: Cell) -> Result<Arc<Full>, String> {
         crate::world_folders::held(&self.full, FULL_HELD, b, || self.read_full(b))
@@ -453,7 +452,6 @@ impl Bricks {
         for name in crate::landmarks::on_a_road(&standing, &scene) {
             bevy::log::warn!("{name}: stands on a road");
         }
-        let look = crate::scenery_view::Look::of(&mut scene);
         let mut parked = crate::parking::place(&scene, &terrain);
         let starts = crate::challenge_list::marks_in(self.cell, &self.frame);
         parked.retain(|p| self.frame.cell(p.c[0], p.c[1], BRICK_LEVEL) == b && starts.iter().all(|s| crate::parking::clear_of_start(p, s)));
@@ -464,7 +462,7 @@ impl Bricks {
         scene.world.parked = parked.iter().map(crate::parking::Parked::record).collect();
         bevy::log::info!("brick {} joined in {:.0} ms: {} roads, {} houses, {} trees, {} parked", b.token(), t0.elapsed().as_secs_f64() * 1e3, scene.roads.len(), scene.buildings.len(), scene.trees.len(), parked.len());
         self.cars.lock().unwrap().insert(b, Arc::new(parked.clone()));
-        Ok(Full { scene: scene.into(), terrain: Mutex::new(Some(Arc::new(terrain))), look, parked, placed, landmarks: standing })
+        Ok(Full { scene: scene.into(), terrain: Mutex::new(Some(Arc::new(terrain))), parked, placed, landmarks: standing })
     }
 
     /// The parked cars of the brick (read before) at `p`.
@@ -697,7 +695,7 @@ impl Bricks {
             let ready = full.terrain.lock().unwrap().take();
             let terrain = ready.unwrap_or_else(|| Arc::new(SceneTerrain::new(&scene)));
             let road = RoadScene { scene, terrain, parked: full.parked.clone() };
-            let look = Arc::new(full.look.clone());
+            let look = Arc::new(crate::scenery_view::Look::of(&road.scene));
             let sh = crate::scenery_view::with_look(Some(look.clone()), || road_view::shared(&road.terrain, &road.scene));
             Ok(Arc::new(Drawn { brick: b, road, sh, look, squares: Mutex::new(HashMap::new()) }))
         })
