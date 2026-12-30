@@ -96,9 +96,9 @@ Drive with the arrow keys or W A S D, Space for the handbrake, K / M (or E / Q) 
 up / down. Press **H** in the game for every key; the setup drawer's **Keyboard** tab
 (Tab) changes them. Keyboard, gamepad and steering wheel with pedals all work.
 
-Eleven cars, switched with O (or start with `7m --car camoscio`,
+Twelve cars, switched with O (or start with `7m --car camoscio`,
 `7m --car piera`, `7m --car peperina`, `7m --car paciosa`, `7m --car berta`, `7m --car gipippa`,
-`7m --car lepre`, `7m --car scatoletta`, `7m --car zeppa` or `7m --car codamozza`):
+`7m --car lepre`, `7m --car scatoletta`, `7m --car zeppa`, `7m --car codamozza` or `7m --car soffione`):
 
 - **La Scheggia** (barchetta), the roadster: about 565 kg, rear drive, a limited-slip differential and two engines
   to choose from (L).
@@ -132,6 +132,8 @@ Eleven cars, switched with O (or start with `7m --car camoscio`,
   axle, 236 km/h. Two engines, two sizes of tyre, three paints.
 - **La Codamozza** (utilitaria), the small hatchback of 1989 with the cut-off tail: 56 PS, five gears, light and willing. Two engines, two
   sizes of tyre, seven paints.
+- **Il Soffione** (coupé), the turbocharged 2+2 of 1986: a 2.5 litre four in front, the gearbox at the rear axle, 220 PS and 255 km/h.
+  At 2000 rpm the push takes two seconds to come, at 5000 it is there almost at once. Two engines, two sizes of tyre, four paints.
 
 ![Il Camoscio in Finale](docs/img/camoscio.png)
 
@@ -162,6 +164,8 @@ Eleven cars, switched with O (or start with `7m --car camoscio`,
 ![From la Zeppa's seat](docs/img/zeppa-cockpit.png)
 
 ![La Codamozza above the sea at Sant'Ambrogio](docs/img/codamozza.png)
+
+![Il Soffione on the coast road at Sant'Ambrogio](docs/img/soffione.png)
 
 Through the gate in the parking lot's west wall there is an off-road training area:
 strips of every ground from asphalt to deep mud, slope ramps up to 50 %, side slopes, an

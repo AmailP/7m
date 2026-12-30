@@ -1,0 +1,12 @@
+{
+  "car": "soffione",
+  "values": {
+    "front.spring_rate": 28000.0,
+    "front.bump_damping": 1202.3,
+    "front.rebound_damping": 2404.7,
+    "front.arb_rate": 48860.0,
+    "rear.spring_rate": 35764.0,
+    "rear.bump_damping": 1135.1,
+    "rear.rebound_damping": 2270.3
+  }
+}

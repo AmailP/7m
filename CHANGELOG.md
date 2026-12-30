@@ -15,6 +15,8 @@
   cut-off tail, which so far stood parked at the roadside; **la Scatoletta**, a plain box-shaped hatchback of 1980; and **la Zeppa**, a
   wedge-shaped V6 saloon of 1987 with her gearbox at the rear axle. Each has two or three engines (L), two sizes of tyre and
   paints of her own.
+- **Il Soffione**, a twelfth car: a 2+2 coupé of 1986 with a turbocharged 2.5 litre four, the gearbox at the rear axle and semi-trailing
+  arms behind. Two engines (L), 220 and 250 PS, two sizes of tyre, four paints and a setup of his own, `sport`.
 - **Turbochargers.** An engine in a car's file can have one (`turbo:`): the rotor's speed and the boost follow from the exhaust, so the
   boost comes late at low revs and quickly at high ones. No car had one before; the others drive as they did.
 - Semi-trailing arms can carry an anti-roll bar.

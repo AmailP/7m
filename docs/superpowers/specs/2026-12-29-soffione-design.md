@@ -159,6 +159,11 @@ to 100 km/h in 7.2 s (6.3), 0 to 140 in 12.7 (11.5), 400 m in 15.5 at 152 km/h (
 revs. Two more of its figures are not used: a kilometre in fifth from 30 km/h in 38.1 s, because the game's own clutch slips there
 where the tester's was closed, and a standing kilometre in 28.3 s, which cannot follow 400 m in 14.5 s at 157 km/h and must be a slip in the copy.
 
+The 0.9 s to 100 km/h at that weight are the launch and the changes of gear. He takes 2.0 s to 30 km/h: the shared driver lets the clutch in from
+idle, and the engine stays at 2100 to 2300 rpm for 1.5 s, before the boost. One change falls before 100, 0.84 s without drive; a change of
+0.3 s, a guess at a tester's quickest, takes 0.57 s off (6.6 s) and leaves 0.3 s to a launch from higher revs. From 100 to 140 he takes 5.5 s,
+one change with it, beside the test's 5.2. His top speed at 1470 kg is 254.7 km/h, beside its 244.4.
+
 **In a pull the boost comes later than in steady running.** Flat out from a steady speed, to 90 % of the boost the wastegate holds there:
 
 | From | Third gear | Fourth gear |

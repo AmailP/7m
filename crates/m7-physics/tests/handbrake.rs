@@ -575,6 +575,51 @@ fn codamozza_handbrake_locks_the_rears_only() {
     );
 }
 
+/// The turbocharged coupé: shoes in small drums inside the rear discs, whose pull (assumed, his file) is less than a rear wheel under load
+/// holds off, so a straight pull need not lock both; whether it does is printed. Held here is what the parts can do. With a hand's 400 N
+/// the laden car, 1740 kg (the higher of what databases give), stands on 18 %, the type-approval rule of his years (read in an extract; the
+/// later rule's 20 % is printed). At half the lever he slows by the two torques at the tread and little more, the front wheels stay free,
+/// and pulled in a turn the tail comes round.
+#[test]
+fn soffione_handbrake_holds_and_turns() {
+    let p = car("soffione");
+    let need = lock_torque_at_rest(&p);
+    let force = 2.0 * p.brakes.handbrake_max / p.tyre_rear.radius;
+    let holds = |slope: f64| force / 9.81 / slope.atan().sin();
+    println!(
+        "{:.0} Nm, {:.2} of what a rear wheel holds off; holds {:.0} kg on 18 %, {:.0} on 20 %",
+        p.brakes.handbrake_max,
+        p.brakes.handbrake_max / need[0].max(need[1]),
+        holds(0.18),
+        holds(0.20)
+    );
+    assert!(holds(0.18) > 1740.0, "{} kg", holds(0.18));
+    let mut car = Car::new(p);
+    let kg = car.telemetry().wheels.iter().map(|w| w.fz).sum::<f64>() / 9.81;
+    // Half the lever, so that both rear wheels keep their grip: a second of coasting with the clutch down, half a second for the pull
+    // to settle, and the slowing over the next half.
+    run_up(&mut car, 60.0);
+    let mut v = [0.0; 2];
+    for i in 0..=2000 {
+        let handbrake = if i < 1000 { 0.0 } else { 0.5 };
+        car.step(DT, &Controls { clutch: 1.0, handbrake, ..Default::default() });
+        if i == 1500 || i == 2000 {
+            v[i / 500 - 3] = car.telemetry().speed;
+        }
+    }
+    let (slows, brakes) = ((v[0] - v[1]) / 0.5 / 9.81, 0.5 * force / kg / 9.81);
+    println!("at half the lever slows by {slows:.3} g, the brakes alone {brakes:.3}");
+    assert!((brakes - 0.01..brakes + 0.04).contains(&slows), "{slows} g, {brakes}");
+    for clutch in [0.0, 1.0] {
+        let r = pull(&mut car, false, 60.0, clutch, 0.0);
+        show(&r, clutch, 0.0);
+        assert!(r.front_slip < 0.02);
+    }
+    let r = pull(&mut car, false, 60.0, 0.0, 0.3);
+    show(&r, 0.0, 0.3);
+    assert!(r.yaw_deg.abs() > 120.0, "{:.0} deg", r.yaw_deg);
+}
+
 /// The minibus: 250 mm drums at the rear, leading and trailing shoes; rear engine and rear
 /// drive through the hub gears. The drums are on the wheels' side of the hub gears (they
 /// turn with the wheels), so the handbrake's torque is the wheels' with no ratio between.

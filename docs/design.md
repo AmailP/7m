@@ -724,6 +724,24 @@ note](superpowers/specs/2026-12-29-four-more-cars-design.md) has the tables of w
 - **La Lepre, la Zeppa and la Codamozza are too fast at the top**, by 5 to 10 %: the drag areas are estimates, and the tyres'
   rolling drag does not grow with speed in this model.
 
+## Vehicle data (il Soffione)
+
+A turbocharged 2+2 coupé of 1986, an original design inspired by the cars of its time: [his design
+note](superpowers/specs/2026-12-29-soffione-design.md) has the sources, the turbocharger's law and the tables of what comes out beside the
+published figures.
+
+- Engine in front, gearbox and open final drive at the rear axle; struts in front, semi-trailing arms on torsion bars behind, with a bar at
+  either end. Sizes, gears, brakes and the turbocharger's wheels are a homologation form's; what the parts weigh, the dampers, the front
+  joints and the alignment are estimates.
+- **The boost comes too early in steady running**: from 1580 rpm (1770 with the published figures at their
+  late ends), where two sources say 2200 and 3000, and at 2000 rpm he gives 306 Nm where the maker's brochure has 271. The likely reason is what
+  the wastegate's control unit does below 3000 rpm: no source found.
+- **He pulls too quickly from low revs**: 40 to 100 km/h in fourth in 10.2 s beside a tested 11.9, 60 to 120 in fifth in 12.5 beside 15.1. A
+  passenger and the late ends of the published ranges make it 11.4 and 13.9. The time the boost takes by itself is unproven.
+- His top speed, 255 km/h, stands above two tests (244 and 252) and beside a third (255).
+- He is slower than the tests from rest (6.6 s to 60 mph beside 6.30 and 5.9) and has less grip on a circle than owners say (0.84 g beside
+  0.88 to 0.91).
+
 ## Car description (`params`, `axle`, `driveline`, `car_file`)
 
 A car is data: `CarParams`, read from its file `assets/cars/<key>/car.ron` (`car_file::CarFile`).
@@ -784,7 +802,7 @@ spring on a lever (`CoilOver::lever`), a bar inside a twist beam (`axle::InnerBa
 - A pressure-reducing valve in the rear brake line (`BrakeParams::rear_valve`): the whole line pressure up to a cut-in and a share
   of the rise beyond it; the cut-in is fixed, or goes with the rear wheels' mean travel, which is how a part with a lever on the axle
   feels the load. `rear_max` is then the torque at the full line pressure. La Lepre's follows the load; la Scatoletta's, la Zeppa's, la
-  Codamozza's and la Gipippa's are fixed. No figures of theirs were found: the share, 0.4, is
+  Codamozza's, la Gipippa's and il Soffione's are fixed. His figures, 18 bar and 0.46, are relayed from the workshop manual by an owners' forum. No figures of the others' were found: the share, 0.4, is
   assumed between two of other cars (0.36, from a workshop manual, and 0.46, relayed from one by an owners' forum), and the cut-in is worked out from one assumption, both axles at the grip together in a stop of 0.85 g, the driver alone
   (`tests/brakes/mod.rs`). What comes out is in the four cars' [design note](superpowers/specs/2026-12-29-four-more-cars-design.md).
 - The handbrake (`BrakeParams::handbrake_max`, per wheel of `handbrake_axle`, the rear on

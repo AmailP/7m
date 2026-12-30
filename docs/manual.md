@@ -9,7 +9,7 @@ what the help has no room for. Building, testing and the developer tools are in
 
 ## Choosing a car
 
-Eleven cars can be driven:
+Twelve cars can be driven:
 
 - **la Scheggia**, the roadster (barchetta; the default): a light open-wheeler with a spaceframe, a 2.0 l (or
   1.6 l) twin-cam, five gears, rear drive with a limited-slip differential;
@@ -60,8 +60,12 @@ Eleven cars can be driven:
 - **la Codamozza** (utilitaria), the hatchback with the cut-off tail: a small three-door of 1989, about 870 kg with its driver, a 1.1 overhead-camshaft
   four of 56 PS, five gears, front drive, a rigid tube on trailing arms behind, 135 R13 tyres. Left-hand
   drive. It tops out at about 165 km/h, corners at about 0.75 g and rolls about 6 degrees per g.
+- **il Soffione** (coupé), the turbocharged 2+2: a coupé of 1986, about 1355 kg with its driver, a 2.5 litre four of 220 PS with a
+  turbocharger in front, clutch in front and five gears at the rear axle, rear drive through an open differential, struts in front,
+  semi-trailing arms on torsion bars behind, discs all round, assisted steering, 205/55 and 225/50 R16 tyres. Left-hand drive. It
+  tops out at about 255 km/h, corners at about 0.84 g and rolls about 4 degrees per g (see [Il Soffione](#il-soffione)).
 
-The last four have a chapter together: [the last four](#la-lepre-la-scatoletta-la-zeppa-and-la-codamozza).
+La Lepre, la Scatoletta, la Zeppa and la Codamozza have a chapter together: [four cars](#la-lepre-la-scatoletta-la-zeppa-and-la-codamozza).
 
 Every car has its driver, who holds the wheel and turns it with you: in overalls and a helmet
 in la Scheggia and la Peperina, in a suit in the others. In the cockpit view you see the arms
@@ -71,10 +75,10 @@ and hold there beyond, while the rim slides through them. Parked cars are empty.
 Change car with O (the next car; remappable, **next car** in the Keyboard tab), with the
 **Car** row at the top of the drawer's **Engine & setups** tab, or for one run with
 `7m --car NAME`: `scheggia`, `camoscio`, `piera`, `peperina`, `paciosa`, `berta`, `gipippa`, `lepre`,
-`scatoletta`, `zeppa` or `codamozza` (the web build:
+`scatoletta`, `zeppa`, `codamozza` or `soffione` (the web build:
 `?car=NAME`).
 O goes la Scheggia, il Camoscio, la Piera, la Peperina, la Paciosa, la Berta, la Gipippa, la Lepre, la Scatoletta, la Zeppa,
-la Codamozza, and round.
+la Codamozza, il Soffione, and round.
 The new car takes the old one's place: where it stood, facing the same way, stopped, on
 its default setup, set down on the ground there (on a road scene and in the places
 outside the lot from a little higher, so no wheel starts below a slope or a bump; on a
@@ -473,6 +477,32 @@ Her weight is nearly even front and rear, and she holds her line when you lift o
 **Setup.** Tyre pressures (they change how stiff the tyre is as a spring, and nothing else), dampers, brake balance, the gears and the final
 drive. La Scatoletta comes without anti-roll bars. La Zeppa's rear wheels stand upright on their tube, so there is no camber or toe to
 set behind. The setups you save live in a folder of the car's own inside the setups folder.
+
+### Il Soffione
+
+Two engines, two sizes of tyre and four paints. The **Car** row has **Tyres** and **Paint**, L (the engine key) changes the engine, and
+all three choices are remembered in `car.json`. For one run there are `--engine`, `--tyres` and `--paint`.
+
+| Engine | 0 to 100 km/h | Top speed |
+|---|---|---|
+| `220`, 220 PS, as he comes | 6.9 s | 255 km/h |
+| `250`, 250 PS, the later one | 6.6 s | 264 km/h |
+
+Tyres: `55` (205/55 in front, 225/50 behind, both R16) or `50` (225/50 in front, 245/45 behind, both R16). Paints: `signal_red`, `white`, `slate_blue`,
+`light_bronze`.
+
+**The turbocharger.** The exhaust turns a small wheel that blows air into the engine, and that wheel takes time to spin up. Lift off
+and it slows down; open the throttle again and the engine first pulls like a plain 2.5, then the push grows. How long that takes goes by
+the revs: from off the throttle to nearly full boost 2.3 s at 2000 rpm, 0.9 s at 3000, 0.4 s at 5000. The `250` has a larger turbine: more push at
+the top, and a longer wait, most of all below 3000. So keep him above 3000 rpm, change down before a bend and not after it, and open the
+throttle a little before you want the push. Feed it in gently on a bend: the push arrives after your foot has moved.
+
+**Driving him.** His weight is nearly even front and rear, and he runs a little wide at the limit. In a hard stop the front wheels lock first, so
+he stays straight. The handbrake is a weak one: in a straight line it may lock one rear wheel only, in a bend it brings the tail round.
+
+**Setup.** Tyre pressures (2.5 bar; they change how stiff the tyre is as a spring, and nothing else), springs, dampers, both anti-roll
+bars, brake balance, the gears and the final drive. The setup **sport** comes with him: stiffer springs and front bar, for smooth roads. The ones you save live
+in a `soffione` folder inside the setups folder.
 
 ### The 4x4 lever
 
@@ -2939,7 +2969,7 @@ passes: their cost on a real graphics card has not been measured yet.
 | chosen car (`car.json`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
 | cars of your own, read at the next launch, each a folder `cars/<key>/` with its `car.ron` and its model `<key>.glb`. Copy one of the game's (`assets/cars/<key>/`) under a new name (small letters, digits and `-`), change its `label`, `order` and figures, rename the model to the new name, and it is one more car to choose; until you change the `saved` words in it, its paint, tyres and roof are remembered together with the first car's. Under a game car's own name your folder is driven instead of the game's, and what it lacks is taken from the game's; times you drive in it are kept with the others. A car with a mistake in its file is left out, and the terminal the game was started from says what and where | `~/Library/Application Support/7m/cars/` | `$XDG_DATA_HOME/7m/cars/` (default `~/.local/share/7m/cars/`) |
 | touch help seen (`touch.json`, `{"help_seen": true}`; touch controls only) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
-| saved setups (`setups/*.json`; each car's in the folder of its key, `setups/camoscio/`, `piera`, `peperina`, `paciosa`, `berta`, `gipippa`, `lepre`, `scatoletta`, `zeppa`, `codamozza`; la Scheggia's in the folder itself) | `~/Library/Application Support/7m/setups/` | `$XDG_DATA_HOME/7m/setups/` (default `~/.local/share/7m/setups/`) |
+| saved setups (`setups/*.json`; each car's in the folder of its key, `setups/camoscio/`, `piera`, `peperina`, `paciosa`, `berta`, `gipippa`, `lepre`, `scatoletta`, `zeppa`, `codamozza`, `soffione`; la Scheggia's in the folder itself) | `~/Library/Application Support/7m/setups/` | `$XDG_DATA_HOME/7m/setups/` (default `~/.local/share/7m/setups/`) |
 | best times on the Scrub Loop and in the Test Yard (`best_times.json`) | `~/Library/Application Support/7m/` | `$XDG_DATA_HOME/7m/` (default `~/.local/share/7m/`) |
 | the coast road's records (`road_records.json`) | `~/Library/Application Support/7m/` | `$XDG_DATA_HOME/7m/` (default `~/.local/share/7m/`) |
 | the ghosts, one per place and car, on the coast road also per set-up (`ghosts/*.json`, about 60 KB a minute; the web build keeps the last one) | `~/Library/Application Support/7m/ghosts/` | `$XDG_DATA_HOME/7m/ghosts/` (default `~/.local/share/7m/ghosts/`) |
