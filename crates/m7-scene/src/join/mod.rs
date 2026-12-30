@@ -47,7 +47,7 @@ pub use meets::Square;
 pub use near::MARGIN;
 pub use platforms::decks;
 pub use round::{Maps, Rim};
-pub use things::Unmapped;
+pub use things::{Unmapped, HIGHEST};
 
 use crate::format::{paint, Building, FrameRec, Grid, Island, Paint, Patch, Scene, TileRec, Wall, WorldExt, GRID_TILE, NO_SEA};
 use crate::lattice::{Dense, Lattice};
@@ -203,10 +203,21 @@ pub struct TreeList {
 pub struct TreeArea {
     /// Kinds and their shares, of 1.
     pub shares: Vec<(u8, f64)>,
+    /// Kinds that do not grow higher there than this [m].
+    pub to: Vec<(u8, f64)>,
     /// Whether it has a say outside woods too.
     pub any: bool,
     /// Corners in turn [m].
     pub outline: Vec<[f64; 2]>,
+}
+
+impl TreeArea {
+    /// The shares for a top of this height: of a kind that does not grow so high, none. (To a hair more, as a top's
+    /// tenths of a metre make a sum.)
+    fn at(&self, height: f64) -> Vec<(u8, f64)> {
+        let over = |k: u8| self.to.iter().any(|t| t.0 == k && height > t.1 + 1e-6);
+        self.shares.iter().map(|&(k, share)| (k, if over(k) { 0.0 } else { share })).collect()
+    }
 }
 
 /// The cells within a brick's margin of a square: those that hold a part of its piece.

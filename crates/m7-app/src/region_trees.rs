@@ -34,7 +34,7 @@ impl Region {
         // (to a square metre, as the ground's look has it: of two as large the later one has the word)
         let mut order: Vec<_> = places.rules.areas.iter().filter(|a| near(&a.outline, home)).collect();
         order.sort_by_key(|a| -size(&a.outline).round() as i64);
-        let areas = order.iter().map(|a| TreeArea { shares: a.shares.clone(), any: a.on == On::Any, outline: local(&a.outline, &frame) }).collect();
+        let areas = order.iter().map(|a| TreeArea { shares: a.shares.clone(), to: a.to.clone(), any: a.on == On::Any, outline: local(&a.outline, &frame) }).collect();
         let lists = places.trees.iter().enumerate().filter(|(_, t)| near(&t.outline, home)).map(|(n, t)| (n, local(&t.outline, &frame))).collect();
         Region { places, frame, areas, lists }
     }
@@ -97,12 +97,12 @@ pub(crate) mod tests {
     fn the_smallest_area_comes_last() {
         let all = rules(&[
             ("small", "kinds: { \"olive\": 100 }", boxed([-10.0, -10.0], [10.0, 10.0])),
-            ("large", "kinds: { \"cypress\": 25 }, on: Any", boxed([-400.0, -300.0], [400.0, 300.0])),
+            ("large", "kinds: { \"cypress\": 25 }, to_m: { \"cypress\": 9.5 }, on: Any", boxed([-400.0, -300.0], [400.0, 300.0])),
             ("as small", "kinds: { \"palm\": 100 }", boxed([-10.0, -10.0], [10.0, 10.0])),
         ]);
         let (r, _) = region(vec![(Part::Ours, "trees.ron", Some(all.into()))]);
         let t = r.trees(cell()).unwrap();
-        assert_eq!(t.areas.iter().map(|a| (a.shares.clone(), a.any)).collect::<Vec<_>>(), [(vec![(2, 0.25)], true), (vec![(6, 1.0)], false), (vec![(8, 1.0)], false)]);
+        assert_eq!(t.areas.iter().map(|a| (a.shares.clone(), a.to.clone(), a.any)).collect::<Vec<_>>(), [(vec![(2, 0.25)], vec![(2, 9.5)], true), (vec![(6, 1.0)], vec![], false), (vec![(8, 1.0)], vec![], false)]);
         let m = middle(cell());
         let near = |p: P2, x: f64, z: f64| (p[0] - m[0] - x).hypot(p[1] - m[1] - z) < 0.01;
         assert!(near(t.areas[0].outline[0], -400.0, -300.0) && near(t.areas[0].outline[2], 400.0, 300.0), "{:?}", t.areas[0].outline);

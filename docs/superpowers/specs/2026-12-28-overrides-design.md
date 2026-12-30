@@ -280,6 +280,8 @@ work and lies in `ours/` (the owner's answer).
   where it says `on: Any` (my call). The castle rock shows why: of the five parts' feet only the
   long wall's lies in a wood of the map's extract, and the ring wall's in scrub (read by the
   castle's agent too; the extracts hold no relation).
+- **A kind may have a greatest height in an area** (`to_m`; the user's choice, 30 December 2026, over one height for the
+  whole area and over a fixed one for each kind). The first area we tried made olives of trees of up to 17.7 m.
 - **Where areas lie over each other, the smaller has the word.**
 - **The draw is the one of today**, by the top's own node, so a tree has one kind in every brick and
   every run.

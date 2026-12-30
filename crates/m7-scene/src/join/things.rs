@@ -1400,7 +1400,7 @@ const EVERY: i64 = 3;
 const MOST: f32 = 8.0;
 /// A tree stands no lower and no higher than this [m], whatever is measured (our choices).
 const LOWEST: f64 = 0.8;
-const HIGHEST: f64 = 22.0;
+pub const HIGHEST: f64 = 22.0;
 
 /// The kind of a top by its draw `r` (0 to 1): of an area's `shares`, by the kinds' numbers, and for what these leave of 1 the
 /// kinds of the `default` that the area does not name, in the default's order and in its proportions. Where none of those is
@@ -1514,7 +1514,7 @@ pub fn trees(frame: &S2Frame, map: &Brick, tops: &[Top], land: &Land, roads: &Ro
                     true => &[(1, 0.45), (0, 0.43), (2, 0.12)],
                     false => &[(0, 0.88), (2, 0.12)],
                 };
-                area.map_or(0, |a| kind_of(default, &a.0.shares, r))
+                area.map_or(0, |a| kind_of(default, &a.0.at(height), r))
             }
             _ if class == Cover::Trees && height > 9.0 && r < 0.45 => 1,
             _ if class == Cover::Trees && r > 0.88 => 2,

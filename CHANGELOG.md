@@ -139,7 +139,7 @@
   set of scene bricks that has the folder `overrides/`.
 - The limestone round Arco and Riva is pale, as it is there, and the paved ground between the houses is about as dark as the lanes' stone. It comes with a
   set of scene bricks that has the folder `overrides/`. Everywhere else the ground looks as before.
-- For developers: `overrides/ours/trees.ron` says which kinds of tree grow in an area, and in what shares; a places' file gives trees one by one from a
+- For developers: `overrides/ours/trees.ron` says which kinds of tree grow in an area, in what shares and up to which height; a places' file gives trees one by one from a
   list, in the place of the lidar's in an outline. So the kinds that no set had can stand: olives, citrus trees, palms, broom and reeds. `docs/developing.md`,
   "Which trees grow where", has the form.
 - For developers: a places' file of `overrides/` may give the ground its colours in an area (`look`): by the kind of ground, the green of slopes and the bare earth

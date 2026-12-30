@@ -5,6 +5,7 @@
 //! outline (`placed::Trees`). Every fault is named, and of a file with one nothing is taken.
 
 use crate::format::tree_kind;
+use crate::join::HIGHEST;
 use crate::placed::{all, area_fault, steps, Pairs, DRAWN_FROM};
 use serde::Deserialize;
 
@@ -24,6 +25,8 @@ pub struct Area {
     pub label: String,
     /// Kinds and their shares, of 1, by the kinds' numbers. (What they leave of 1 is the default's.)
     pub shares: Vec<(u8, f64)>,
+    /// Kinds that do not grow higher there than this [m].
+    pub to: Vec<(u8, f64)>,
     pub on: On,
     /// Corners in turn, latitude and longitude [deg].
     pub outline: Vec<[f64; 2]>,
@@ -51,6 +54,8 @@ pub const LIST_MOST: usize = 20_000;
 /// How high a listed tree may be [m]. (Our choice: the tallest tree there is is some 116 m; one over this is a digit too
 /// many, or feet.)
 const TALLEST: f64 = 120.0;
+/// A share reaches the tops over this [m]; lower ones are scrub.
+const TALL: f64 = 3.0;
 /// So many of a list's faults are told, with how many there are.
 const TOLD: usize = 20;
 
@@ -71,6 +76,9 @@ struct WrittenArea {
     /// In percent.
     #[serde(default)]
     kinds: Pairs<f64>,
+    /// The greatest height of a kind that has a share [m].
+    #[serde(default)]
+    to_m: Pairs<f64>,
     #[serde(default)]
     on: On,
     outline: Vec<[f64; 2]>,
@@ -106,9 +114,25 @@ impl WrittenArea {
         if sum > 100.0 + 1e-6 && self.kinds.0.iter().all(|k| k.1 <= 100.0) {
             faults.push(format!("{sum} percent together, at most 100"));
         }
+        let mut to: Vec<(u8, f64)> = Vec::new();
+        for (key, m) in &self.to_m.0 {
+            let kind = tree_kind(key);
+            if kind.is_none() {
+                faults.push(format!("to_m: {key:?} is no kind of tree"));
+            } else if !shares.iter().any(|(k, share)| Some(*k) == kind && *share > 0.0) {
+                faults.push(format!("to_m: {key:?} has no share"));
+            }
+            if !(*m > TALL && *m <= HIGHEST) {
+                faults.push(format!("to_m: {key:?} up to {m} m, not over {TALL} and at most {HIGHEST}"));
+            }
+            if to.iter().any(|(k, _)| Some(*k) == kind) {
+                faults.push(format!("to_m: {key:?} twice"));
+            }
+            to.extend(kind.map(|k| (k, *m)));
+        }
         faults.extend(area_fault(&self.outline).map(|f| format!("its outline: {f}")));
         shares.sort_by_key(|s| s.0);
-        (Area { label: self.label, shares, on: self.on, outline: self.outline }, faults.into_iter().map(|f| format!("{name}: {f}")).collect())
+        (Area { label: self.label, shares, to, on: self.on, outline: self.outline }, faults.into_iter().map(|f| format!("{name}: {f}")).collect())
     }
 }
 
@@ -232,6 +256,18 @@ mod tests {
             let e = rules(&area(kinds, more)).unwrap_err();
             assert!(e.contains("area 1 (the hills): ") && e.contains(what), "{what}: {e}");
         }
+        for (to, what) in [
+            ("\"olive\": 3", "\"olive\" up to 3 m, not over 3 and at most 22"),
+            ("\"olive\": 22.1", "\"olive\" up to 22.1 m"),
+            ("\"olive\": NaN", "\"olive\" up to NaN m"),
+            ("\"olive\": 6, \"olive\": 7", "\"olive\" twice"),
+            ("\"cypress\": 6", "\"cypress\" has no share"),
+            ("\"palm\": 6", "\"palm\" has no share"),
+            ("\"oak\": 6", "\"oak\" is no kind of tree"),
+        ] {
+            let e = rules(&area("{ \"olive\": 5, \"palm\": 0 }", &format!("to_m: {{ {to} }},"))).unwrap_err();
+            assert!(e.contains("area 1 (the hills): to_m: ") && e.contains(what), "{to}: {e}");
+        }
         for (ring, what) in [
             ("[(38.1, 13.9), (38.1, 14.4)]", "corners"),
             ("[(38.1, 13.9), (37.9, 14.4), (38.1, 14.4), (37.9, 13.9)]", "meets itself"),
@@ -247,6 +283,15 @@ mod tests {
         assert!(rules(&area("{ \"olive\": 5 }", "on: Rocks,")).unwrap_err().contains("Rocks"));
         assert!(of("(areas: [])").unwrap_err().contains("drawn_from"));
         assert!(of("(drawn_from: \" \", areas: [])").unwrap_err().contains("drawn_from"));
+    }
+
+    /// Up to which height a kind grows there; without a word as high as any tree.
+    #[test]
+    fn a_kind_may_have_a_greatest_height() {
+        let to = |more: &str| rules(&area("{ \"olive\": 85, \"cypress\": 5 }", more)).unwrap().areas[0].to.clone();
+        assert_eq!(to(""), []);
+        assert_eq!(to("to_m: { \"olive\": 6.5 },"), [(6, 6.5)]);
+        assert_eq!(to("to_m: { \"olive\": 6.5, \"cypress\": 22 },"), [(6, 6.5), (2, 22.0)]);
     }
 
     /// Shares that make 100 with the last bits a sum of tenths has.

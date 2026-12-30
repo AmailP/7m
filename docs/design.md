@@ -3989,7 +3989,7 @@ reach of the side roads).
     place of the tall trees in its outline. The growth round them is worked out with the trees the list takes away, so nothing changes outside the outline.
     Arco's castle rock is the one list so far (survey: LiDAR PAT, 0.5 m, in the castle's README). Its outline had 506 tall trees (464 round, 10 umbrella pines, 32 cypresses), and 1,486 of the
     list's 1,602 stand there now (852 olives, 545 round, 89 cypresses); the other 116 are too near a wall, a road or a house. Its 156 bushes and 42 orchard trees stay.
-    A cypress listed at up to 27.5 m stands at 22 m, the join's limit for any tree. A rule has no say in the height: an area of olives makes one of a 17 m tree too.
+    A cypress listed at up to 27.5 m stands at 22 m, the join's limit for any tree. A rule has no say in a tree's height, but may say how high a kind grows (`to_m`): with a share alone a tree of 17 m became an olive.
     Measured there on 30 December 2026, with the list and without, one run each, from a release build with `codegen-units=16`: the castle's brick joined in 2443 ms against 2356 on `low` and
     2719 against 2484 on `high` (the mean of four bricks 2962 against 2896 and 3288 against 3019; all four took longer, by 26 to 94 ms and by 231 to 358, the castle's not the most, so one run each does not tell the list's part from chance). Peak memory was 3754 MB against 3706 and
     4256 against 4556, within the spread seen above. The chunks shown on `high` have 7,602,973 triangles against 7,571,767. `low` draws 1,179,032 triangles from its heaviest view, on the castle's

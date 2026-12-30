@@ -2776,7 +2776,7 @@ fn boxed(a: P2, b: P2) -> Vec<P2> {
 }
 
 fn shares(shares: &[(u8, f64)], any: bool, outline: Vec<P2>) -> TreeArea {
-    TreeArea { shares: shares.to_vec(), any, outline }
+    TreeArea { shares: shares.to_vec(), to: Vec::new(), any, outline }
 }
 
 /// Each tree of the grove with what it was without the areas; its place from the brick's middle.
@@ -2814,6 +2814,35 @@ fn an_area_may_have_a_say_whatever_the_ground_is() {
         let mine = p[1] < -1.0 && a.kind < 3 && !grown(*p);
         assert_eq!(b.kind, if mine { 6 } else { a.kind }, "{p:?}");
     }
+}
+
+/// A kind with a greatest height does not grow higher in its area: a higher top gets another of the area's kinds, or one
+/// of the default's.
+#[test]
+fn a_kind_grows_no_higher_than_its_area_says() {
+    let all = boxed([-150.0, -150.0], [150.0, 150.0]);
+    let of = |shared: &[(u8, f64)], to: &[(u8, f64)]| {
+        let all = beside_todays(vec![TreeArea { to: to.to_vec(), ..shares(shared, true, all.clone()) }]);
+        all.into_iter().filter(|t| t.1.kind < 3 && t.0[0].abs() < 149.0 && t.0[1].abs() < 149.0).collect::<Vec<_>>()
+    };
+    // (the grove's tops are of whole metres: one of 7 m is an olive, one of 8 m is what it was)
+    let trees = of(&[(6, 1.0)], &[(6, 7.0)]);
+    let at = |h: f32| trees.iter().filter(|t| (t.1.height - h).abs() < 0.01).count();
+    assert!(at(7.0) > 5 && at(8.0) > 5, "{} {}", at(7.0), at(8.0));
+    for (p, a, b) in &trees {
+        assert_eq!(b.kind, if a.height < 7.5 { 6 } else { a.kind }, "{p:?}, {} m", a.height);
+    }
+    // The area's other kind keeps its share above it and takes nothing of what is left there.
+    let trees = of(&[(6, 0.7), (7, 0.3)], &[(6, 7.0)]);
+    let share = |tall: bool, kind: u8| {
+        let of: Vec<_> = trees.iter().filter(|t| (t.1.height > 7.5) == tall).collect();
+        of.iter().filter(|t| t.2.kind == kind).count() as f64 / of.len() as f64
+    };
+    assert!(share(true, 6) == 0.0 && (share(true, 7) - 0.3).abs() < 0.1, "{} {}", share(true, 6), share(true, 7));
+    assert!((share(false, 6) - 0.7).abs() < 0.12 && (share(false, 7) - 0.3).abs() < 0.12, "{} {}", share(false, 6), share(false, 7));
+    // A kind of the default's is not to come back above it either.
+    let trees = of(&[(2, 0.5)], &[(2, 7.0)]);
+    assert!(trees.iter().all(|t| t.2.kind != 2 || t.1.height < 7.5) && trees.iter().any(|t| t.2.kind == 2));
 }
 
 /// Of areas that lie over each other the last has the word, whole: it is given the smallest last.
