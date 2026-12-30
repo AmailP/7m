@@ -2984,7 +2984,10 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   lamp's, an assumption: at night the main beam is drawn 8.6 times stronger, since the picture has
   one exposure where the eye adapts to the dark far road. The tables go into the engine's own light
   shader when the game starts, since the engine's light pictures need a feature the Mac's graphics
-  lack; if a newer engine has another shader the game says so and the beam is a plain cone. Tail,
+  lack; if a newer engine has another shader the game says so and the beam is a plain cone. On Vulkan
+  (Linux, and usually Windows) the tables are private variables of the shader, elsewhere constants: written for Vulkan, a
+  constant table is copied whole at every look-up, and NVIDIA's compiler was still at it after 45 s
+  with nothing drawn meanwhile (RTX 3060, driver 580.196.07, 29 December 2026). Tail,
   stop and turn lamps have strengths inside the rules' limits. Signals flash 90 times a minute (the
   rules allow 60 to 120); the self-cancelling angles, 45 and 15 degrees of the steering wheel, are
   estimates.
