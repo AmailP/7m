@@ -20,6 +20,7 @@ controls.json
 !/data/tusa-cefalu/
 !/data/busa/
 !/data/etna/
+!/data/tusa-hill/
 /data/*/*
 # (the small OpenStreetMap extracts and the scene windows are kept: ODbL, a few MB)
 !/data/*/osm.json
@@ -35,6 +36,8 @@ controls.json
 !/data/busa/osm_water.json
 /data/etna/*.json
 !/data/etna/window.json
+# (tusa-hill: its queries alone)
+/data/tusa-hill/*.json
 
 # The scene files earlier versions read (a checkout may still hold them)
 /assets/scenes/

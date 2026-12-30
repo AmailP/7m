@@ -4,6 +4,7 @@
 //! (`m7_scene::join`).
 
 use crate::landmarks::Region;
+use crate::region_trees;
 use crate::lot_brick::{Standing, LOT, NO_PLATFORM};
 use crate::world_store::read_object;
 use m7_scene::decks::Deck;
@@ -39,6 +40,8 @@ pub struct Folders {
     thinned: Held<Map>,
     /// What of ours stands in the region (`landmarks`): worked out when the first brick is joined.
     landmarks: OnceLock<Region>,
+    /// What of ours says which trees grow in it, worked out then too.
+    trees: OnceLock<region_trees::Region>,
     rims: Held<Rim>,
     fars: Held<Far>,
     /// By the brick that makes them and the one they are for (itself: all of them).
@@ -127,6 +130,28 @@ fn by_cell(maps: &[(Cell, Arc<Map>)]) -> Vec<(Cell, &Map)> {
     maps.iter().map(|m| (m.0, &*m.1)).collect()
 }
 
+/// The heights of a brick, as it has them before anything is laid on its ground: the measured ones, and in the holes of the
+/// survey the coarser model's (`join::height_of`).
+pub(crate) struct Measured(Ground, m7_scene::s2frame::S2Frame);
+
+impl Measured {
+    pub fn of(g: Ground, frame: m7_scene::s2frame::S2Frame) -> Measured {
+        Measured(g, frame)
+    }
+
+    /// The height at a place of the frame [m above the sea], between the four nodes round it; NaN where one has none, which
+    /// is open water.
+    pub fn at(&self, p: [f64; 2]) -> f64 {
+        let q = p.map(|v| v / m7_open_format::NODE);
+        let [i, k] = q.map(f64::floor);
+        let (s, t) = (q[0] - i, q[1] - k);
+        let four = [(0, 0, (1.0 - s) * (1.0 - t)), (1, 0, s * (1.0 - t)), (0, 1, (1.0 - s) * t), (1, 1, s * t)];
+        // (a node that has no share need not be there)
+        let node = |(a, b, share): (i64, i64, f64)| if share == 0.0 { 0.0 } else { join::height_of(&self.0, &self.1, i as i64 + a, k as i64 + b).map_or(f64::NAN, |v| share * v) };
+        four.map(node).iter().sum()
+    }
+}
+
 impl Folders {
     /// The objects of level-5 cell `c`. A cell the map's folder does not list has a map with
     /// nothing in it.
@@ -148,7 +173,7 @@ impl Folders {
                 Err(e) => bevy::log::warn!("{}: the far ground in level-5 cell {} is left out: {e}", root.display(), n.token()),
             }
         }
-        Ok(Folders { root: root.into(), cell: c, osm, open, maps: Mutex::default(), bricks: Mutex::default(), thinned: Mutex::default(), landmarks: OnceLock::new(), rims: Mutex::default(), fars: Mutex::default(), edges: Mutex::default(), coarse: Mutex::default(), lakes: Mutex::default(), panoramas: Mutex::default() })
+        Ok(Folders { root: root.into(), cell: c, osm, open, maps: Mutex::default(), bricks: Mutex::default(), thinned: Mutex::default(), landmarks: OnceLock::new(), trees: OnceLock::new(), rims: Mutex::default(), fars: Mutex::default(), edges: Mutex::default(), coarse: Mutex::default(), lakes: Mutex::default(), panoramas: Mutex::default() })
     }
 
     /// The set they are of.
@@ -186,6 +211,11 @@ impl Folders {
         Ok(ground)
     }
 
+    /// The heights of brick `c`; None where it has no ground. Read anew each time.
+    pub(crate) fn measured(&self, c: Cell) -> Result<Option<Measured>, String> {
+        Ok(self.ground(c)?.map(|g| Measured::of(g, m7_open_format::frame_of(c))))
+    }
+
     /// The level platforms that come near brick `c`, its own and those of the bricks beside it.
     fn decks(&self, c: Cell) -> Result<Vec<Deck>, String> {
         let one = |n: Cell| Ok(read(&self.root, &self.open, Open::Platforms, n)?.map(|o| m7_open_format::platform::of(&o)).transpose()?.map(|p| (n, p)));
@@ -213,6 +243,15 @@ impl Folders {
             let _ = self.landmarks.set(Region::of(self.cell, m7_open_format::frame_of(self.cell), places, &grounded));
         }
         Ok(self.landmarks.get().expect("just set"))
+    }
+
+    /// What of ours grows in and round brick `c`. Only the brick's own scene has trees, so only `brick` asks.
+    fn trees(&self, c: Cell) -> Result<join::Trees, String> {
+        if self.trees.get().is_none() {
+            let places = crate::overrides::places(&self.root)?;
+            let _ = self.trees.set(region_trees::Region::of(self.cell, m7_open_format::frame_of(self.cell), places));
+        }
+        self.trees.get().expect("just set").trees(c)
     }
 
     /// The same once a brick has been joined, without reading anything.
@@ -296,6 +335,15 @@ impl Folders {
     /// Brick `c` joined; None where there is no ground. The junctions at its edges that a
     /// brick beside it makes are made here if that one is not loaded yet, from its files.
     pub fn brick(&self, c: Cell) -> Result<Option<Scene>, String> {
+        if !self.open.contains_key(&(c.id(), Open::Ground)) {
+            return Ok(None);
+        }
+        // (asked for side by side: a list and a model that do not answer are waited for once, not one after the other)
+        let (trees, models) = (self.trees(c), self.landmarks()?.near(c));
+        let trees = match (trees, models) {
+            (Ok(t), Ok(_)) => t,
+            (t, m) => return Err([t.err(), m.err()].into_iter().flatten().collect::<Vec<_>>().join("; ")),
+        };
         // (its own edges first: the bricks beside it wait for them)
         let mut base = None;
         let mine = held(&self.edges, NEAR_HELD, [c, c], || {
@@ -303,6 +351,7 @@ impl Folders {
             Ok(base.as_ref().map(join::Base::edge).unwrap_or_default())
         })?;
         let Some(base) = (if base.is_some() { base } else { self.base(c)? }) else { return Ok(None) };
+        let base = base.with_trees(trees);
         let owners = base.owners();
         // (each of the others is a brick's roads and junctions: side by side, and with its
         // own, where there are threads)
@@ -665,7 +714,7 @@ mod tests {
     #[test]
     fn a_brick_waits_for_the_junctions_of_one_being_joined() {
         let [a, b] = ["13173bc", "13173b4"].map(|t| Cell::from_token(t).unwrap());
-        let f = Folders { root: PathBuf::new(), cell: a.parent(object::LIST_LEVEL), osm: Rows::new(), open: Rows::new(), maps: Mutex::default(), bricks: Mutex::default(), thinned: Mutex::default(), landmarks: OnceLock::new(), rims: Mutex::default(), fars: Mutex::default(), edges: Mutex::default(), coarse: Mutex::default(), lakes: Mutex::default(), panoramas: Mutex::default() };
+        let f = Folders { root: PathBuf::new(), cell: a.parent(object::LIST_LEVEL), osm: Rows::new(), open: Rows::new(), maps: Mutex::default(), bricks: Mutex::default(), thinned: Mutex::default(), landmarks: OnceLock::new(), trees: OnceLock::new(), rims: Mutex::default(), fars: Mutex::default(), edges: Mutex::default(), coarse: Mutex::default(), lakes: Mutex::default(), panoramas: Mutex::default() };
         let (tell, told) = std::sync::mpsc::channel();
         std::thread::scope(|s| {
             let own = s.spawn(|| {
@@ -1189,7 +1238,12 @@ mod tests {
         let to = crate::world_bricks::tests::scratch("other-names");
         std::fs::create_dir_all(&to).unwrap();
         m7_osm_format::write(objects, &to).unwrap();
-        std::os::unix::fs::symlink(std::fs::canonicalize(root.join(m7_open_format::FOLDER)).unwrap(), to.join(m7_open_format::FOLDER)).unwrap();
+        // (the other folders as they are; a set has `overrides/` or not)
+        for folder in [m7_open_format::FOLDER, m7_scene::overrides::FOLDER] {
+            if let Ok(from) = std::fs::canonicalize(root.join(folder)) {
+                std::os::unix::fs::symlink(from, to.join(folder)).unwrap();
+            }
+        }
         let renamed = Bricks::regions_uncached(&to).unwrap();
         assert_eq!(regions.len(), renamed.len());
         // What a brick is made of, its names left out, and the names on its signs.

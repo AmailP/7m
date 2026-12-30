@@ -30,6 +30,8 @@
   the lever in the axles then fought each other.
 - Houses in the country where OpenStreetMap has none: the game can show those of an open technical map, once the world's
   bricks carry them. Every house OpenStreetMap has stays.
+- The hill villages of Tusa and Pettineo, on ground made from a surveyed map where no lidar was flown: places for G and
+  `--at Tusa`, `--at Pettineo`, once the world's bricks carry them.
 - Make a race of your own on the roads: on the course map (Cmd-F, or Ctrl-F on Windows and Linux) press N, click the start, the
   splits, the finish and the cones, and the game finds the way between them. T puts you in its start box to try it, Cmd-S saves it
   among your races. The list and a card at the finish of the try say the next step each time. The list has the region's races, yours to be opened, the game's as copies. Races from one place to another only: laps are not there yet.
@@ -151,11 +153,18 @@
 - For developers: a set of scene bricks may have a fourth folder, `overrides/`: source files the game puts over the bricks when it draws them, in three parts by
   licence group (`osm/`, `open/`, `ours/`), with no bake. It is written from `assets/overrides/` by `m7-overrides`, known to `--check-bricks`, the zip, the download and
   `scripts/publish-world.sh`, and read again when a file changes. `--overrides DIR` reads a folder in its place. A kind of tree is drawn from the model
-  the folder has of it. Each of the ten kinds has one, built by `models/build.sh` (no bricks have an olive, a citrus tree, reeds, a palm or a broom to draw yet); the bricks published so far do not have the folder.
+  the folder has of it. Each of the ten kinds has one, built by `models/build.sh`; the bricks published so far do not have the folder.
 - Arco's castle stands on its rock, with its keep, summit tower, ring wall, long wall and palace, all of them solid. The houses and walls the map
-  has there make room for it. It comes with a set of scene bricks that has the folder `overrides/`, and shows within the reach of the near ground.
+  has there make room for it. It comes with a set of scene bricks that has the folder `overrides/`, and shows from 5 km away, on
+  a crag with its true outline.
+- The rock under Arco's castle has its own trees, from the Province's lidar: olives over the slope, rows of cypresses below the keep, and round trees. The slope
+  between it and the first houses has olives and cypresses too. It comes with a
+  set of scene bricks that has the folder `overrides/`.
 - The limestone round Arco and Riva is pale, as it is there, and the paved ground between the houses is about as dark as the lanes' stone. It comes with a
   set of scene bricks that has the folder `overrides/`. Everywhere else the ground looks as before.
+- For developers: `overrides/ours/trees.ron` says which kinds of tree grow in an area, in what shares and up to which height; a places' file gives trees one by one from a
+  list, in the place of the lidar's in an outline. So the kinds that no set had can stand: olives, citrus trees, palms, broom and reeds. `docs/developing.md`,
+  "Which trees grow where", has the form.
 - For developers: a places' file of `overrides/` may give the ground its colours in an area (`look`): by the kind of ground, the green of slopes and the bare earth
   of steep ground, near and far, fading in from its outline. A saved colour shows while the game runs, and nothing shown goes before its successor is there, for a tree's model too.
 - On the coast the castle of Castel di Tusa, the restaurant on the Lampare beach with its canopy and tables, Torre Selichente with its
@@ -163,6 +172,9 @@
   of their own, solid. The map's plain buildings there make room for them: `assets/overrides/osm/tusa-castle.json`, `lampare.json`,
   `club-block.json` and `steel-pyramid.json` say which. The models come with the online bricks' next `overrides/`; until then
   `--overrides assets/overrides` shows them. The coast race's row of cones ends at the club's wall.
+- The steel pyramid on its hill shows from 5 km away, where the scene bricks carry it.
+- For developers: a landmark that its place's file calls `shown: Always` is seen from far, in its lighter version, on ground drawn from the bricks' own heights in 8 m
+  cells. The parts of landmarks that stand close together are one mesh draw.
 - For developers: a landmark of a set's `overrides/` is drawn, solid and in the place of what `overrides/osm/<place>.json` names on the map. A changed one is
   read at the next start.
 - For developers: `--shots` draws its pictures also where the scene is drawn smaller than the picture, as on `low` above 1280x720: they were black.
@@ -869,6 +881,11 @@
   with the reason, and the car where it was.
 - Dry land lower than a lake beside it is drawn: where it lay more than 3 m under the lake's level, the car stood on
   ground nobody saw.
+- Fixed: back to the start, pressed in a race while the car waited for its ground after a reset, put the car back on the course at a
+  penalty instead of in the start box.
+- A short street between two others on a slope no longer has a step in its asphalt where the paving of the one ends and
+  that of the next begins: it leaves each at that street's height and climbs between them. The highest step was 2.1 m
+  within a metre (37.993416, 14.140563).
 
 ## 0.3.0
 

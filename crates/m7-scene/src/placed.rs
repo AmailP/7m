@@ -4,7 +4,8 @@
 //! heights of the ground kept from far are a JSON file beside it ([`Far`]). Every fault is named, and
 //! of a file with one nothing is taken.
 //!
-//! Nothing calls this yet: the join and the game's world will, when a set of bricks has such files.
+//! The game reads them with a set of bricks that has such files: its landmarks, its trees and the colours of its ground.
+//! The ground kept from far, the faces and a look's kind of ground nothing uses yet.
 
 use crate::Cover;
 use m7_cells::outline;
@@ -189,7 +190,7 @@ pub struct Look {
 /// longer one is a digit too many.)
 pub const FADE_M: f64 = 40.0;
 pub const FADE_MOST_M: f64 = 2000.0;
-/// The most corners of a look's outline. (Our choice: a coast or a ridge followed closely has fewer. What an outline of so many
+/// The most corners of an area's outline, a look's or a rule's for trees. (Our choice: a coast or a ridge followed closely has fewer. What an outline of so many
 /// costs is in docs/design.md; the game counts its corners in 16 bits.)
 const CORNERS: usize = 4096;
 /// The most degrees of latitude or longitude it reaches over: a region has it on a plane that touches the earth in the
@@ -241,7 +242,7 @@ struct Written {
 struct WrittenLook {
     label: String,
     #[serde(default)]
-    colours: Pairs,
+    colours: Pairs<String>,
     #[serde(default = "fade")]
     fade_m: f64,
     /// (written bare: RON asks for `Some(..)` round an `Option`)
@@ -259,18 +260,23 @@ fn bare<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Ground>, D::Err
 }
 
 /// A map's pairs in the order they are written, a name given twice among them.
-#[derive(Default)]
-struct Pairs(Vec<(String, String)>);
+pub(crate) struct Pairs<V>(pub Vec<(String, V)>);
 
-impl<'de> Deserialize<'de> for Pairs {
-    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Pairs, D::Error> {
-        struct Read;
-        impl<'de> serde::de::Visitor<'de> for Read {
-            type Value = Pairs;
+impl<V> Default for Pairs<V> {
+    fn default() -> Pairs<V> {
+        Pairs(Vec::new())
+    }
+}
+
+impl<'de, V: Deserialize<'de>> Deserialize<'de> for Pairs<V> {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Pairs<V>, D::Error> {
+        struct Read<V>(std::marker::PhantomData<V>);
+        impl<'de, V: Deserialize<'de>> serde::de::Visitor<'de> for Read<V> {
+            type Value = Pairs<V>;
             fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-                f.write_str("a map of colours by the kind of ground")
+                f.write_str("a map by names")
             }
-            fn visit_map<A: serde::de::MapAccess<'de>>(self, mut m: A) -> Result<Pairs, A::Error> {
+            fn visit_map<A: serde::de::MapAccess<'de>>(self, mut m: A) -> Result<Pairs<V>, A::Error> {
                 let mut all = Vec::new();
                 while let Some(pair) = m.next_entry()? {
                     all.push(pair);
@@ -278,7 +284,7 @@ impl<'de> Deserialize<'de> for Pairs {
                 Ok(Pairs(all))
             }
         }
-        d.deserialize_map(Read)
+        d.deserialize_map(Read(std::marker::PhantomData))
     }
 }
 
@@ -316,12 +322,7 @@ impl WrittenLook {
         if !(0.0..=FADE_MOST_M).contains(&self.fade_m) {
             faults.push(format!("a fade of {} m, not between 0 and {FADE_MOST_M}", self.fade_m));
         }
-        let n = self.outline.len();
-        let wide = |k: usize| self.outline.iter().map(|p| p[k]).fold((f64::INFINITY, f64::NEG_INFINITY), |w, v| (w.0.min(v), w.1.max(v)));
-        let wide = [wide(0), wide(1)].map(|w| w.1 - w.0).into_iter().fold(0.0, f64::max);
-        let wrong = if n > CORNERS { Some(format!("{n} corners, at most {CORNERS}")) } else { outline_fault(&self.outline) };
-        let wrong = wrong.or((wide > REACH_DEG).then(|| format!("it reaches over {wide} degrees, at most {REACH_DEG}")));
-        faults.extend(wrong.map(|f| format!("its outline: {f}")));
+        faults.extend(area_fault(&self.outline).map(|f| format!("its outline: {f}")));
         let faults = faults.into_iter().map(|f| format!("{name}: {f}")).collect();
         (Look { label: self.label, colours, fade_m: self.fade_m, ground: self.ground, outline: self.outline }, faults)
     }
@@ -332,15 +333,24 @@ impl WrittenLook {
 /// outside is a digit too many, or feet.)
 const HEIGHTS: std::ops::RangeInclusive<f64> = -500.0..=9000.0;
 
-const DRAWN_FROM: &str = "drawn_from: what was it drawn from?";
+pub(crate) const DRAWN_FROM: &str = "drawn_from: what was it drawn from?";
 
 /// A place in steps of 1e-7 degree, as `m7_cells::outline` has them; none on the earth where it is none.
-fn steps(p: [f64; 2]) -> outline::Corner {
+pub fn steps(p: [f64; 2]) -> outline::Corner {
     p.map(|v| if v.is_finite() { (v * 1e7).round() as i32 } else { i32::MAX })
 }
 
 fn outline_fault(ring: &[[f64; 2]]) -> Option<String> {
     outline::fault(&ring.iter().map(|p| steps(*p)).collect::<Vec<_>>())
+}
+
+/// What is wrong with the outline of an area, which may be far larger than a place's.
+pub(crate) fn area_fault(ring: &[[f64; 2]]) -> Option<String> {
+    let n = ring.len();
+    let wide = |k: usize| ring.iter().map(|p| p[k]).fold((f64::INFINITY, f64::NEG_INFINITY), |w, v| (w.0.min(v), w.1.max(v)));
+    let wide = [wide(0), wide(1)].map(|w| w.1 - w.0).into_iter().fold(0.0, f64::max);
+    let wrong = if n > CORNERS { Some(format!("{n} corners, at most {CORNERS}")) } else { outline_fault(ring) };
+    wrong.or((wide > REACH_DEG).then(|| format!("it reaches over {wide} degrees, at most {REACH_DEG}")))
 }
 
 /// Small letters, digits and `-`, beginning with a letter.
@@ -356,7 +366,7 @@ fn name_fault(name: &str, ending: &str) -> Option<String> {
     (!is).then(|| format!("{name:?} is no file name ending in {ending}"))
 }
 
-fn all(faults: Vec<String>) -> Result<(), String> {
+pub(crate) fn all(faults: Vec<String>) -> Result<(), String> {
     if faults.is_empty() { Ok(()) } else { Err(format!("{} fault(s), nothing taken\n  {}", faults.len(), faults.join("\n  "))) }
 }
 

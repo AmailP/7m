@@ -100,6 +100,31 @@ fn degrees(c: Cell, p: P2) -> (f64, f64) {
     (l[0], l[1])
 }
 
+/// No road has a step: a metre that climbs far more than the road does 3 m before it and 3 m after it (a step may lie over two or
+/// three metres). A hill's street may be steep; a step of more than this is a wall to a wheel. The figure is a street's
+/// own limit in a metre (`steepest`), which a lane between two streets climbs at.
+#[test]
+#[ignore = "reads baked bricks: M7_BRICKS"]
+fn no_road_has_a_step() {
+    const STEP: f64 = 0.36;
+    let b = Bricks::read(&std::env::var("M7_BRICKS").expect("M7_BRICKS"));
+    let found = each(&b, |c, s| {
+        let mut steps = Vec::new();
+        for r in &s.roads {
+            let climb: Vec<f64> = r.samples.windows(2).map(|w| (w[1].y - w[0].y).abs()).collect();
+            for (i, up) in climb.iter().enumerate().filter(|(_, up)| **up > STEP) {
+                let beside = [i.checked_sub(3), Some(i + 3)].into_iter().flatten().filter_map(|k| climb.get(k)).fold(0.0, |a: f64, b| a.max(*b));
+                let p = r.samples[i].p;
+                if up - beside > STEP && m7_osm_format::frame_of(c).cell(p[0], p[1], c.level) == c {
+                    steps.push(format!("{} {:?}: {up:.2} m in a metre, {beside:.2} beside it", place(c, p), r.name));
+                }
+            }
+        }
+        steps
+    });
+    assert!(found.is_empty(), "{} steps:\n{}", found.len(), found.join("\n"));
+}
+
 /// No wall and no rail stands on a road, a junction or a car park. A wall of the map's may stand on
 /// a square for people on foot and on a car park's edge.
 #[test]
@@ -413,7 +438,8 @@ fn no_road_is_steeper_than_its_type() {
     let b = Bricks::read(&std::env::var("M7_BRICKS").expect("M7_BRICKS"));
     let all = each(&b, |c, s| {
         let mut out = Vec::new();
-        let motorways = motorways(&b.maps[&c]);
+        // (a brick without a map has the roads of those beside it alone)
+        let motorways = b.maps.get(&c).map(motorways).unwrap_or_default();
         for r in &s.roads {
             let q = r.samples[r.samples.len() / 2].p;
             let most = match r.kind {

@@ -316,7 +316,7 @@ fn what_an_area_costs() {
             }
             for (k, c) in [mid, far].into_iter().enumerate() {
                 let t = Instant::now();
-                b.distant_in(c, look).unwrap();
+                b.distant_in(c, look, None).unwrap();
                 took[n][2 + k] += if round > 0 { t.elapsed().as_secs_f64() } else { 0.0 };
             }
         }
