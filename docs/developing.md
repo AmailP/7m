@@ -1870,7 +1870,7 @@ Each cell is cut from its south-west to its north-east corner; a file that says 
 refused.
 
 **Seen from far** is a part that its place's file calls `shown: Always`: in its lighter version (`m7_lighter`), out to 5,120 m. The ground within 64 m
-of it is then drawn from far on 8 m cells of the brick's own measured heights in the place of 64 m ones, so nothing more has to be surveyed or written. It adds triangles (Arco's
+of it is then drawn from far on 8 m cells of the brick's own heights in the place of 64 m ones (the measured ones, and in a hole of the survey the coarser model's, as near by), so nothing more has to be surveyed or written. It adds triangles (Arco's
 castle and its crag about 13,400) and no mesh draw. A part that is small, or among houses, is better left `Near`: at 5 km a pixel of `low` is about 8 m.
 
 **What of the map goes for it** is said in `assets/overrides/osm/<place>.json` (`m7_scene::taken`), since it is drawn on the map: in the

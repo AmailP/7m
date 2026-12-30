@@ -5754,7 +5754,8 @@ reaches, 5,120 m.
 
   No difference between the two shows. But both ran at about a third of the rates of the day before, and why was not found: `low` stood at 120 a second, which may be a limit of the screen's
   and hide a difference, and `high` had its slowest frames under 60 a second, on main as with this change. These are figures to compare the two by, not of what the machine can do.
-- *The feet from far* stand on the measured ground: as near by to 2 cm, but for the long wall, which stands 14 cm lower.
+- *The feet from far* stand on the measured ground: at Arco as near by to 2 cm, but for the long wall, which stands 14 cm lower. Where the survey has a hole they stand on the
+  coarser model's, by the near ground's own rule (`join::height_of`): the hill of the coast's steel pyramid has none measured within 10 m of it. Looked at there at 2, 3 and 4.5 km.
 - *Trees*: the castle keeps its shapes' outlines clear. A few low bushes stand inside the ring, no tree, so its file has no `plan`.
 
 ### Parked vehicles (`parking.rs`, `vehicles.rs`)
