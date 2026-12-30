@@ -239,7 +239,7 @@ The world scene (a beta; with the lot, the scenes a player drives in, `SceneId::
   folder that holds `osm/` and `open/`, joins every brick there and names each
   place that is wrong: walls, rails and earth on paving a car drives on, ground left deep behind a wall of the
   map (`no_trench_behind_a_wall_of_the_map`), level crossings, railway
-  bridges, no-exit signs, one-way roads, grades, tight bends, road ends, a crossing's signs, and
+  bridges, no-exit signs, one-way roads, grades, steps along a road (`no_road_has_a_step`), tight bends, road ends, a crossing's signs, and
   what differs between two bricks at their line (about half a minute each for 24 bricks, the last one
   minute; `M7_ONLY=TOKEN,...` for some bricks, but for the last one). With the same folder, `cargo test --release -p m7-app -- --ignored NAME` checks the
   tunnels (`every_tunnel_is_open_and_paved`), the starts (`every_start_has_a_free_way_ahead`), the
