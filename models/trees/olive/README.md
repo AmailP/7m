@@ -42,5 +42,5 @@ choice, with the pictures looked at (29 December 2026).
 The materials are `foliage_olive`, sRGB (0.40, 0.46, 0.33), which the game shades from tree to tree, and `trunk`, sRGB (0.40, 0.30, 0.20), which
 it does not. Both are written as linear RGB, not metallic and fully rough.
 
-The game draws the olives of a set of scene bricks from this file where the set has it in its `overrides/`. No set has a tree of
-this kind yet: the bricks' trees are of kinds 0 to 4 (`m7_scene::join::things`).
+The game draws the olives of a set of scene bricks from this file where the set has it in its `overrides/`. The first are
+those of the list of Arco's castle rock (`arco-castle.trees.tsv`): the join gives no tree of its own this kind (`docs/developing.md`, "Which trees grow where").

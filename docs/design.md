@@ -3924,8 +3924,8 @@ reach of the side roads).
     The crowns' width was checked in the LiDAR PAT 2014 / 2018 (0.5 m, CC BY 4.0) on Arco's castle rock, by the survey's measure
     (the crown's area at 0.6 of the height, as a circle's radius over the height): 559 round trees have 0.33 (median) and the model
     0.34; 894 olives have 0.45 with their neighbours' crowns in it and 0.31 without, and the model 0.38. An olive is drawn
-    to 0.902 of its recorded height and a round tree to 0.957, as in code. The trees joined from the bricks are of kinds 0 to 4, so
-    no olive is drawn from its model yet.
+    to 0.902 of its recorded height and a round tree to 0.957, as in code. The join gives its own trees kinds 0 to 4 alone, so
+    the olives drawn from the model are those a rule or a list gives ("Trees by area, and one by one", below).
   - *Umbrella pines (`models/trees/umbrella-pine/`, `road_view::tree`, kind 1).* The model is made as those two are, of the shape the
     code draws: a flat crown of seven sides on a trunk of four (36 triangles for the code's 44; 18 for 24 in the lighter one, six
     sides on three), held to the code's within 1 mm by the same test. The code's trunk has 6 cm in its radius whatever the height, and the model has
@@ -3983,6 +3983,19 @@ reach of the side roads).
     5,457,687 lighter. A brick joined in 3170 ms against 3177 on `low` (mean of four) and 3334 against 3264 on `high`, the slowest in 4270 against 4292 and 4484 against 4388; peak
     memory was 4327 MB against 4295 and 8136 against 8118: one run each, nothing outside the spread seen above. All from builds in release with `codegen-units=16` for the game. `low` draws 1,168,268
     triangles from its heaviest view for 1,168,948.
+  - *Trees by area, and one by one (`overrides/ours/trees.ron`, `trees` in a places' file; `m7_scene::tree_rules`, `join::things::trees`,
+    `region_trees.rs`).* A rule changes a tree's kind and nothing else: the join draws every tree's place, height and chance as before and asks the
+    area only for the kind, so without the files the trees are the same to the bit (a test holds those recorded before the change). A list takes the
+    place of the tall trees in its outline. The growth round them is worked out with the trees the list takes away, so nothing changes outside the outline.
+    Arco's castle rock is the one list so far (survey: LiDAR PAT, 0.5 m, in the castle's README). Its outline had 506 tall trees (464 round, 10 umbrella pines, 32 cypresses), and 1,486 of the
+    list's 1,602 stand there now (852 olives, 545 round, 89 cypresses); the other 116 are too near a wall, a road or a house. Its 156 bushes and 42 orchard trees stay.
+    A cypress listed at up to 27.5 m stands at 22 m, the join's limit for any tree. A rule has no say in the height: an area of olives makes one of a 17 m tree too.
+    Measured there on 30 December 2026, with the list and without, one run each, from a release build with `codegen-units=16`: the castle's brick joined in 2443 ms against 2356 on `low` and
+    2719 against 2484 on `high` (the mean of four bricks 2962 against 2896 and 3288 against 3019; all four took longer, by 26 to 94 ms and by 231 to 358, the castle's not the most, so one run each does not tell the list's part from chance). Peak memory was 3754 MB against 3706 and
+    4256 against 4556, within the spread seen above. The chunks shown on `high` have 7,602,973 triangles against 7,571,767. `low` draws 1,179,032 triangles from its heaviest view, on the castle's
+    lane, for 1,168,268: 10,764 more, over its limit of 450,000 either way. They are the 980 more trees
+    of the outline (a round tree or an olive has 32 triangles near and 16 lighter, a cypress 30 and 5), of which a view has a part; they were not counted tree by tree. The street drives within 130 m of the castle are the same with and without: the lane up to it clean both ways, Via Orbia
+    given up both ways after 240 s, as lanes too narrow for the test's car are.
   - *What a view leaves out (`choice`, `sight`).* After Bevy's own culling each view drops from its
     picture what the ground hides from its camera, and from its shadow maps what is hidden
     along with the ground its shadow falls on, or is farther from the camera than the rules
