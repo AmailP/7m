@@ -13,6 +13,7 @@
 - The gamepad has a page of its own in the drawer's Controller tab: the switch of the driving aids, a reset, and thirteen values beside
   the curves they make, with a dot where your thumb and your fingers are. The values are new and start as the game has them:
   what an older version saved for the gamepad is not used.
+- No cars are parked on the motorway any more.
 - A run with a hidden window, and any run for pictures or the bench, no longer reads gamepads, wheels and pedals, nor opens a
   wheel's force feedback: what somebody holds in their hands does not drive its car. (With `--pad-debug`,
   for looking at what a device sends, a run whose window shows still reads them.)

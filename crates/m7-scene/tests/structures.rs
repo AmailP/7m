@@ -51,7 +51,7 @@ fn scene() -> Scene {
         water: Default::default(),
         grid: Grid::dense(x0, z0, cell, nx, nz, h),
         cover: CoverGrid::dense(x0, z0, 4.0, 151, 51, vec![Cover::Grass as u8; 151 * 51]),
-        roads: vec![Road { name: "test".into(), kind: RoadKind::Main, osm: vec![], lanes: 2, oneway: false, arrows: true, samples }],
+        roads: vec![Road { name: "test".into(), kind: RoadKind::Main, motorway: false, osm: vec![], lanes: 2, oneway: false, arrows: true, samples }],
         rails: vec![],
         barriers: vec![],
         railway: vec![],

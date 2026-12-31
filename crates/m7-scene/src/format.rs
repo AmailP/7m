@@ -338,6 +338,8 @@ pub enum RoadKind {
 pub struct Road {
     pub name: String,
     pub kind: RoadKind,
+    /// Whether the map has it as a motorway (its kind is then `RoadKind::Main`).
+    pub motorway: bool,
     /// The OpenStreetMap ways this ribbon was built from.
     pub osm: Vec<u64>,
     /// Lanes in total and whether the ribbon is one-way (in the direction of increasing s).

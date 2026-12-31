@@ -156,7 +156,7 @@ each node (straight through roundabouts), until the number resumes.
   towns, a few on squares and quays along a wall, and single ones in lay-bys of the open
   road (127, densest in Castel di Tusa and Cefalù):
   placed by the game from the baked data (the same every time), solid like the walls, never
-  in a driven lane, at a junction, on a bridge, in a tunnel, at a level crossing or on
+  on a motorway or a slip road, in a driven lane, at a junction, on a bridge, in a tunnel, at a level crossing or on
   ground steeper than 12 %; drawn in one mesh with the buildings on `low`. On `medium` and `high`, wall faces near the car are coursed masonry
   (stone tones, a grey top course, damp stone at the foot) and the verges have dry grass
   tufts, small shrubs and white delineator posts every 50 m where there is no guard rail
