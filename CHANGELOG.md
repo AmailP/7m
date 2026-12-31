@@ -2,9 +2,6 @@
 
 ## Unreleased
 
-- **Vineyards look like vineyards.** Where the map has vines the fields have rows of pergola, no longer the round trees of an orchard: double pergolas on
-  level ground, single ones on slopes, by the figures of Trentino's own growers, with leaves one sees through. The Busa on Lake Garda has some 2,300 such fields. A car drives through them, as through
-  every tree along the real roads. An area of one's own can be a vineyard too (`ground: Vineyard`).
 - **Every picture the game saves says where it was taken**: latitude, longitude and compass heading at the bottom edge, clear of
   the dials and cards, ready to paste into a map. The `.txt` beside a screenshot has them for the car, the camera and each
   note, and so has the line copied to the clipboard.
@@ -18,6 +15,9 @@
   cut-off tail, which so far stood parked at the roadside; **la Scatoletta**, a plain box-shaped hatchback of 1980; and **la Zeppa**, a
   wedge-shaped V6 saloon of 1987 with her gearbox at the rear axle. Each has two or three engines (L), two sizes of tyre and
   paints of her own.
+- **Vineyards look like vineyards.** Where the map has vines the fields have rows of pergola, no longer the round trees of an orchard: double pergolas on
+  level ground, single ones on slopes, by the figures of Trentino's own growers, with leaves one sees through. The Busa on Lake Garda has some 2,300 such fields. A car drives through them, as through
+  every tree along the real roads. An area of one's own can be a vineyard too (`ground: Vineyard`).
 - **Il Soffione**, a twelfth car: a 2+2 coupé of 1986 with a turbocharged 2.5 litre four, the gearbox at the rear axle and semi-trailing
   arms behind. Two engines (L), 220 and 250 PS, two sizes of tyre, four paints and a setup of his own, `sport`.
 - **Turbochargers.** An engine in a car's file can have one (`turbo:`): the rotor's speed and the boost follow from the exhaust, so the
