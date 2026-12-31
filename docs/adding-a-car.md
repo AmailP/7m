@@ -91,7 +91,7 @@ those cars' tests, first and follow them; "A car's folder" in `docs/developing.m
    ```
 
    Each says which files it wrote anew. The tests that go through every car find it by its folder. Written by hand are its line in
-   `packaging/models.txt`, its place among the tests' parked kinds if it is parked too (`VehicleKind::ALL` in `vehicles/in_code.rs`), its own tests, its handbrake's
+   `packaging/models.txt`, its place among the tests' parked kinds if it is parked too (`VehicleKind::ALL` in `vehicle_kinds.rs`), its own tests, its handbrake's
    in `tests/handbrake.rs`, and its name where it does something else than the others (`BEACHED_ASTRIDE` in `course_tests.rs`, say): the test
    that finds this fails and says so.
 7. **Docs**: manual ("Choosing a car"), README, CHANGELOG "Unreleased",

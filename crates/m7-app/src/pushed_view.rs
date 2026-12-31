@@ -35,11 +35,11 @@ pub fn holds(m: &Mesh, at: [f64; 3], cars: &[Parked]) -> Holds {
     let Some(VertexAttributeValues::Float32x3(pos)) = m.attribute(Mesh::ATTRIBUTE_POSITION) else {
         return Holds::default();
     };
-    // A body's and a glass's vertices lie one after the other as `parking::append` puts them: known by
+    // A body's and a glass's vertices lie one after the other as `parking_view::append` puts them: known by
     // the first, the last and how many there are.
     let mut wanted: Vec<(Vec3, Vec3, usize, Id)> = Vec::new();
     for p in cars {
-        let vm = crate::parking::mesh(p.kind, p.colour);
+        let vm = crate::parking_view::mesh(p.kind, p.colour);
         let from = Vec3::new((p.pos[0] - at[0]) as f32, (p.pos[1] - at[1]) as f32, (p.pos[2] - at[2]) as f32);
         for b in [&vm.body, &vm.glass] {
             if let (Some(a), Some(z)) = (b.pos.first(), b.pos.last()) {
@@ -161,14 +161,14 @@ fn flat(b: &mut MeshBuilder) {
 }
 
 fn spawn(commands: &mut Commands, meshes: &mut Assets<Mesh>, paint: &[Handle<StandardMaterial>; 2], (stood, colour): (&Stood, usize), at: Transform, look: crate::quality::Preset, street: bool) -> Entity {
-    use crate::parking::{LAYER_VEHICLES, LAYER_VEHICLE_GLASS};
-    let vm = crate::parking::mesh(stood.kind, colour);
+    use crate::parking_view::{LAYER_VEHICLES, LAYER_VEHICLE_GLASS};
+    let vm = crate::parking_view::mesh(stood.kind, colour);
     // (as its place draws it: a street's near bricks whole on every level, the lot's on `low` in one
     // opaque mesh)
     let low = !street && look.light_lot();
     let parts: Vec<(u8, Mesh)> = if low {
         let mut b = MeshBuilder::new();
-        crate::parking::append_low(&mut b, vm, Vec3::ZERO, Quat::IDENTITY);
+        crate::parking_view::append_low(&mut b, vm, Vec3::ZERO, Quat::IDENTITY);
         vec![(crate::scenery_view::LAYER_BUILDINGS, b.build())]
     } else {
         let as_there = |b: &MeshBuilder| {
@@ -355,7 +355,7 @@ mod tests {
                 for p in &mine {
                     let id = Id::car(&Stood { kind: p.kind, c: p.c, yaw: p.yaw });
                     let n: usize = list.iter().zip(&held).map(|((_, m, ..), h)| of(m, h, id)).sum();
-                    assert_eq!(n, triangles(crate::parking::mesh(p.kind, p.colour)), "{kind:?}: {p:?}");
+                    assert_eq!(n, triangles(crate::parking_view::mesh(p.kind, p.colour)), "{kind:?}: {p:?}");
                 }
             }
             for preset in [Preset::Low, Preset::High] {
@@ -373,7 +373,7 @@ mod tests {
                             *there.entry(format!("{place:?}")).or_default() += n;
                         }
                     }
-                    let whole = triangles(crate::parking::mesh(p.kind, p.colour));
+                    let whole = triangles(crate::parking_view::mesh(p.kind, p.colour));
                     // (its brick near, its brick mid, the quarter; a cell's box may take in a neighbour's edge)
                     let full = there.values().filter(|n| **n == whole).count();
                     assert!(full == 3 && there.values().all(|n| *n == whole || *n == 0), "{preset:?}: {there:?}, of {whole}");
@@ -454,7 +454,7 @@ mod tests {
             .iter()
             .map(|p| {
                 let from = b.pos.len();
-                crate::parking::append(&mut b, &crate::parking::mesh(p.kind, p.colour).body, Vec3::new(p.at[0] as f32, 0.0, p.at[1] as f32), Quat::from_rotation_y(p.yaw as f32));
+                crate::parking_view::append(&mut b, &crate::parking_view::mesh(p.kind, p.colour).body, Vec3::new(p.at[0] as f32, 0.0, p.at[1] as f32), Quat::from_rotation_y(p.yaw as f32));
                 (Id::car(&Stood { kind: p.kind, c: p.at, yaw: p.yaw }), from..b.pos.len())
             })
             .collect();

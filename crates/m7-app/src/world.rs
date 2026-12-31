@@ -1777,7 +1777,7 @@ fn spawn_lot_in(
         MeshMaterial3d(vcol.clone()),
     ));
 
-    // The parked cars: the real-road scenes' vehicles (`parking::mesh`), merged into one
+    // The parked cars: the real-road scenes' vehicles (`parking_view::mesh`), merged into one
     // body mesh and one glass mesh with the scenes' two vehicle materials.
     // (On `low`: body and glass, opaque, in the body mesh, as the road scenes draw them.)
     let (mut body, mut glass) = (MeshBuilder::new(), MeshBuilder::new());
@@ -1789,14 +1789,14 @@ fn spawn_lot_in(
         let from = [body.pos.len(), glass.pos.len()];
         let pos = Vec3::new(pc.at[0] as f32, 0.0, pc.at[1] as f32);
         let rot = Quat::from_rotation_y(pc.yaw as f32);
-        let vm = crate::parking::mesh(pc.kind, pc.colour);
+        let vm = crate::parking_view::mesh(pc.kind, pc.colour);
         if coarse {
-            crate::parking::append_low(&mut body, vm, pos, rot);
+            crate::parking_view::append_low(&mut body, vm, pos, rot);
             runs[0].push((id, from[0]..body.pos.len()));
             continue;
         }
-        crate::parking::append(&mut body, &vm.body, pos, rot);
-        crate::parking::append(&mut glass, &vm.glass, pos, rot);
+        crate::parking_view::append(&mut body, &vm.body, pos, rot);
+        crate::parking_view::append(&mut glass, &vm.glass, pos, rot);
         runs[0].push((id, from[0]..body.pos.len()));
         runs[1].push((id, from[1]..glass.pos.len()));
     }

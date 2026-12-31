@@ -194,7 +194,7 @@ fn view_counts() -> Vec<String> {
     (1..=crate::views::MAX).map(|n| n.to_string()).collect()
 }
 fn vehicle_names() -> Vec<String> {
-    crate::vehicles::VehicleKind::all()
+    crate::vehicle_kinds::VehicleKind::all()
         .map(|k| k.name().to_string())
         .collect()
 }
@@ -512,11 +512,11 @@ pub static OPTIONS: &[Opt] = &[
         takes: Takes::Value("BEAM"),
         group: Group::Window,
         about: "The car's lamps at the start.",
-        values: || crate::lamps::Switches::NAMES.join(", "),
+        values: || crate::lamp_switches::Switches::NAMES.join(", "),
         default: "off",
         needs: None,
         check: |v| {
-            one_of(v, &crate::lamps::Switches::NAMES.map(String::from), crate::lamps::Switches::parse(v).is_some())
+            one_of(v, &crate::lamp_switches::Switches::NAMES.map(String::from), crate::lamp_switches::Switches::parse(v).is_some())
         },
         example: "--time 23:00 --lights high",
     },
@@ -526,11 +526,11 @@ pub static OPTIONS: &[Opt] = &[
         takes: Takes::Value("SIDE"),
         group: Group::Window,
         about: "The car's turn signal at the start.",
-        values: || crate::lamps::Side::NAMES.join(", "),
+        values: || crate::lamp_switches::Side::NAMES.join(", "),
         default: "none",
         needs: None,
         check: |v| {
-            one_of(v, &crate::lamps::Side::NAMES.map(String::from), crate::lamps::Side::parse(v).is_some())
+            one_of(v, &crate::lamp_switches::Side::NAMES.map(String::from), crate::lamp_switches::Side::parse(v).is_some())
         },
         example: "--lights low --signal left",
     },
@@ -1556,7 +1556,7 @@ fn an_example_car() -> &'static str {
 /// A text of `OPTIONS` with this run's cars in it: `{first}` the car driven where none is chosen,
 /// `{car}` a car's key, `{parked}` a parked vehicle's.
 fn filled(text: &str) -> String {
-    let parked = crate::vehicles::VehicleKind::all().next().map_or("KIND", |k| k.name());
+    let parked = crate::vehicle_kinds::VehicleKind::all().next().map_or("KIND", |k| k.name());
     text.replace("{first}", CarKind::default().label())
         .replace("{car}", an_example_car())
         .replace("{parked}", parked)

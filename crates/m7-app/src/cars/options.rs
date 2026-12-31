@@ -159,7 +159,7 @@ impl CarOption {
 const ROOF: [&str; 2] = ["closed", "open"];
 
 /// Colours' names as a paint's flag takes them: `-` for `_`.
-fn colour_names(colours: &[crate::vehicles::Colour]) -> Vec<String> {
+fn colour_names(colours: &[crate::vehicle_kinds::Colour]) -> Vec<String> {
     (colours.iter())
         .map(|(name, _)| name.replace('_', "-"))
         .collect()
@@ -644,7 +644,7 @@ pub fn clear_changed(sim: &mut SimCar) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::vehicles::PALETTE;
+    use crate::vehicle_kinds::PALETTE;
     use crate::cars::PeperinaTyres;
 
     /// Every car's options are well formed: one option per role, defaults among the
@@ -713,7 +713,7 @@ mod tests {
             }
             // A car with a paint option is painted by it; one drawn from a vehicle model
             // without one has a colour of its own.
-            let vehicle = crate::vehicles::VehicleKind::ALL.iter().any(|k| k.car() == Some(kind));
+            let vehicle = crate::vehicle_kinds::VehicleKind::ALL.iter().any(|k| k.car() == Some(kind));
             assert_eq!(
                 kind.game().paint.is_some(),
                 vehicle && paint(kind).is_none(),
@@ -787,7 +787,7 @@ mod tests {
                 vec![
                     ("Tyres", false, fixed(&[("slick 20.0x8.0-13", peperina_tyres), ("175/65 R14 road", peperina_tyres)])),
                     ("Engine", false, fixed(&[("1.6 cup / 130 bhp", cup_engine), ("1.6 free intake / 168 bhp", cup_engine)])),
-                    ("Livery", true, palette(crate::vehicles::PALETTE.len(), None)),
+                    ("Livery", true, palette(crate::vehicle_kinds::PALETTE.len(), None)),
                 ],
             ),
         ];
@@ -870,7 +870,7 @@ mod tests {
             (1, 1)
         );
         let was = paint(peperina).unwrap();
-        let other = (was + 1) % crate::vehicles::PALETTE.len();
+        let other = (was + 1) % crate::vehicle_kinds::PALETTE.len();
         assert_eq!(
             choose(&mut s.cars[0], row(peperina, Role::Paint), other),
             Ok(true)
@@ -982,7 +982,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("car.json");
         let palette = |n: &str| {
-            crate::vehicles::PALETTE
+            crate::vehicle_kinds::PALETTE
                 .iter()
                 .position(|(p, _)| *p == n)
                 .unwrap()

@@ -18,7 +18,6 @@ pub(crate) mod selftest;
 mod test_views;
 
 use crate::car_files::CarFolder;
-use crate::car_view::DialSource;
 use crate::contact::CarShape;
 use game::Game;
 use m7_physics::engine::EngineParams;
@@ -208,6 +207,15 @@ impl CarCamera {
             1.0
         }
     }
+}
+
+/// What a dial shows (`car_view::DialNeedle`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum DialSource {
+    /// The road speed [km/h].
+    Speed,
+    /// The engine speed [rpm].
+    Revs,
 }
 
 /// The HUD's dials: the rev counter's full scale and red line [rpm], the speedometer's full
@@ -456,8 +464,8 @@ impl CarKind {
     }
 
     /// The colours it can be painted in: its file's own, or the palette.
-    pub fn colours(self) -> &'static [crate::vehicles::Colour] {
-        crate::vehicles::own_or_palette(&self.game().own_colours)
+    pub fn colours(self) -> &'static [crate::vehicle_kinds::Colour] {
+        crate::vehicle_kinds::own_or_palette(&self.game().own_colours)
     }
 
     /// The paint (sRGB) of its colour `colour`, which wraps.
@@ -760,12 +768,12 @@ mod tests {
         // A file from before the roof opened: closed.
         std::fs::write(&path, "{\"car\": \"piera\", \"piera_paint\": \"ivory\", \"shift_assist\": false}").unwrap();
         let old = load_options_from(&path);
-        assert_eq!((old.shift_assist, crate::vehicles::PALETTE[old.paint].0, old.sunroof_open), (false, "ivory", false));
+        assert_eq!((old.shift_assist, crate::vehicle_kinds::PALETTE[old.paint].0, old.sunroof_open), (false, "ivory", false));
         let _ = std::fs::remove_dir_all(&dir);
         let args = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         assert_eq!(from_args(&args(&["7m", "--car", "piera"]), true), CarKind::Piera);
         let o = options_from_args(&args(&["7m", "--paint", "ivory", "--no-shift-assist"]), true);
-        assert_eq!((o.shift_assist, crate::vehicles::PALETTE[o.paint].0), (false, "ivory"));
+        assert_eq!((o.shift_assist, crate::vehicle_kinds::PALETTE[o.paint].0), (false, "ivory"));
         assert_eq!(options_from_args(&args(&["7m", "--paint", "tartan"]), true), PieraOptions::default());
         assert!(!o.sunroof_open);
         assert!(options_from_args(&args(&["7m", "--sunroof", "open"]), true).sunroof_open);
@@ -933,7 +941,8 @@ mod tests {
     /// car driven.
     #[test]
     fn berta_dials_and_fittings() {
-        use crate::vehicles::{CLASSIC_COLOURS, PALETTE};
+        use crate::vehicle_kinds::PALETTE;
+        use crate::vehicles::CLASSIC_COLOURS;
         let k = CarKind::Berta;
         assert_eq!((k.key(), k.label()), ("berta", "la Berta"));
         assert_eq!(CarKind::parse("berta"), Some(k));
@@ -1045,7 +1054,7 @@ mod tests {
         assert!(not_known(old).is_empty(), "{:?}", not_known(old));
         assert_eq!(load_saved_from(&path), Some(k));
         let i = options::find(k, options::Role::Paint).unwrap();
-        let paint = || crate::vehicles::PALETTE[options::load_from(&path, k)[i]].0;
+        let paint = || crate::vehicle_kinds::PALETTE[options::load_from(&path, k)[i]].0;
         assert_eq!(paint(), "mint");
         // (A paint chosen since is today's.)
         std::fs::write(&path, r#"{"bus_paint": "mint", "berta_paint": "sea_blue"}"#).unwrap();
@@ -1109,7 +1118,8 @@ mod tests {
     /// city car's otherwise; the odd colours come with the vinyl roof, as parked.
     #[test]
     fn paciosa_paint_round_trip_and_flag() {
-        use crate::vehicles::{vinyl_roof, VehicleKind, PALETTE};
+        use crate::vehicle_kinds::{VehicleKind, PALETTE};
+        use crate::vehicles::vinyl_roof;
         let k = CarKind::Paciosa;
         let i = options::find(k, options::Role::Paint).unwrap();
         assert_eq!(k.options().len(), 1);

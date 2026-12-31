@@ -22,10 +22,10 @@
 
 use crate::car_view::{
     self, iso_to_transform, ArmVis, BodyPart, CarRoot, CarVisual, CycleWing, DialNeedle, DialScale,
-    DialSource, DrawnBody, DriversEye, DriversHead, FrameVis, Gate, GearLeverVis, Look, RoofCloth,
+    DrawnBody, DriversEye, DriversHead, FrameVis, Gate, GearLeverVis, Look, RoofCloth,
     ShiftLamp, SkyLit, SteeringWheelVis, Sunroof, WheelVis,
 };
-use crate::cars::{CarCamera, CarKind};
+use crate::cars::{CarCamera, CarKind, DialSource};
 use crate::contact::CarShape;
 use crate::figure::{Figure, Posed};
 use crate::figure_contract::{self as figures, Mark, Side, CONTRACT, DRIVER};
@@ -1375,7 +1375,7 @@ mod tests {
     use crate::models::{tests::a_box, tests::same, Parked, Registry};
     use crate::rewind::ch;
     use crate::sim::Sim;
-    use crate::vehicles::VehicleKind;
+    use crate::vehicle_kinds::VehicleKind;
     use crate::views::{Follows, ViewId};
     use crate::SimRes;
     use bevy::camera::visibility::RenderLayers;

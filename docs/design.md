@@ -2058,7 +2058,7 @@ Tuning to meet a test changes physical parameters, never adds fudge factors.
   overlap pushes the rim points out through the nearest face of the box, which can be its
   underside or its rear) and changed la Paciosa's and the minibus's hits at 20-40 km/h, so it is not in.
 - **The lot's parked cars** are the road scenes' parked vehicles (`vehicles`, drawn from
-  `parking::mesh`, merged into one body and one glass mesh: two draw calls for all of
+  `parking_view::mesh`, merged into one body and one glass mesh: two draw calls for all of
   them). Their colliders are the boxes the old stand-ins had (1.84 × 4.24 m, nose into
   the bay; `layout::PARKED_HALF`), kept, so a drive that hits one meets the same
   box; how the car hit then moves goes by its kind's own figures. Only the kinds that fit that
@@ -2076,7 +2076,7 @@ Tuning to meet a test changes physical parameters, never adds fudge factors.
   driver reverses from; there the far end is open asphalt, so a van's nose shows 4 cm
   past its box and a saloon's 10 cm. On `low` (the lot in its mid detail, `lot` in `assets/quality.json`) each
   car is its body with its glass drawn opaque and dark, in the body mesh
-  (`parking::append_low`), as on the road scenes.
+  (`parking_view::append_low`), as on the road scenes.
 - **The ground's look** (`ground_look`) is made in code from the road scenes' tools
   (`blend::hash`, `road_view::value_noise`, vertex colours): no textures or pictures. The lot's
   asphalt is an indexed grid of nodes every 0.75 m (every 0.15 m across the straight
@@ -6050,7 +6050,7 @@ reaches, 5,120 m.
   coarser model's, by the near ground's own rule (`join::height_of`): the hill of the coast's steel pyramid has none measured within 10 m of it. Looked at there at 2, 3 and 4.5 km.
 - *Trees*: the castle keeps its shapes' outlines clear. A few low bushes stand inside the ring, no tree, so its file has no `plan`.
 
-### Parked vehicles (`parking.rs`, `vehicles.rs`)
+### Parked vehicles (`vehicle_kinds.rs`, `parking.rs`, drawn by `vehicles.rs` and `parking_view.rs`)
 
 The real roads get static parked vehicles without a new bake: `parking::place`
 derives them from each brick when it is joined. Every choice is drawn from a hash of the spot's own place and looks no further
@@ -6082,7 +6082,7 @@ does in the bakes for scene pack 6, which a test counts.)
   la Piera 0.12) and gives way to shorter kinds where it does not
   fit (`instead`); a longer vehicle keeps la Piera's rear end and reaches forward; all
   four wheel contacts lie within 2.5 cm of the vehicle's plane. Each kind's figures are the `parked` block of its
-  `car.ron` (`vehicles::spec`), from which the collider, `axles` and slot length are derived, and to which
+  `car.ron` (`vehicle_kinds::spec`), from which the collider, `axles` and slot length are derived, and to which
   its model is held; `--show-vehicle
   KIND[,COLOUR[,body]]` stands one beside the car in the lot. Il Camoscio
   (`camoscio`) has the size of his dimension sheet; his body built in code, which the tests
@@ -6114,15 +6114,15 @@ does in the bakes for scene pack 6, which a test counts.)
   crossfall, half on a kerb where a pavement is narrow), rejected when the grade along and
   across together passes `MAX_GRADE` (12 %), when the ground anywhere under the footprint
   rises 0.14 m above the plane or falls 0.35 m below it, or near the sea.
-- *Drawing.* The chunk builder (`road_view::build_chunk` -> `parking::draw`) appends the
+- *Drawing.* The chunk builder (`road_view::build_chunk` -> `parking_view::draw`) appends the
   vehicles whose centre lies in the chunk, transformed, to two layers that are their own
   draw groups with their own materials (15: painted body, roughness 0.5; 16: glass, glossy),
   range 350 m like the props (x0.7 on `medium`). On `low` each vehicle is its body with its
   glass, opaque and dark (`vehicles::LOW_GLASS`), in the buildings' group instead
-  (`parking::append_low`), drawn to that group's range: no draw call of its own, about
+  (`parking_view::append_low`), drawn to that group's range: no draw call of its own, about
   1 400 triangles a car (the lot's 56: 78 363, an average over its kinds) (two boxes, 24 triangles, until 2026-12-19; flat lighting on `low`
   makes the paint's and the glass's own materials add nothing there).
-- *Contact.* `Layout::road_scene` adds a `vehicles::obstacle` per vehicle (the box of its
+- *Contact.* `Layout::road_scene` adds a `vehicle_kinds::obstacle` per vehicle (the box of its
   footprint at its heading, `Shape::Turned`, `ObstacleKind::ParkedCar`) to the scene's obstacle set, which like the
   walls and rails covers the whole scene (the obstacle grid makes that cheap); the game,
   the village drives and the tour use it, so a test drive that touched a parked vehicle

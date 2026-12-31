@@ -41,7 +41,7 @@ use crate::layout::{
     ParkedCar, Shape,
 };
 use crate::training::{ArcFrame, Area, Kind, Look, LotTerrain, Piece, Turn};
-use crate::vehicles::VehicleKind;
+use crate::vehicle_kinds::VehicleKind;
 use m7_physics::{BumpProfile, Edge, Feature, Ground, Slide, Soil};
 
 /// The record's first bytes.

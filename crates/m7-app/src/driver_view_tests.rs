@@ -288,7 +288,7 @@ fn the_bertas_road_shows_over_the_dashboard() {
 fn the_bertas_driver_fits() {
     let seat = Seat::of(CarKind::Berta);
     let eye = seat.eye;
-    let axle = crate::vehicles::spec(crate::vehicles::VehicleKind::Bus).axle_x()[0];
+    let axle = crate::vehicle_kinds::spec(crate::vehicle_kinds::VehicleKind::Bus).axle_x()[0];
     assert!(eye.x < axle && eye.x > axle - 0.25, "over the front wheels");
     // (The physics' driver: 0.40 m left of the middle, the seat node 1.000 m ahead of
     // mid-wheelbase.)

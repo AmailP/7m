@@ -70,7 +70,7 @@ pub struct SimCar {
     /// change is marked for saving (`cars::options::save_changed`).
     pub kept: crate::cars::options::KeptParts,
     /// Its lamp switches (they are no part of its motion; kept across a car change).
-    pub lamps: crate::lamps::Switches,
+    pub lamps: crate::lamp_switches::Switches,
 }
 
 /// `Car::new`. Building a car takes a fifth to a third of a second (the frame's modes, and the time it settles), more

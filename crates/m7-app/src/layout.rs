@@ -23,7 +23,7 @@ pub enum Shape {
     /// Axis-aligned box on the ground.
     Aabb { c: [f64; 2], half: [f64; 2] },
     /// Box on the ground, turned: `half` along its own two axes, the first at `turn` (radians about Y,
-    /// 0 = +X). A parked car's (`vehicles::obstacle`, `Layout::moved`).
+    /// 0 = +X). A parked car's (`vehicle_kinds::obstacle`, `Layout::moved`).
     Turned { c: [f64; 2], half: [f64; 2], turn: f64 },
     /// Thick line (guard rail, barrier, wall, building side): points within `r` of the
     /// segment a-b, between the world heights `y[0]` and `y[1]` (a car piece outside that
@@ -235,8 +235,8 @@ pub struct ParkedCar {
     pub c: [f64; 2],
     /// Heading of the parked car's nose, radians about Y (0 = +X).
     pub yaw: f64,
-    pub kind: crate::vehicles::VehicleKind,
-    /// Palette colour (`vehicles::PALETTE`).
+    pub kind: crate::vehicle_kinds::VehicleKind,
+    /// Palette colour (`vehicle_kinds::PALETTE`).
     pub colour: usize,
     /// Where the vehicle's footprint centre stands: its tail on the aisle end of the
     /// collider's box (`PARKED_HALF`), so the end a car can reach from the aisle is where
@@ -261,9 +261,9 @@ pub const PARKED_HALF: [f64; 2] = [0.92, 2.12];
 /// more short of the box. The box's sides stand 6 to 12 cm beyond the bodies (the mirrors). Their
 /// shares are the scenes' parked mix of these three kinds (`parking::Ctx::pick`: of all parked
 /// vehicles 20 % saloons, 15 % vans, 10 % sports saloons), scaled to sum to one.
-pub fn lot_vehicle(n: usize) -> Option<(crate::vehicles::VehicleKind, usize)> {
+pub fn lot_vehicle(n: usize) -> Option<(crate::vehicle_kinds::VehicleKind, usize)> {
     let u = crate::blend::hash(n as i64, 0x107) as f64;
-    let kind = crate::vehicles::drawn(&crate::vehicles::in_the_lot(), u)?;
+    let kind = crate::vehicle_kinds::drawn(&crate::vehicle_kinds::in_the_lot(), u)?;
     let colours = kind.colours();
     let v = crate::blend::hash(n as i64, 0x2c1);
     Some((kind, ((v * colours as f32) as usize).min(colours - 1)))
@@ -480,7 +480,7 @@ impl Layout {
                     let Some((kind, colour)) = lot_vehicle(l.parked.len()) else {
                         continue;
                     };
-                    let len = crate::vehicles::spec(kind).length as f64;
+                    let len = crate::vehicle_kinds::spec(kind).length as f64;
                     let tail = zc - dir * PARKED_HALF[1];
                     l.parked.push(ParkedCar {
                         c: [x + off, zc],
@@ -697,7 +697,7 @@ impl Layout {
             let Some((kind, colour)) = lot_vehicle(l.parked.len()) else {
                 break;
             };
-            let len = crate::vehicles::spec(kind).length as f64;
+            let len = crate::vehicle_kinds::spec(kind).length as f64;
             let fwd = [yaw.cos(), -yaw.sin()];
             let off = 0.5 * len - PARKED_HALF[1];
             l.parked.push(ParkedCar {
@@ -892,11 +892,11 @@ impl Layout {
     }
 
     /// The layout of a made-up place: `road` plus the colliders of its parked vehicles
-    /// (`parking`, `vehicles::obstacle`).
+    /// (`parking`, `vehicle_kinds::obstacle`).
     #[cfg(test)]
     pub fn road_scene(road: &crate::scene::RoadScene) -> Layout {
         let mut l = Layout::road(&road.scene);
-        l.obstacles.extend(road.parked.iter().map(|p| crate::vehicles::obstacle(p.kind, p.c, p.yaw)));
+        l.obstacles.extend(road.parked.iter().map(|p| crate::vehicle_kinds::obstacle(p.kind, p.c, p.yaw)));
         l.grid = Some(ObstacleGrid::build(&l.obstacles));
         l
     }

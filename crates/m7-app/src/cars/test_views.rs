@@ -40,7 +40,7 @@ impl RunLock {
 
 /// The city car's options, kept in `car.json` with the car chosen: whether its gearbox is
 /// shifted for the driver (double declutching and matching the revs; on unless turned
-/// off), its paint (a `vehicles::PALETTE` name) and whether its fabric roof is open.
+/// off), its paint (a `vehicle_kinds::PALETTE` name) and whether its fabric roof is open.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PieraOptions {
     pub shift_assist: bool,
@@ -151,7 +151,7 @@ pub fn set_piera_sunroof(open: bool) {
 }
 
 /// The cup hatchback's options, kept in `car.json` with the car chosen: its tyres, its
-/// engine (a `CarKind::engines` code) and its livery (a `vehicles::PALETTE` index).
+/// engine (a `CarKind::engines` code) and its livery (a `vehicle_kinds::PALETTE` index).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PeperinaOptions {
     pub tyres: PeperinaTyres,

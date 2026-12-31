@@ -11,7 +11,7 @@
 use crate::cars::game::is_only_parked;
 use crate::cars::game::{Game, OnlyParked, Parked};
 use crate::cars::CarKind;
-use crate::vehicles::VehicleKind;
+use crate::vehicle_kinds::VehicleKind;
 use m7_physics::car_file::CarFile;
 use m7_physics::standing::Standing;
 #[cfg(not(target_arch = "wasm32"))]
@@ -54,7 +54,7 @@ pub struct ParkedFolder {
     pub key: String,
     pub figures: Parked,
     /// Its own colours (none: the palette's).
-    pub colours: Vec<crate::vehicles::Colour>,
+    pub colours: Vec<crate::vehicle_kinds::Colour>,
     /// The car it is when driven, by its place among the cars read.
     pub car: Option<usize>,
     /// Its own model file, its name for messages first (none: the car's).
@@ -539,7 +539,7 @@ mod tests {
     /// and the parked ones wear them. What is wrong with them is told.
     #[test]
     fn a_car_brings_its_own_colours() {
-        use crate::vehicles::own_or_palette;
+        use crate::vehicle_kinds::own_or_palette;
         let text = std::fs::read_to_string(game().join("gipippa").join(NAME)).unwrap();
         let with = |own: &str, first: &str| {
             let s = text.replacen("        label: \"la Gipippa\",", &format!("        label: \"la Gipippa\", own_colours: [{own}],"), 1);
@@ -568,7 +568,7 @@ mod tests {
         assert!(e.contains("colours is of the palette"), "{e}");
         // (None of its own: the palette, as it is.)
         let palette = own_or_palette(&[]);
-        assert!(palette.iter().zip(crate::vehicles::PALETTE).all(|(a, b)| (a.0.as_str(), a.1) == b) && palette.len() == 16);
+        assert!(palette.iter().zip(crate::vehicle_kinds::PALETTE).all(|(a, b)| (a.0.as_str(), a.1) == b) && palette.len() == 16);
     }
 
     /// What is wrong in the game's part is told with its line, and what only a player's car can

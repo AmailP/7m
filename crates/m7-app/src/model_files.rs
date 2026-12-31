@@ -10,7 +10,7 @@
 //! `packaging/models.txt` lists the checksums.
 
 use crate::cars::CarKind;
-use crate::vehicles::VehicleKind;
+use crate::vehicle_kinds::VehicleKind;
 #[cfg(not(target_arch = "wasm32"))]
 use std::path::Path;
 
@@ -88,7 +88,8 @@ pub(crate) mod tests {
     use crate::model_contract as contract;
     use crate::model_export::{driven_scene, parked_scene};
     use crate::models::{built_in, read};
-    use crate::vehicles::{self, PALETTE};
+    use crate::vehicle_kinds::PALETTE;
+    use crate::vehicles;
     use serde_json::Value;
     use std::collections::HashSet;
 

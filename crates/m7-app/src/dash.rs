@@ -20,7 +20,7 @@
 //! black knob in a chrome ring with a chrome cap; the shapes and the light are our own.
 
 use crate::hud::{text, DIM, NEEDLE};
-use crate::lamps::Side;
+use crate::lamp_switches::Side;
 use crate::views::{in_view, under, Follows, HudCams, ViewId, Views};
 use bevy::prelude::*;
 use bevy::ui::UiGlobalTransform;

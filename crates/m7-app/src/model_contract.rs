@@ -5,7 +5,8 @@
 use crate::cars::CarKind;
 use crate::figure_contract::is_mark;
 use crate::model_extras::is_rod;
-use crate::vehicles::{VehicleKind, ROLE_COLOURS};
+use crate::vehicle_kinds::VehicleKind;
+use crate::vehicles::ROLE_COLOURS;
 use m7_physics::params::Suspension;
 
 /// The wheels, in the physics' order.

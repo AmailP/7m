@@ -144,7 +144,7 @@ impl Preset {
     /// 46 k at 200 m) and the minor roads' strips to 200 m (56 k of the worst view in the town
     /// bake of 2026-12-19, drawn to any distance), counted as `--bench` counts.
     pub fn range(self, group: u8) -> Option<f32> {
-        use crate::{parking as p, road_view as r, scenery_view as s};
+        use crate::{parking_view as p, road_view as r, scenery_view as s};
         let reach = &self.level().reach;
         match group {
             3 => Some(reach.trees),
