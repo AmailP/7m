@@ -43,7 +43,8 @@ first note has them, are left for the place that needs them.
 over Linfano seen from the road, and the castle rock seen from the river. The bearing of the slant is a guess: one
 photograph shows a slant only across the view. The two lifts put the beds where the approved pictures have them: the slant is
 measured from an outline's first corner, and those pictures measured it from another place. The column "everywhere" is Linfano's setting laid level: a working choice
-of the builder's, not yet seen by anybody in a picture of another place.
+of the builder's. The tones are shares of the steep ground's own colour at a place: as fixed colours of the Busa's pale rock they lay on
+the brown rock of Cefalù as white blotches.
 
 ## The form
 
@@ -110,11 +111,11 @@ Where no ground is steep nothing changes, to the bit: the lot, the self-test's l
 2. **The same beds in a shader.** For: no triangles. Against: no relief in the outline, thin beds break into specks from far
    off, and the engine's own shader would have to be changed.
 
-## What it costs, by the trial
+## What it costs
 
-The brick of the castle, on `high`, one thread, one run each, the runs not taken in turn: 20,182,243 triangles and 7.6 s
-today, 21,705,989 (+7.6 %) and 10.1 s with the castle rock's setting. The build measures it again, on `high` and `medium`
-at Arco and on the coast, with the memory.
+In the brick with the most rock round Arco 7.7 % more triangles, 27 % more time to build its pictures on one thread (9.3 s for 7.3)
+and 32 % more memory for them (414 MB for 313); in the valley and at Cefalù 1 % more triangles. `low`: nothing. Three still views of cliffs
+lose 1 to 6 % of their frame rate, and none was under 85 a second. The tables are in `docs/design.md`, "The beds of steep rock".
 
 ## Still open
 
@@ -129,13 +130,15 @@ For the contributor, with pictures of the build:
 For the owner:
 
 - **Is this the form?** It adds `beds` to the form agreed for the ground's look.
+- **From where the slant is measured.** As built from the outline's first corner, so another first corner, or that one moved, moves all the
+  beds of the area; the two lifts are what that costs. The other way: from nothing but the bearing, one plane through a fixed place of the region for every
+  area. An outline could then be redrawn freely, and the lifts would be other numbers.
 
 ## Not checked
 
-- The frame rate: it needs a window.
-- The memory that rows take, stored as triangles in the place of the ground's records.
-- `medium`, night, a face from close up, in motion, the web build.
-- Any cliff but the ones round Arco.
+- The frame rate in a window, and while driving.
+- A face in motion, the web build, Windows.
+- Any cliff but those round Arco and Riva and the rock of Cefalù.
 
 ## Non-goals
 

@@ -87,6 +87,43 @@ fn low_has_no_rows() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
+/// What the pictures of a brick cost: printed, on a quiet machine, for the brick that holds `M7_AT` (latitude, longitude) of the
+/// set of `M7_WORLD`, with the overrides that lie in it: built one after the other on one thread, the mean of three rounds.
+#[test]
+#[ignore = "a timing: reads a set of bricks: M7_WORLD, M7_AT"]
+fn what_a_bricks_pictures_cost() {
+    const ROUNDS: usize = 3;
+    let root = crate::world_fetch::home().expect("M7_WORLD: a set of bricks");
+    let at: Vec<f64> = std::env::var("M7_AT").expect("M7_AT").split(',').map(|v| v.parse().unwrap()).collect();
+    let brick = Cell::of_latlon(at[0], at[1], BRICK_LEVEL);
+    let b = of(&crate::world_bricks::of(&root, brick).unwrap());
+    let (d, look) = (b.drawn(brick).unwrap(), b.look());
+    let tiles: Vec<Cell> = brick.children(TILE_LEVEL - BRICK_LEVEL).collect();
+    for low in [false, true] {
+        let (mut took, mut kept, mut ground, mut all) = (0.0, 0, 0, 0);
+        // (the first round is not counted)
+        for round in 0..=ROUNDS {
+            d.squares.lock().unwrap().clear();
+            let t = std::time::Instant::now();
+            let made: Vec<_> = tiles.iter().map(|c| (c, b.build_cells(*c, low, CHUNK_LEVEL, &look).unwrap())).collect();
+            took += if round > 0 { t.elapsed().as_secs_f64() } else { 0.0 };
+            if round < ROUNDS {
+                continue;
+            }
+            for (c, cells) in made {
+                for mut o in cells.into_values() {
+                    kept += o.parts.iter().map(|p| std::mem::size_of_val(&p.pos[..]) + std::mem::size_of_val(&p.col[..]) + std::mem::size_of_val(&p.nor[..])).sum::<usize>();
+                    kept += o.grids.iter().map(|g| std::mem::size_of_val(&g.hs[..]) + std::mem::size_of_val(&g.tris[..]) + std::mem::size_of_val(&g.skirts[..])).sum::<usize>();
+                    world_bake::expand(&mut o, world_bake::build_origin(&b.frame, *c));
+                    ground += o.parts.iter().filter(|p| p.group == 0).map(|p| p.triangles()).sum::<usize>();
+                    all += o.triangles();
+                }
+            }
+        }
+        println!("{} geometry: {all} triangles, {ground} of them the ground's; built in {:.2} s; {:.0} MB kept as built", if low { "mid" } else { "full" }, took / ROUNDS as f64, kept as f64 / 1e6);
+    }
+}
+
 /// The square chunks that the middle 200 m of the cliff crosses.
 fn squares() -> Vec<(i32, i32)> {
     let m = middle(cell());

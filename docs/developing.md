@@ -2191,7 +2191,7 @@ drawn as a colour's is. What is left out is as everywhere:
 | `stack` | 0 | which order of beds the place has, 0 to 999 |
 | `lift_m` | 0 | how far the beds are moved up the face, −500 to 500 m: to have a ledge where a photograph shows it |
 
-The values of everywhere are by eye. Beds do not fade in: a place has those of the smallest area that holds it and gives some, so an outline
+The values of everywhere are by eye. What the rows cost a brick is `what_a_bricks_pictures_cost` (`M7_WORLD`, `M7_AT=45.925,10.886`), `--ignored`, in an `alone` slot. Beds do not fade in: a place has those of the smallest area that holds it and gives some, so an outline
 is best drawn over ground that is not steep: across a face the lines of the two sides break off along an upright seam, and the log names the area once with a place on it. A game older than this refuses a file with `beds` whole.
 
 ### Landmark model sources

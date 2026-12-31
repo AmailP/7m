@@ -6073,13 +6073,34 @@ drives on, where trees and landmarks stand and what the join does are as they we
   road's formation there is no rock, from 5 m on all of it.
 - *Tones*: pale, ochre and grey laid over the ground's own colour, darker ledges, streaks down the face. Each is a share of the steep ground's colour there (`steep` of an area, else
   the code's), so brown rock has brown beds; over the Busa's they are the photographs' own.
-- *Skirts.* Under a pushed edge a skirt hangs 1.5 m inside the rock, farther than from the outmost row to the inmost. Hung from the edge it stood before the beds
+- *Skirts.* Under a pushed edge a skirt hangs 1.5 m inside the rock, farther than from the outmost row to the inmost, and is joined to the edge. Hung from the edge it stood before the beds
   pushed in below it, a dark slit up the face at the chunks' borders. Between two pieces of one resolution there is none: both end on the same points.
 - *The Busa* (`assets/overrides/ours/busa-rock.ron`): the cliff over Linfano has the settings of everywhere, lying 3 degrees aslant; the castle rock has no massive beds, a slant of 33
   degrees and stronger jitter. The first outline is a box on the valley's floor. The second has to cross the ridge to the next cliff, where a short seam shows and the log says so.
 - *Between two areas* the lines break off along an upright seam, as beds do not fade from one setting to another. An outline is best drawn over ground that is not steep.
 - *Where*: in the full ground of `medium` and `high`. On `low` nothing, round the car neither (above, "Near and mid bricks"). From far the ground is as it was.
-- *Every figure is by eye*, from two photographs of the contributor's of December 2026: the cliff over Linfano seen from the road, and the castle rock seen from the
+- *No sky between two triangles.* Where one is cut in rows, the one beside it takes the same points on their common side, though it is no rock itself, and so do the parts of one that a
+  wall cuts. A point lies a hair off a straight side otherwise, and single pixels of what is behind come and go there as the camera moves (`the_cliff_has_no_hole` holds
+  every side, point for point). It is not so along the seam between two areas and at a wall's two ends, which had it before. Assumed: a brick builds every square of
+  250 m that comes within 0.72 m of its cells; it builds those that meet their box.
+- *What it costs* (31 December 2026, Apple M5 Max, macOS 27.2.1, a build with `codegen-units=16`, nothing else run through the queue; `what_a_bricks_pictures_cost`: a brick's
+  pictures one after the other on one thread, the mean of three rounds; before and after are two runs). `medium` and `high` draw the full ground. `low` has the same triangles as before:
+
+  | the full ground of a brick | triangles before | with the rows | built before [s] | with the rows [s] | kept before [MB] | with the rows [MB] |
+  |---|---:|---:|---:|---:|---:|---:|
+  | north of Arco (45.925, 10.886), the most rock | 20,078,785 | 21,630,648 (+7.7 %) | 7.34 | 9.31 (+27 %) | 313 | 414 (+32 %) |
+  | the valley at Arco (45.919, 10.885) | 28,367,276 | 28,652,593 (+1.0 %) | 15.96 | 16.76 (+5 %) | 609 | 629 (+3 %) |
+  | the coast at Cefalù (38.036, 14.024) | 13,775,209 | 13,905,705 (+0.9 %) | 9.82 | 9.93 (+1 %) | 371 | 380 (+2 %) |
+
+  The memory is that of the pictures as they are kept, for as long as their tile is among the last 32 built (`CHUNKS_HELD`), for a whole brick; a car has some 60 cells round it, of
+  one brick or of several. It grows more than the triangles do: one of the plain ground is a number and a colour in its piece's record, a row a triangle of 51 bytes. The Busa's two
+  bricks were measured with the settings of everywhere.
+- *The frame rate*, offscreen at 1920x1080 on the same machine, three still views (the castle rock from 400 m, the cliff over Linfano from the road, the foot of the castle rock), two
+  runs each, in turn: 85 to 95 frames a second on `high` where it was 87 to 113, 115 to 123 on `medium` where it was 120 to 127. Worked out from the frames between two
+  lines of the log, the pauses for taking pictures in them; without those a view loses 1 to 6 %, but for one run of the first view that its own repeat did not bear out.
+- *Where the full ground ends*, 700 m from the car on `medium` and 900 m on `high`, a cliff goes over into the 64 m cells of the ground seen from far: its shape breaks there as before, and
+  now its beds end there too. The skirt inside the rock is joined to the edge, so no slot opens.
+- *Every figure of the look is by eye*, from two photographs of the contributor's of December 2026: the cliff over Linfano seen from the road, and the castle rock seen from the
   river. No photograph is in the repository.
 
 ### The kind of ground by area
