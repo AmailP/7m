@@ -164,10 +164,11 @@ for you, as a competent driver would. It takes its time: a change up lasts betwe
 and two seconds, during which the car coasts, so change before the hill, not on it. The
 top of the HUD shows the change while it lasts, stage by stage with the time so far
 (**SHIFT 1 > 2: clutch out in neutral, revs falling  1.2 s**). A second press while it
-works is ignored. A change that cannot be made is refused and the HUD says why for a
+works is ignored, but for reverse: there a press up takes you back to neutral, and another press down
+tries again. A change that cannot be made is refused and the HUD says why for a
 couple of seconds: **SHIFT REFUSED: that gear would over-rev the engine at this speed**
-(second to first at 30 km/h, say), or that the car is rolling the other way (reverse
-while moving forwards). Slow down and ask again.
+(second to first at 30 km/h, say), or that the car is rolling the other way (first
+while moving backwards). Slow down and ask again.
 
 **By hand** (the **Car** row's *Gear changes: by hand*, or `--no-shift-assist`): the
 lever does only what you do. A press of a shift key pulls the lever out of gear and
@@ -1796,7 +1797,10 @@ The default keys (by their place on the keyboard; the letters are those of a US 
 | minimap near / wide / off | U |
 | screenshot with notes | I (F12 too) |
 
-Shifting down goes on past first: neutral, then reverse.
+Shifting down goes on past first: neutral, then reverse. Reverse goes in only when the car stands, or nearly so (under about 1 km/h; la
+Piera a little over). A press just before that is not lost: the lever is pushed for 0.4 s, and reverse goes in if the car is slow enough
+by then. Else you are left in neutral, locked wheels or not, and the top of the HUD says
+**REVERSE REFUSED: still rolling forward** (or that the wheels are still turning, when only they do). Stop, then press again.
 
 Fixed, whatever the layout: H and F1 (help), Tab (setup drawer), F2 (Controller tab), F3
 (telemetry), F11 (full screen), F12 (screenshot), Cmd-C or Ctrl-C (copy), Esc (see below). While replaying,

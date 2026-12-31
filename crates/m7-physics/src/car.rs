@@ -3,7 +3,7 @@
 
 use crate::axle::{side_name, Attach, StrutBuilt, UnitLaw};
 use crate::chassis::{quat_derivative, FlexTable, NodeSet, MAX_FLEX, MAX_PICKUPS};
-use crate::driveline::{auto_clutch_fraction, solve_rotation, DiffMount, FinalDrive, Gearbox, LowRange, RotInput, TransferPlace};
+use crate::driveline::{auto_clutch_fraction, solve_rotation, DiffMount, FinalDrive, Forward, Gearbox, LowRange, RotInput, TransferPlace};
 use crate::engine::RPM_TO_RADS;
 use crate::frame::{FrameModel, Tube};
 use crate::integrate::rk4_step;
@@ -158,9 +158,9 @@ pub struct Telemetry {
     pub grind_rpm: f64,
     pub grind_torque: f64,
     /// Gearbox without synchromesh: grind intensity, dog-tip impacts per second (for
-    /// sound), and the shift assist's last refusal (`ShiftRefusal::code`: 0 none, 1
-    /// over-rev, 2 wrong direction, 3 timeout).
+    /// sound).
     pub grind_rate: f64,
+    /// The gearbox's last refusal (`ShiftRefusal::code`: 0 none and so on).
     pub shift_refusal: i32,
 }
 
@@ -2527,6 +2527,7 @@ impl Car {
         self.telemetry = out.tele;
         self.telemetry.time = self.time;
         self.telemetry.gear = self.gearbox.gear;
+        self.telemetry.shift_refusal = self.gearbox.refusal.code();
     }
 
     /// Advance by `dt` seconds (subdivided into steps no longer than `max_step`). A step
@@ -2617,11 +2618,13 @@ impl Car {
                 self.x[Q + i] /= qn;
                 self.x[ANG + i] = angle_wrap(self.x[ANG + i]);
             }
+            let forward = self.output_forward();
             if self.model.p.driveline.crash_box.is_some() {
-                self.step_crash_box(h, c.clutch);
+                self.step_crash_box(h, c.clutch, forward);
             } else {
-                self.gearbox.update(&self.model.p.driveline, h);
+                self.gearbox.update(&self.model.p.driveline, h, forward);
             }
+            self.telemetry.shift_refusal = self.gearbox.refusal.code();
             let dw = self.model.driven_wheels;
             let carrier = 0.5 * (self.x[SPIN + dw[0]] + self.x[SPIN + dw[1]]);
             let w_in = self.engine_ratio(self.gearbox.gear).map(|r| r * carrier).unwrap_or(0.0);
@@ -2632,9 +2635,18 @@ impl Car {
         self.ext_moment = Vector3::zeros();
     }
 
+    fn output_forward(&self) -> Forward {
+        let dw = self.model.driven_wheels;
+        let carrier = 0.5 * (self.x[SPIN + dw[0]] + self.x[SPIN + dw[1]]);
+        let ahead = self.chassis_pose().rotation * Vector3::x();
+        let rolling = self.velocity().dot(&ahead) / self.model.tyre(self.model.wheels[dw[0]].front).radius;
+        let ratio = self.model.p.driveline.final_drive * self.low_range().map_or(1.0, |l| l.ratio);
+        Forward { shaft: carrier * ratio, rolling: rolling * ratio }
+    }
+
     /// A gearbox without synchromesh: its own step (input shaft, dogs, assisted change)
     /// and the angular momentum it exchanges with the engine and the driven wheels.
-    fn step_crash_box(&mut self, h: f64, pedal: f64) {
+    fn step_crash_box(&mut self, h: f64, pedal: f64, forward: Forward) {
         let low = self.low_range().map(|l| l.ratio);
         let p = &self.model.p;
         let dw = self.model.driven_wheels;
@@ -2656,6 +2668,7 @@ impl Car {
             pedal.clamp(0.0, 1.0),
             e.idle_rpm * RPM_TO_RADS,
             e.limiter_rpm * RPM_TO_RADS,
+            forward,
         );
         self.x[ENG] = out.engine_omega;
         for w in dw {
@@ -2665,7 +2678,6 @@ impl Car {
         self.telemetry.grind_rpm = self.gearbox.grind_speed / RPM_TO_RADS;
         self.telemetry.grind_torque = self.gearbox.grind_torque;
         self.telemetry.grind_rate = self.gearbox.grind_rate;
-        self.telemetry.shift_refusal = self.gearbox.refusal.code();
     }
 
     /// The gearbox state (gear, change in progress, input shaft of a box without

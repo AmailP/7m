@@ -1475,6 +1475,8 @@ pub fn refusal_note(code: i32) -> Option<&'static str> {
         1 => Some("SHIFT REFUSED: that gear would over-rev the engine at this speed"),
         2 => Some("SHIFT REFUSED: the car is rolling the other way"),
         3 => Some("SHIFT GIVEN UP: the speeds did not meet - neutral, try again"),
+        4 => Some("REVERSE REFUSED: still rolling forward"),
+        5 => Some("REVERSE REFUSED: the wheels are still turning"),
         _ => None,
     }
 }
@@ -1541,8 +1543,8 @@ fn update_control_hud(
                 None => format!("{f} - press {here} to reset here"),
             }
         });
-        // A gearbox without synchromesh: the change in progress, a refused one for a
-        // moment (live only: neither is recorded).
+        // A gearbox without synchromesh: the change in progress. Every gearbox: a refused
+        // change for a moment (live only: neither is recorded).
         let gb = car.car.gearbox();
         let refused = refusal.of(*view).update(
             time.elapsed_secs_f64(),
@@ -1828,6 +1830,61 @@ mod tests {
             sim.cars[0].car.gearbox().phase
         );
         assert_eq!(shift_note(&sim.cars[0].car), None);
+    }
+
+    /// In a gearbox without synchromesh presses are dropped while a change is on, but not while the lever is pushed towards reverse: up
+    /// takes it back to neutral, with nothing refused.
+    #[test]
+    fn a_press_up_ends_the_push_towards_reverse() {
+        let mut sim = crate::sim::Sim::new();
+        sim.set_car(0, crate::cars::CarKind::Piera);
+        let none = crate::controls::shaping::RawInput::default();
+        let ticks = |sim: &mut crate::sim::Sim, n: usize| (0..n).for_each(|_| sim.tick(&none));
+        sim.cars[0].queue_shift(true);
+        ticks(&mut sim, 50);
+        sim.cars[0].queue_shift(true);
+        ticks(&mut sim, 50);
+        assert_eq!(sim.cars[0].car.gearbox().target, 2, "a press in a change up is dropped");
+        sim.cars[0].car.reset(m7_physics::nalgebra::Vector3::zeros(), 0.0);
+        sim.cars[0].car.shift_neutral();
+        sim.cars[0].car.set_motion(m7_physics::nalgebra::Vector3::new(8.0, 0.0, 0.0), m7_physics::nalgebra::Vector3::zeros());
+        let refusals = sim.cars[0].car.gearbox().refusals;
+        sim.cars[0].queue_shift(false);
+        sim.cars[0].queue_shift(false);
+        ticks(&mut sim, 100);
+        assert_eq!(sim.cars[0].car.gearbox().target, -1);
+        sim.cars[0].queue_shift(true);
+        ticks(&mut sim, 600);
+        let gb = sim.cars[0].car.gearbox();
+        assert_eq!((gb.gear, gb.target, gb.refusals), (0, 0, refusals));
+    }
+
+    /// One shift too many while the car rolls: it stays in neutral and the HUD says why, for every car.
+    #[test]
+    fn a_refused_reverse_is_said() {
+        let v3 = m7_physics::nalgebra::Vector3::new;
+        for kind in crate::cars::CarKind::all() {
+            let mut sim = crate::sim::Sim::new();
+            sim.set_car(0, kind);
+            sim.cars[0].car.shift_neutral();
+            sim.cars[0].car.set_motion(v3(47.0 / 3.6, 0.0, 0.0), v3(0.0, 0.0, 0.0));
+            let mut shown = RefusalShown::default();
+            let mut note = |sim: &crate::sim::Sim, now: f64| {
+                shown.update(now, sim.cars[0].car.gearbox().refusals, sim.cars[0].car.telemetry().shift_refusal)
+            };
+            assert_eq!(note(&sim, 0.0), None);
+            let mut said = None;
+            for i in 0..2400 {
+                // (twice: la Piera's lever remembers the gear it came from)
+                if i % 800 == 0 && said.is_none() {
+                    sim.cars[0].queue_shift(false);
+                }
+                sim.tick(&crate::controls::shaping::RawInput::default());
+                assert!(sim.cars[0].car.gear() >= 0, "{}", kind.label());
+                said = said.or(note(&sim, 1.0));
+            }
+            assert_eq!(said, refusal_note(4), "{}", kind.label());
+        }
     }
 
     #[test]

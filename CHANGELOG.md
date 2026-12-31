@@ -44,6 +44,9 @@
 - `7m --headless [S]` lets the car drive itself without a window or a picture and prints how it went: where it left the
   asphalt, what it hit, where ground is missing. `--log FILE` keeps the recording.
 - `7m --where` finds where a drive left the asphalt in every part of the world, also in a drive that jumps from one to another.
+- **Reverse stays out while the car rolls forward**, in every car. One shift too many in a hard stop leaves you in neutral, and the HUD
+  says why; before, reverse went in at more than 50 km/h in every car tried but la Piera. Asked for in the last half second or so before the car stops, it still
+  goes in.
 - La Piera's floor no longer reaches out through her front wheels.
 - La Peperina has five doors, as the car her weight is taken from, and the lining over her windscreen no longer shows outside. She
   touches things a little differently and drives as before.
