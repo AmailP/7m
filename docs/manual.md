@@ -35,7 +35,7 @@ Fifteen cars can be driven:
   double wishbones in front, unassisted steering with 4 turns lock to lock, 185/70 R13
   tyres. Left-hand drive. It corners at about 0.8 g, rolls about 5.7 degrees per g and
   tops out at about 176 km/h.
-- **la Berta**: a forward-control minibus of the mid 1960s with a row of side windows, 4.28 m
+- **la Berta** (pulmino): a forward-control minibus of the mid 1960s with a row of side windows, 4.28 m
   long and 1.94 m high, about 1150 kg with its driver, an air-cooled 1.5 litre flat four
   of 44 PS behind the rear axle, four gears, swing half-axles with reduction gears in the
   hubs, torsion bars all round, drum brakes, 7.00-14 cross-ply tyres, 2.8 turns lock to
@@ -49,7 +49,7 @@ Fifteen cars can be driven:
   overhead-camshaft four of 67 PS, four gears, front drive, struts all round and one leaf spring across the back,
   unassisted steering, 145 R13 tyres. Left-hand drive. It tops out at about 158 km/h, corners at about 0.8 g and rolls about
   5 degrees per g.
-- **la Scatoletta**, the box-shaped small hatchback: a plain three-door of 1980, about 740 kg with its driver, a 903 cc pushrod four
+- **la Scatoletta** (utilitaria), the box-shaped small hatchback: a plain three-door of 1980, about 740 kg with its driver, a 903 cc pushrod four
   of 45 PS, four gears, front drive, a rigid rear axle on leaf springs, no anti-roll bars, brakes and steering
   without assistance, 135 R13 tyres. Left-hand drive. It tops out at about 141 km/h, corners at about 0.8 g and rolls about 7
   degrees per g.

@@ -119,7 +119,7 @@ Fifteen cars, switched with O (or start with `7m --car camoscio`,
   gears, rear drive through an open differential on a rigid axle. Soft and roomy: it
   rolls, it understeers a little, and full throttle out of a tight corner spins the
   inside rear wheel. Sixteen paints.
-- **La Berta**: a mid-1960s forward-control minibus with a row of side windows, a 44 PS
+- **La Berta** (pulmino): a mid-1960s forward-control minibus with a row of side windows, a 44 PS
   air-cooled flat four behind the rear axle, swing axles and torsion bars. You sit over
   the front wheels with the road right under the split screen. Slow and tall: it leans
   a lot, the tail rises and steps out if you corner it hard, and 113 km/h is all it has.
@@ -129,7 +129,7 @@ Fifteen cars, switched with O (or start with `7m --car camoscio`,
   bend it leans a lot, and braking in one swings the tail out. Sixteen paints.
 - **La Lepre** (berlina sport), the sports saloon: a small boxy two-door of 1972, front drive, 67 PS from a 1.3 and four
   gears. Three engines (L), two sizes of tyre, six paints.
-- **La Scatoletta**, the box-shaped small hatchback of 1980: 45 PS, 740 kg with its driver, leaf springs behind and nothing to
+- **La Scatoletta** (utilitaria), the box-shaped small hatchback of 1980: 45 PS, 740 kg with its driver, leaf springs behind and nothing to
   stop it leaning. Two engines, two sizes of tyre, eight paints.
 - **La Zeppa** (berlina sport), the wedge saloon of 1987: a 3.0 litre V6 in front, the gearbox and a limited-slip differential at the rear
   axle, 236 km/h. Two engines, two sizes of tyre, three paints.
