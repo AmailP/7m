@@ -1816,7 +1816,8 @@ lever in, where no wheel locks; and the same pulls with 10 % less torque, printe
 gears, braking, slalom, handbrake drift, uneven ground, a car dropped on its side, set-up
 changes while driving; both engines, flexible and rigid frame) and compares a hash of
 the full trace as raw bit patterns with a stored reference: refactoring must not change
-a single bit. A deliberate physics change updates the reference (see the file header).
+a single bit. A correction of the physics goes in for every car alike and updates the reference, after a drive of
+the old against the new that explains every difference (`AGENTS.md`, "Ground rules"; the file header says how).
 
 Tuning to meet a test changes physical parameters, never adds fudge factors.
 

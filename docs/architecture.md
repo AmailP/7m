@@ -895,7 +895,7 @@ the same flag. Builds without the real sky (web, iPad, hole checks) see `sky::su
    measured.
 4. **`m7-mcp` typed the car list by hand** (fixed). Its tool descriptions name no car, engine or
    tyre set: they point to what `car_status` and `list_tunables` say of the car driven.
-5. **"La Scheggia must not change" is checked by hand.** The regression trace's hashes
+5. **La Scheggia's trace, which checks that the physics is sound, is run by hand.** The regression trace's hashes
    match a macOS build only. The test also compares her state each second within a
    tolerance, on every system (`crates/m7-physics/tests/common/near.rs`, which the game's
    tests read by its path), but `ci.yml` still skips it, so the check depends on a run
