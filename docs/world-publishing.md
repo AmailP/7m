@@ -331,7 +331,7 @@ Built (20 December 2026, on `feat/world-scene-viewer`, which holds this branch).
 - A world in the game is one area of the folder, on that area's own frame
   (`world_store::World::open(folder, area)`): its bricks, the ground round its start.
   `--scene world` opens the index's first (Sicily before the Busa). A jump from the globe to
-  a place of another area (`globe_jump::area_for`: the region whose bricks hold the place's
+  a place of another area (`landing::area_for`: the region whose bricks hold the place's
   level-11 cell, however far from its frame's origin) opens that area as a scene
   switch does: its frame, its ground and obstacles; the globe lists every area's bricks,
   places and pictures.

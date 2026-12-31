@@ -3300,7 +3300,8 @@ mod tests {
     /// side it was driven to from, and the world left open goes on reading its own folder.
     #[test]
     fn a_jump_lands_on_the_ground_of_the_side_shown() {
-        use crate::globe_jump::{start, tests::{apart, standing}, ROAD_REACH};
+        use crate::globe_jump::{start, tests::{apart, standing}};
+        use crate::landing::ROAD_REACH;
         use crate::world_folders::{town_at, write_areas};
         let base = crate::world_bricks::tests::scratch("sides");
         let at = [37.98, 14.23];
@@ -3395,7 +3396,8 @@ mod tests {
     #[test]
     fn enter_waits_esc_calls_it_off_and_the_dive_follows() {
         use crate::globe_ahead::Ahead;
-        use crate::globe_jump::{tests::{apart, sim_in, standing, two_areas}, Jump, ROAD_REACH};
+        use crate::globe_jump::{tests::{apart, sim_in, standing, two_areas}, Jump};
+        use crate::landing::ROAD_REACH;
         use bevy::ecs::system::RunSystemOnce;
         let base = crate::world_bricks::tests::scratch("enter-waits");
         let (root, [_, north]) = two_areas(&base);

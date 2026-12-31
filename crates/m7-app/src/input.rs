@@ -1066,7 +1066,7 @@ fn autodrive_road(sim: &mut crate::sim::Sim) -> RawInput {
         ..Default::default()
     };
     let p = [cg.x, cg.z];
-    let read = sim.world.as_ref().is_none_or(|w| w.ready_within(p, crate::globe_jump::ROAD_REACH));
+    let read = sim.world.as_ref().is_none_or(|w| w.ready_within(p, crate::landing::ROAD_REACH));
     let Some(on) = sim.roads().and_then(|r| autodrive_street(r, p, read)) else {
         return r;
     };

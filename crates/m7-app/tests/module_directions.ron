@@ -48,6 +48,7 @@
         // The bricks in memory.
         "about",
         "area_look",
+        "landing",
         "landmark_models",
         "landmarks",
         "overrides",
@@ -70,7 +71,6 @@
         "course_run": ["world_builds"],
         "effects": ["Mark"],
         "glb": ["axes"],
-        "globe_jump": ["GIVE_UP", "ROAD_REACH", "Went", "area_of_place", "landing", "place_words", "start_road"],
         "hud": ["refusal_note", "shift_note"],
         "keymap": [
             "Bind",
