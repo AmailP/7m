@@ -52,6 +52,24 @@ The tests that read the real roads pass without doing anything when they have no
 GitHub too. When you change the scene or the road view, run those it affects with
 `M7_WORLD=<folder of bricks>` set.
 
+### Which tests to write, and which to keep
+
+A test holds a feature that a player or a developer relies on.
+
+1. **Start from the feature.** The test's comment says which feature it holds and which fault it would catch.
+2. **Keep the test that catches a fault no other test catches.** To find out, put faults into the code on
+   purpose, one at a time, and see which tests fail.
+3. **A past fault keeps its test.** The one that names it most directly stays; copies can go,
+   after a trial.
+4. **Pick the cases that differ:** the edges, one in the middle, and each kind of thing once (each car, each
+   kind of wall). Drive every combination only when a fault needs it.
+5. **Ask what the player would notice:** "did the wall stop the car?" comes before "is the sum in its band?".
+6. **Test at the cheapest level that shows the fault:** a sum before a drive, a drive before a whole lap.
+7. **A new test that takes over a minute on GitHub** says in its comment why it needs the time.
+
+A test goes only after a trial as in rule 2. Its pull request shows the faults put in, which tests caught
+each, and what still holds the feature. The faults themselves are never committed.
+
 ## 3. Have it read
 
 Somebody who did not write the change reads it: another person, or a separate agent. Fix what they find and
