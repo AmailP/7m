@@ -4128,6 +4128,9 @@ reach of the side roads).
     stretch of it, some way round, on three panels an arm near and one lighter, and is up to 5 % higher or lower than its neighbours. The panels are twisted, each
     another way: seen along the arms, leaves in one plane shrink to stripes. Each goes over into its hanging shoots at a place of its own and aslant, and the shoots lean out
     to a point, so that leaves end the shadow on the ground and not one straight fold. Where the camera smooths edges the leaves' are smoothed too, or they flicker as one drives.
+    No row is straight and no plant like the next: a row wanders by up to 0.42 m to either side, by the place on the ground, so that bays still meet; a post stands up to 0.2 m
+    along and 6 cm across from its place and leans by up to 8 cm; near by each panel, as good as a plant, has its own length (up to 15 % more), height (7 % either way), place and
+    green, lighter or darker, yellower or bluer. How much is by eye.
     No bay stands on ground steeper than 40 % along its row, or with its middle more than 25 cm off the line between its ends: a row has a gap at a bank's edge. A leaf is about twice a vine's, or none would
     be seen from a car. Somewhat under a quarter of the picture is leaf, and each of its smaller copies has as much (the smallest more), or fields would thin out with the distance. It is painted once at the
     world's start, in 15 ms. All of
