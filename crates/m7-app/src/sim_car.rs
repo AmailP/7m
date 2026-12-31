@@ -259,9 +259,7 @@ impl SimCar {
     /// The car as its driver feels it now: what the controller reads in a step.
     fn car_side(&self) -> CarSide {
         let t = self.car.telemetry();
-        // The traction aid watches the spin of the wheels of the car's own axle
-        // (`CarKind::traction_axle`).
-        let driven = self.kind.traction_axle().wheels();
+        let driven = self.kind.traction_wheels();
         let rear_slip = driven
             .map(|i| t.wheels[i].kappa)
             .fold(f64::NEG_INFINITY, f64::max);

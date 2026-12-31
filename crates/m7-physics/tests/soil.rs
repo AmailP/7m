@@ -80,7 +80,7 @@ fn cars() -> Vec<Entry> {
     for f in folders::driven() {
         let params = car(&f.key);
         let front = params.drive.driven_axle == 0;
-        let driven = [front, front, !front, !front];
+        let driven = if params.drive.centre.is_some() { [true; 4] } else { [front, front, !front, !front] };
         let entry = |more: &str, params, lever, driven| Entry { name: format!("{}{more}", f.label).leak(), params, lever, driven };
         if params.drive.transfer.is_some() {
             all.push(entry(", lever out", params.clone(), false, driven));
@@ -465,9 +465,9 @@ fn climbs(all: &[Entry], soil: Soil, grades: &[f64]) -> Vec<Vec<(f64, f64)>> {
 /// (a crawl). Beside each row, what the car's figures say (`gradeability`), which is for
 /// wheels dug in as deep as their slip digs. A car that gets more than a metre up a slope
 /// steeper than they allow (one grade step of slack) has only made its start there: it must
-/// have stopped within the minute (`only_a_start`). The hatchback 4x4 with the lever in
-/// climbs the steepest, and on soil where its figures allow a climb, gets within two grade
-/// steps of them. The grade of 0 % is the flat ground's row for this soil.
+/// have stopped within the minute (`only_a_start`). No car on two driven wheels climbs
+/// steeper than one on four (a 4x4 with the lever in, a car with a centre differential), and on soil
+/// where its figures allow a climb, such a car gets within two grade steps of them, or of 30 %. The grade of 0 % is the flat ground's row for this soil.
 fn climb_table(kind: SoilKind) {
     let grades = [0.0, 0.05, 0.10, 0.15, 0.20, 0.25, 0.30];
     let (soil, sname) = (kind.soil(), kind.name());
@@ -493,9 +493,10 @@ fn climb_table(kind: SoilKind) {
         }
         best.push((top, est));
     }
-    for (e, &(h, est)) in all.iter().zip(&best).filter(|(e, _)| e.lever) {
+    for (e, &(h, est)) in all.iter().zip(&best).filter(|(e, _)| e.lever || e.params.drive.centre.is_some()) {
         let h = h.unwrap_or(-1.0);
-        let steepest = all.iter().zip(&best).filter(|(o, _)| !o.lever).map(|(_, b)| b.0.unwrap_or(-1.0)).fold(-1.0, f64::max);
+        let two_driven = |o: &Entry| !o.lever && o.params.drive.centre.is_none();
+        let steepest = all.iter().zip(&best).filter(|(o, _)| two_driven(o)).map(|(_, b)| b.0.unwrap_or(-1.0)).fold(-1.0, f64::max);
         assert!(steepest <= h, "on {sname} a car on two driven wheels climbs steeper than {}", e.name);
         if est > 0.0 {
             assert!(h >= est.min(0.30) - 0.10, "{} on {sname} climbs {h}, figures {est}", e.name);

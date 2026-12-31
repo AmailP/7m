@@ -11,12 +11,15 @@ use m7_physics::CarFile;
 
 /// Car, tyre set, load a front and a rear tyre may carry [kg]: the load index sellers list for the size, of a make of the time where one
 /// was found, in the standard table's kilograms.
-const CARRIES: [(&str, &str, f64, f64); 5] = [
+const CARRIES: [(&str, &str, f64, f64); 8] = [
     ("visiera", "70", 580.0, 580.0),
     ("visiera", "50", 530.0, 615.0),
     ("cassapanca", "185", 600.0, 600.0),
     ("cassapanca", "70", 560.0, 560.0),
     ("zeppa", "60", 530.0, 530.0),
+    ("grintosa", "50", 530.0, 530.0),
+    ("grintosa", "45", 487.0, 487.0),
+    ("grintosa", "55", 515.0, 515.0),
 ];
 
 #[test]

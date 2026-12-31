@@ -3427,7 +3427,6 @@ impl Car {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::driveline::{CentreDiff, DiffKind, ViscousCoupling};
     use crate::CarFile;
 
     /// Driveline reactions close: the torques the engine unit and the final drive
@@ -3435,22 +3434,10 @@ mod tests {
     /// the rotating parts (crank: combustion and clutch; each wheel's half shaft) sum to
     /// zero, as internal torques must (the gear trains between them are massless). Checked
     /// driving, for the front-drive hatchback with the lever out and in (rear final drive
-    /// in the axle), for the roadster (final drive on the body) and for a car with a centre
+    /// in the axle), for the roadster (final drive on the body) and for the hatchback with a centre
     /// differential. Tolerance 1e-9 Nm relative to the largest term.
     #[test]
     fn driveline_reaction_torques_close() {
-        let mut four_wheel_drive = CarFile::of_the_repository("lepre").params();
-        four_wheel_drive.drive.centre = Some(CentreDiff {
-            drive: FinalDrive {
-                diff: DiffKind::TorqueSensing { bias: 5.0, bias_coast: 3.0 },
-                mount: DiffMount::Body(["XF_r", "XF_l", "XR_r", "XR_l"].map(String::from).to_vec()),
-            },
-            driven_share: 0.47,
-            final_drive: 2.263,
-            input_axis: -Vector3::x(),
-            shaft_inertia: 0.075,
-            viscous: Some(ViscousCoupling { torque: 98.0, at_rpm: 100.0, exponent: 0.75, newtonian_rpm: 5.0 }),
-        });
         let cases: [(&str, CarParams, bool); 5] = [
             ("il Camoscio, lever out", CarFile::of_the_repository("camoscio").params(), false),
             ("il Camoscio, lever in", CarFile::of_the_repository("camoscio").params(), true),
@@ -3458,7 +3445,7 @@ mod tests {
             // Transaxle on the body, engine behind the axle, crank along +X.
             ("la Piera", CarFile::of_the_repository("piera").params(), false),
             // Engine across, a centre differential and a propeller shaft to the rear.
-            ("la Lepre with a centre differential", four_wheel_drive, false),
+            ("la Grintosa", CarFile::of_the_repository("grintosa").params(), false),
         ];
         for (name, p, lever) in cases {
             let mut car = Car::new(p);
@@ -3522,6 +3509,56 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Behind a centre differential the clutch and the throttle blip go by what the gearbox turns, the mean of both axles by its
+    /// shares: with the front wheels fast and the rear slow about the same mean, the slipping clutch passes the same torque and the
+    /// blip opens the throttle as far as with all four alike.
+    #[test]
+    fn the_clutch_follows_both_axles_of_a_centre_differential() {
+        let mut car = Car::new(CarFile::of_the_repository("grintosa").params());
+        let share = car.model.p.drive.centre.as_ref().expect("a centre differential").driven_share;
+        assert_eq!(car.model.driven_axle, 0);
+        let ratio = car.engine_ratio(1).expect("first gear");
+        // The gearbox's input at 1500 rpm and the engine 500 above: the automatic clutch slips, part closed.
+        let mean = 1500.0 * RPM_TO_RADS / ratio;
+        car.x[ENG] = 2000.0 * RPM_TO_RADS;
+        car.gearbox.clutch_locked = false;
+        // The clutch's torque, and the manifold's rate in a blip for 2100 rpm at the gearbox's input.
+        let mut with = |apart: f64| {
+            for (w, omega) in [mean * (1.0 + (1.0 - share) * apart), mean * (1.0 - share * apart)].into_iter().enumerate() {
+                car.x[SPIN + 2 * w..SPIN + 2 * w + 2].fill(omega);
+            }
+            let mut inp = car.inputs(&Controls::default());
+            inp.ratio = Some(ratio);
+            inp.blip_ratio = Some(1.4 * ratio);
+            let (mut dx, mut out, mut cache) = ([0.0; N_X], EvalOut::default(), car.cache);
+            let _ = car.model.eval(&car.x, &inp, &mut cache, &mut dx, Some(&mut out));
+            (out.tele.clutch_torque, dx[MAN])
+        };
+        let (alike, spread) = (with(0.0), with(0.3));
+        println!("wheels alike {alike:?}, axles 30 % apart {spread:?}");
+        let full = car.model.p.driveline.clutch_capacity;
+        assert!(alike.0.abs() > 0.02 * full && alike.0.abs() < 0.98 * full, "part closed: {alike:?} of {full}");
+        assert!((alike.0 - spread.0).abs() < 1e-6 * full && (alike.1 - spread.1).abs() < 1e-9, "{alike:?} {spread:?}");
+    }
+
+    /// Reverse goes by the same shaft: with the front wheels still and the rear ones spinning it turns, and with the axles fast and slow
+    /// about one mean it turns as with all four alike.
+    #[test]
+    fn reverse_goes_by_both_axles_of_a_centre_differential() {
+        let mut car = Car::new(CarFile::of_the_repository("grintosa").params());
+        let share = car.model.p.drive.centre.as_ref().expect("a centre differential").driven_share;
+        let line = car.model.p.driveline.clone();
+        let mut shaft = |front: f64, rear: f64| {
+            car.x[SPIN..SPIN + 2].fill(front);
+            car.x[SPIN + 2..SPIN + 4].fill(rear);
+            car.output_forward()
+        };
+        let stuck = shaft(0.0, 20.0);
+        assert!((stuck.shaft - (1.0 - share) * 20.0 * line.final_drive).abs() < 1e-9, "{}", stuck.shaft);
+        assert!(!line.reverse_meshes(stuck));
+        assert!((shaft(5.0 + (1.0 - share), 5.0 - share).shaft - shaft(5.0, 5.0).shaft).abs() < 1e-9);
     }
 
     /// The low range reaches every part of the driveline. With the steered live axle's test car in

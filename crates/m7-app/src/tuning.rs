@@ -558,7 +558,7 @@ fn build() -> Vec<Tunable> {
             }
             p.driveline.final_drive = v;
         },
-        ..f!(Group::Driveline, "Final drive", "driveline.final_drive", "-", 2.5, 5.5, "Final-drive ratio, of both axles on a car with a 4x4 lever. Higher = more wheel torque, more wheelspin, lower top speed per gear.", p => p.driveline.final_drive)
+        ..f!(Group::Driveline, "Final drive", "driveline.final_drive", "-", 2.5, 5.5, "Final-drive ratio, of both axles on a car that drives all four wheels. Higher = more wheel torque, more wheelspin, lower top speed per gear.", p => p.driveline.final_drive)
     });
     v.push(gear!("1st gear", "driveline.ratio_1", 1.5, 4.5, "1st gear ratio.", 0));
     v.push(gear!("2nd gear", "driveline.ratio_2", 1.0, 3.0, "2nd gear ratio.", 1));

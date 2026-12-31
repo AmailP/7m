@@ -1,0 +1,6 @@
+  la Grintosa launch: 3 s full throttle -> 40.7 km/h in gear 1, at x = -67.1 m
+  la Grintosa slalom: 7 cones 10 m apart at 23 km/h in 23.2 s, peak lateral 0.77 g, off the line by up to 0.26 m, 0.02 m off the centre line after the last cone, cones touched 0
+  la Grintosa brake: 0-60 km/h in 4.3 s, stop in 19.6 m (2.2 s), heading at rest -0.4 deg (straight ahead: 0)
+  la Grintosa speed bump 30 km/h: 7.4 s, max 28.6 km/h, wheel ground max [0.060 0.060 0.060 0.060] m, peak Fz [8564 8367 6254 6028] N, underbody 0 N, end (1.0, 48.2) up 1.000, origin 0.000 m above ground
+  la Grintosa square 120 mm kerb at walking pace: 8.0 s, max 4.0 km/h, wheel ground max [0.120 0.120 0.000 0.000] m, peak Fz [6831 6644 3112 2929] N, underbody 0 N, end (88.0, 15.8) up 0.999, origin -0.060 m above ground
+  la Grintosa totals: 58.3 s simulated, max speed 61 km/h, max lat 0.77 g, lowest frame node 0.079 m, max beam strain 1.5e-4, NaN resets 0, physics faults 0

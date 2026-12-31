@@ -51,6 +51,8 @@
   arms behind. Two engines (L), 220 and 250 PS, two sizes of tyre, four paints and a setup of his own, `sport`.
 - **La Tozza**, a sixteenth car: a short, wide two-seat hatchback of 1980 with a turbocharged 1.4 behind the seats and rear drive. Two
   engines (L), 160 and 185 PS, two sets of tyres, three paints and a setup of her own, `kit`.
+- **La Grintosa**, a seventeenth car: a wide-arched five-door hatchback of 1992 with a turbocharged two litre four and four driven wheels.
+  Three engines (L), 210, 215 and 185 PS, three sizes of tyre, four paints and a setup of her own, `laden`.
 - **Turbochargers.** An engine in a car's file can have one (`turbo:`): the rotor's speed and the boost follow from the exhaust, so the
   boost comes late at low revs and quickly at high ones. You hear it: a faint whistle that climbs as the rotor spins up, the rush of the air,
   and a quiet one when you lift off, in a replay too. No car had one before; the others drive and sound as they did.

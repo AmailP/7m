@@ -9,7 +9,7 @@ what the help has no room for. Building, testing and the developer tools are in
 
 ## Choosing a car
 
-Sixteen cars can be driven:
+Seventeen cars can be driven:
 
 - **la Scheggia**, the roadster (barchetta; the default): a light open-wheeler with a spaceframe, a 2.0 l (or
   1.6 l) twin-cam, five gears, rear drive with a limited-slip differential;
@@ -79,6 +79,10 @@ Sixteen cars can be driven:
   115 PS, five gears, rear drive, struts in front, a live axle on trailing arms, coils and a Panhard rod behind, discs all round,
   assisted steering, 185 R14 tyres. Left-hand drive. It tops out at about 179 km/h, corners at about 0.7 g and rolls about
   11 degrees per g.
+- **la Grintosa**, the wide-arched hatchback: a five-door of 1992, about 1375 kg with her driver, a turbocharged two litre four of 210 PS across the
+  front, five gears, all four wheels driven all the time through a centre differential, a differential behind that sends the
+  torque to the wheel with grip, struts and discs all round, assisted steering, 205/50 R15 tyres. Left-hand drive. She tops out at about
+  227 km/h, corners at about 0.75 g and rolls about 5.5 degrees per g (see [La Grintosa](#la-grintosa)).
 
 La Lepre, la Scatoletta, la Zeppa and la Codamozza have a chapter together, [four cars](#la-lepre-la-scatoletta-la-zeppa-and-la-codamozza), and the cars
 after il Soffione [another](#the-newest-cars).
@@ -91,10 +95,10 @@ and hold there beyond, while the rim slides through them. Parked cars are empty.
 Change car with O (the next car; remappable, **next car** in the Keyboard tab), with the
 **Car** row at the top of the drawer's **Engine & setups** tab, or for one run with
 `7m --car NAME`: `scheggia`, `camoscio`, `piera`, `peperina`, `paciosa`, `berta`, `gipippa`, `lepre`,
-`scatoletta`, `zeppa`, `codamozza`, `soffione`, `visiera`, `tozza`, `briciola` or `cassapanca` (the web build:
+`scatoletta`, `zeppa`, `codamozza`, `soffione`, `visiera`, `tozza`, `briciola`, `cassapanca` or `grintosa` (the web build:
 `?car=NAME`).
 O goes la Scheggia, il Camoscio, la Piera, la Peperina, la Paciosa, la Berta, la Gipippa, la Lepre, la Scatoletta, la Zeppa,
-la Codamozza, il Soffione, la Visiera, la Tozza, la Cassapanca, la Briciola, and round.
+la Codamozza, il Soffione, la Visiera, la Tozza, la Cassapanca, la Grintosa, la Briciola, and round.
 The new car takes the old one's place: where it stood, facing the same way, stopped, on
 its default setup, set down on the ground there (on a road scene and in the places
 outside the lot from a little higher, so no wheel starts below a slope or a bump; on a
@@ -574,6 +578,33 @@ the pedal, held while she slows, can bring the tail round.
 anti-roll bars, brake balance, the gears and the final drive. The setup **kit** comes with her: the 185 PS engine on the semi-slicks. The ones
 you save live in a `tozza` folder inside the setups folder.
 
+### La Grintosa
+
+Three engines, three sizes of tyre and four paints. The **Car** row has **Tyres** and **Paint**, L (the engine key) changes the engine, and
+all three choices are remembered in `car.json`. For one run there are `--engine`, `--tyres` and `--paint`.
+
+| Engine | 0 to 100 km/h | Top speed |
+|---|---|---|
+| `210`, 210 PS, as she comes | 8.2 s | 227 km/h |
+| `215`, the later version's 215 PS | 7.7 s | 230 km/h |
+| `185`, the first version's 185 PS | 8.6 s | 215 km/h |
+
+Tyres: `50`, `45` or `55`, by the height of the sidewall. Paints: `rally_red`, `white`, `dark_green`, `night_blue`.
+
+**The turbocharger** works as [il Soffione's](#il-soffione) does: at 2000 rpm the full push takes nine seconds to come, at 3000 one and a half, at
+4500 0.65 s.
+
+**Four driven wheels.** There is no lever: a centre differential gives 47 % of the torque to the front and 53 % to the rear, and lets the axles turn at
+different speeds, so she does not bind in a corner on dry tarmac. When one axle starts to spin a coupling sends torque to the other, and the rear differential gives
+the wheel with grip up to five times the other's. The handbrake still locks the rear wheels alone.
+
+**Driving her.** On dry tarmac she runs wide, on the throttle too, and stays on her line when you lift off or brake lightly in a bend. On
+very slippery ground and on gravel she runs wide first; stay on the full throttle in first or second and her tail comes out after two to five seconds.
+
+**Setup.** Tyre pressures (2.2 bar all round; they change how stiff the tyre is as a spring, and nothing else), springs, dampers, both anti-roll bars,
+brake balance, the gears and the final drive. The setup **laden** comes with her: 2.5 bar all round, for a heavy load. The ones you save live in a `grintosa`
+folder inside the setups folder.
+
 ### The 4x4 lever
 
 Il Camoscio drives its front wheels. X or J (the car's own control, remappable,
@@ -797,11 +828,11 @@ pull away on each ground. The grass is a sandy loam, the mud pit 15 cm of mud on
 bottom, the deep mud has no bottom. Every car gets across the grass, the wet sand and the
 clay. Dry sand is the
 test: from rest only a 4x4 with the lever in gets going well (the soil tables, in ten seconds: la Gipippa 55 m,
-il Camoscio 32 m; la Visiera 21 m, la Piera 16 m, la Berta and la Gipippa with the lever out 11 m, the others 8 m or less, la Peperina on slicks
+il Camoscio 32 m; la Grintosa 25 m, la Visiera 21 m, la Piera 16 m, la Tozza 15 m, la Berta and la Gipippa with the lever out 11 m, the others 8 m or less, la Peperina on slicks
 half a metre); with the short run-up from the yard most
 cars get across, but il Camoscio with the lever out bogs down after about 67 m, la Paciosa after 37 m, la Codamozza after 33 m, la Briciola after 23 m and
-la Peperina on slicks after 14 m. The mud pit lets only the 4x4s
-with the lever in through, il Camoscio with his floor dragging (la Gipippa with the lever out and la Berta get furthest of the others, 30 and 27 m); in the deep mud every car sinks onto its
+la Peperina on slicks after 14 m. The mud pit lets only la Grintosa and the 4x4s
+with the lever in through, she and il Camoscio with their floors dragging (la Gipippa with the lever out and la Berta get furthest of the others, 30 and 27 m); in the deep mud every car sinks onto its
 floor within a few metres.
 
 **Slope ramps** (`ramp-10` to `ramp-50`, `sand-10` to `sand-30`, `loam-10` to
@@ -810,38 +841,38 @@ easing, an 8 m flat top, and down the far side at the same grade or 20 %, whiche
 gentler; 1.2 m high at 10 % to 6 m at 50 %. The sides are walls: keep to the middle.
 Long enough to stop half way up and start again: on the 20 % ramp every car holds on the
 brake and restarts rolling back less than 10 cm. On concrete every car climbs 10 to 30 %;
-at 40 % the 4x4 with the lever out and la Piera stop part way up (la Scheggia and
-la Paciosa get up touching their floors, la Peperina and the minibus get up); at 50 % only la Scheggia, the minibus
-(its engine's weight is on the driven wheels), il Soffione, la Visiera, la Gipippa and the 4x4 with the lever in get up. With a run-up, il Camoscio with the lever in, la Gipippa and la Visiera
+at 40 % the 4x4 with the lever out and la Piera stop part way up (la Scheggia, la Peperina, la Paciosa, la Zeppa and
+il Soffione get up touching their floors); at 50 % only la Scheggia, the minibus
+(its engine's weight is on the driven wheels), il Soffione, la Visiera, la Tozza, la Grintosa, la Gipippa and the 4x4 with the lever in get up. With a run-up, il Camoscio with the lever in, la Gipippa, la Visiera and la Grintosa
 get up 10 % of dry sand, and la Gipippa with the lever in up 20 % (from rest, in the soil tables: il Camoscio 15 %, la Gipippa a little
-way up 25 % before she stops); nothing climbs 30 %. Every car climbs 10 % of loam; the 4x4s, la Piera, la Berta, la Visiera and la Scheggia
-20 %, but il Camoscio only with the lever in; at 30 % only the 4x4s with the lever in get up.
+way up 25 % before she stops); nothing climbs 30 %. Every car climbs 10 % of loam; the 4x4s, la Piera, la Berta, la Visiera, la Tozza, la Grintosa and la Scheggia
+20 %, but il Camoscio only with the lever in; at 30 % only la Grintosa and the 4x4s with the lever in get up.
 
 **Side slopes** (`camber-15`, `camber-25`): 8 m wide, leaning across at 15 and 25 %,
-twisting in and out over 10 m. Every car crosses both; at 25 % most lift a wheel and la
-Scheggia and la Paciosa touch their floors.
+twisting in and out over 10 m. Every car crosses both; at 25 % most lift a wheel, and la
+Scheggia, la Paciosa, la Zeppa, la Codamozza, il Soffione and la Tozza touch their floors.
 
 **Axle twister** (`twister`): humps and holes 20 cm high and deep, 2.4 m apart along the
 lane and 1.4 m across it, so one wheel of each axle is on a hump while the other is in a
 hole and the car twists diagonally. It lifts a wheel on every car. At a crawl (5.4 km/h)
-the 4x4 with the lever out, la Peperina, la Paciosa, la Berta, la Lepre, la Zeppa, la Codamozza, il Soffione and la Briciola stop with a driven wheel
-spinning in the air (an open differential sends the drive to the wheel that is free): on
+the 4x4 with the lever out, la Peperina, la Paciosa, la Berta, la Lepre, la Zeppa, la Codamozza, il Soffione, la Grintosa and la Briciola stop with a driven wheel
+spinning in the air (an open differential sends the drive to the wheel that is free; la Grintosa's rear one multiplies the torque of the wheel in the air, which is none): on
 the 4x4, put the lever in. A little faster they roll through. La Gipippa gets through with the lever in or out.
 
-**Ruts** (`ruts`): two grooves 20 cm deep, 1.44 m apart, in wet loam. La Scheggia, la Peperina, la Piera, il Soffione, la Visiera and la Briciola beach on the
+**Ruts** (`ruts`): two grooves 20 cm deep, 1.44 m apart, in wet loam. La Scheggia, la Peperina, la Piera, il Soffione, la Visiera, la Tozza and la Briciola beach on the
 crown between the ruts and stop; the other cars get through, most with their floors brushing it.
 
 **Steps** (`step-15`, `step-25`): a square step up of 15 or 25 cm, 8 m of flat, a step
-down. Every car gets up both; on the 25 cm step every car but the minibus and the 4x4 with the lever in
+down. Every car gets up both; on the 25 cm step every car but la Gipippa and the 4x4 with the lever out
 hits its floor.
 
 **Ditch** (`ditch`): 0.5 m deep, 1 m wide at the bottom and 3 m at the top, crossing
-the lane at 45° so the wheels drop in one at a time. Every car crosses; all but the 4x4
-with the lever in touch their floor.
+the lane at 45° so the wheels drop in one at a time. Every car crosses; all but la Gipippa
+touch their floor.
 
 **Crests** (`crest-20`, `crest-40`): straight up at 20 or 40 % over 3 m (0.6 or 1.2 m high) to a sharp top and
-straight down, for approach, departure and breakover angles. The 4x4, la Piera and the minibus
-clear the 20 % crest, la Scheggia, la Peperina and la Paciosa ride over it on their floor;
+straight down, for approach, departure and breakover angles. On the 20 % crest la Scheggia, la Peperina, la Paciosa, la Zeppa,
+il Soffione, la Tozza, la Cassapanca and la Grintosa ride over on their floor, and the others clear it;
 over the 40 % crest every car slides on its floor.
 
 ## The Scrub Loop
@@ -895,7 +926,7 @@ turned 20 or 45° off the way, every car gets across in 2.5 to 4.8 s. Coming bac
 with a run-up of about 25 m, every car gets back over, square on or at 45°, on a quarter of the pedal or more; low cars
 scrape their floor on the crest. How it goes depends on the place: the windrows' height
 wanders (about 15 to 39 cm as the ground has them). Left astride a windrow, the floor on its crest, most cars drove off
-within 5 s where it was tried, la Berta in 10 s, la Gipippa with the lever out and il Soffione in 28 s, la Briciola in 33 s; la Peperina on slicks, la Paciosa,
+within 5 s where it was tried, la Berta in 11 s, la Gipippa with the lever out, il Soffione and la Tozza in 28 s, la Briciola in 33 s; la Peperina on slicks, la Paciosa,
 la Zeppa, la Visiera and la Cassapanca stayed beached.
 The windrows have no gaps: R brings a car back onto the way it left (5 s with the clock
 running).
@@ -949,8 +980,10 @@ into the bog and up the climb:
 | la Codamozza | 2:27.7 | 28.3 s | 19.9 s |
 | il Soffione | 2:25.7 | 27.8 s | 19.8 s |
 | la Visiera | 2:25.2 | 27.7 s | 19.8 s |
+| la Tozza | 2:26.1 | 27.6 s | 19.9 s |
 | la Briciola | 2:27.6 | 28.6 s | 19.9 s |
 | la Cassapanca | 2:26.6 | 27.5 s | 20.0 s |
+| la Grintosa | 2:25.6 | 26.9 s | 19.9 s |
 
 (The Trial's and the carousel's times run from where the Trial leaves the lap to where it
 is back on it.)
@@ -1796,7 +1829,7 @@ What its rows leave out, for room:
 
 The keyboard goes through input shaping: steering speed depends on road speed and the
 wheel self-centres, pedals ramp. With aids on (T), the throttle key backs off when the
-rears spin up.
+driven wheels spin up (il Camoscio's rear ones, also in front drive).
 
 The default keys (by their place on the keyboard; the letters are those of a US layout):
 
@@ -2317,7 +2350,7 @@ Keyboard tab on the iPad).
 **The touch menu** (MENU, or a controller's Menu button) pauses the game while it is open.
 It opens on the current car. Its rows:
 
-- **Car**: the sixteen cars; **Scene**: the parking lot and the real road (when its scene is
+- **Car**: the seventeen cars; **Scene**: the parking lot and the real road (when its scene is
   installed). Picking one changes to it and drives on, as O and G; the scene not during a
   timed run (see [Timed runs](#timed-runs)).
 - **Globe**: opens the globe of the world scene (see
@@ -3000,7 +3033,7 @@ passes: their cost on a real graphics card has not been measured yet.
 | chosen car (`car.json`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
 | cars of your own, read at the next launch, each a folder `cars/<key>/` with its `car.ron` and its model `<key>.glb`. Copy one of the game's (`assets/cars/<key>/`) under a new name (small letters, digits and `-`), change its `label`, `order` and figures, rename the model to the new name, and it is one more car to choose; until you change the `saved` words in it, its paint, tyres and roof are remembered together with the first car's. Under a game car's own name your folder is driven instead of the game's, and what it lacks is taken from the game's; times you drive in it are kept with the others. A car with a mistake in its file is left out, and the terminal the game was started from says what and where | `~/Library/Application Support/7m/cars/` | `$XDG_DATA_HOME/7m/cars/` (default `~/.local/share/7m/cars/`) |
 | touch help seen (`touch.json`, `{"help_seen": true}`; touch controls only) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
-| saved setups (`setups/*.json`; each car's in the folder of its key, `setups/camoscio/`, `piera`, `peperina`, `paciosa`, `berta`, `gipippa`, `lepre`, `scatoletta`, `zeppa`, `codamozza`, `soffione`, `visiera`, `tozza`, `briciola`, `cassapanca`; la Scheggia's in the folder itself) | `~/Library/Application Support/7m/setups/` | `$XDG_DATA_HOME/7m/setups/` (default `~/.local/share/7m/setups/`) |
+| saved setups (`setups/*.json`; each car's in the folder of its key, `setups/camoscio/`, `piera`, `peperina`, `paciosa`, `berta`, `gipippa`, `lepre`, `scatoletta`, `zeppa`, `codamozza`, `soffione`, `visiera`, `tozza`, `briciola`, `cassapanca`, `grintosa`; la Scheggia's in the folder itself) | `~/Library/Application Support/7m/setups/` | `$XDG_DATA_HOME/7m/setups/` (default `~/.local/share/7m/setups/`) |
 | best times on the Scrub Loop and in the Test Yard (`best_times.json`) | `~/Library/Application Support/7m/` | `$XDG_DATA_HOME/7m/` (default `~/.local/share/7m/`) |
 | the coast road's records (`road_records.json`) | `~/Library/Application Support/7m/` | `$XDG_DATA_HOME/7m/` (default `~/.local/share/7m/`) |
 | the ghosts, one per place and car, on the coast road also per set-up (`ghosts/*.json`, about 60 KB a minute; the web build keeps the last one) | `~/Library/Application Support/7m/ghosts/` | `$XDG_DATA_HOME/7m/ghosts/` (default `~/.local/share/7m/ghosts/`) |

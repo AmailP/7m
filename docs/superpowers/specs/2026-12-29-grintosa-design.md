@@ -113,3 +113,54 @@ For the turbocharger's part of the engine, whose format and law are in `2026-12-
 
 Below 3500 rpm `wot` becomes the torque at the full pressure (estimate); the manual's curve, now in the file, is then what the car's test
 compares with.
+
+## The physics
+
+`assets/cars/grintosa/car.ron` holds every figure with its basis; `crates/m7-physics/tests/grintosa.rs` works out again those derived from others.
+She fits three sizes of tyre and three engines: her own 210 PS, the later version's 215 and the first one's 185.
+
+What she did in her tests (31 December 2026), beside what is published. Each published figure has its kind: a *test* is a magazine's road test, as
+a page quotes it; the *claim* is the maker's. The sprints are the driver's all cars share, from idle, whose changes take 0.84 s.
+
+| What | In the simulation | Published |
+|---|---|---|
+| Weight in front, laden | 930 of 1750 kg | 940 (manual) |
+| Top speed | 227 km/h; 230 with the 215 PS, 215 with the 185 | tests 212 and 215, and 208 of the 200 PS version; claim 220 |
+| 0-60 mph | 7.1 s; 6.8 to 7.7 with changes of 0.5 to 1.4 s | tests under 6, 6.0, and 6.3 of the 200 PS version |
+| 0-100 km/h | 8.2 s; 7.7 with the 215 PS, 8.6 with the 185 | claim 5.7, which a test of 1992 says its car did not match |
+| Standing kilometre | 28.2 s | 26.1 of the 200 PS version (a table without a source) |
+| Torque at 1500, 2000, 2500 and 3000 rpm, steady running | 146, 280, 291 and 296 Nm | 125, 183, 250 and 285 (manual's curve) |
+| Boost, to 90 % of its rise at 3000 rpm | 1.5 s | unproven: no figure found |
+| Shortest stop from 100 km/h with no wheel locked | 43.6 m | not found |
+| Grip on a 40 m circle | 0.75 g | not found |
+| Roll | 5.5 degrees per g | not found |
+| Turning circle, over the tyres | 11.7 m | 10.4 (manual; how measured not said) |
+
+Misses: she is slower from rest than every published figure, faster at the top, has her boost earlier in steady running and turns in a wider
+circle. No figure was changed for any of this.
+
+**The torque below full boost.** At 2000 rpm the steady boost takes nine seconds to come. With the engine speed rising by 100 and 250 rpm a second she
+has 194 and 164 Nm there, on either side of the manual's 183, and 291 and 254 at 2500 rpm for its 250. How the manual's curve was measured is not said.
+
+**The rear valve.** The manual gives its share beyond the cut-in, 0.36, and that it feels the load; the cut-in's pressures were not found. They are worked out as the
+other cars': front and rear at the grip together in a stop of 0.85 g. The front wheels lock first on every grip tried, from 0.5 to 1.0 of the tyres'.
+
+**A bend on a closed throttle and on the brake.** At 80 km/h on dry tarmac, the steering held still, she keeps her line at up to 0.7 g with no pedal, with
+5 and with 10 % of it.
+
+**Her balance under power.** Full throttle from a steady bend of 17.5 or 40 m, in first to fourth gear (probes run by hand on 31 December 2026).
+
+| Ground | What she does |
+|---|---|
+| Dry tarmac | she runs wide in every bend tried, also when the boost arrives in the bend; her tail stays in |
+| Half the grip, and gravel | she runs wide first; in first and second her tail comes out, past 20 degrees after 1.9 to 4.5 s. In third on the 40 m bend it stays in |
+
+On dry ground the front share decides it: with 0.30 of the torque in front, not the manual's 0.47, her tail comes out in the 17.5 m bend, with 0.10
+on the 40 m one too. The weight does not: with half of it behind she runs wide still more. These figures of the drive and the tyres are estimates:
+
+| Figure | Basis | Tried | What it moves |
+|---|---|---|---|
+| The tyres' reference load, 3000 N | estimate | 4500 N | front and rear slip angles at 0.72 g on dry tarmac 4.7 and 3.0 degrees, not 7.3 and 3.5: she still runs wide |
+| The rear differential's bias, 5 | an enthusiasts' site | 2.5, and an open one | dry: nothing to speak of; at half the grip her tail comes out with 2.5 as with 5, and stays in with an open one |
+| The viscous coupling's torque | another car's | half to twenty times | dry: nothing to speak of; at half the grip the tail comes out at much the same time |
+| The coupling's place, across the centre differential's outputs and turning at the wheels' speed | assumed: the drawing seen does not show it | five times the torque; on the propeller shaft it would have 4.2 times | as the line above |

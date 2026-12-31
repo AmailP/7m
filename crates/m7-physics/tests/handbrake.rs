@@ -673,6 +673,23 @@ fn briciola_handbrake_locks_the_rears_only() {
     );
 }
 
+/// The four-wheel-drive hatchback: her centre differential lets the rear wheels stop alone.
+#[test]
+fn grintosa_handbrake_locks_the_rears_only() {
+    check(
+        "la Grintosa",
+        &car("grintosa"),
+        &[30.0, 60.0, 100.0],
+        &Bands {
+            in_gear: 0.7,
+            clutch_down: 0.5,
+            front_slip: 0.08,
+            turn_deg: 120.0,
+            decel: (0.25, 0.55),
+        },
+    );
+}
+
 /// The big estate: shoes in small drums inside the rear discs, whose pull (assumed, her file) is less than a
 /// rear wheel under load holds off, so a straight pull need not lock both; whether it does is printed. Held here is what the parts can do.
 /// With a hand's 400 N the laden car stands on 18 %, the type-approval rule of their years (read in an extract; the later rule's 20 % is

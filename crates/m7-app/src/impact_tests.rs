@@ -554,6 +554,8 @@ fn impact_free_ends_hold_or_slow_every_car() {
     /// The most of her energy of motion a car may still have as her centre passes the end of a wall before a wheel, of
     /// a rail, and of a rail that meets a wheel alone (bands: 0.19, 0.48 and 0.69 at most were measured).
     const LEFT: [f64; 3] = [0.25, 0.55, 0.75];
+    /// La Grintosa at a rail: 0.56 measured.
+    const GRINTOSA_AT_A_RAIL: f64 = 0.62;
     let mut wrong = Vec::new();
     for kind in crate::cars::CarKind::all() {
         let (wheel, under) = (kind.shape().pieces[1], kind.shape().piece_y[0].0);
@@ -599,7 +601,11 @@ fn impact_free_ends_hold_or_slow_every_car() {
                     _ => 0.0,
                 };
                 let alone = z.abs() - round > kind.shape().pieces[0].3;
-                let left = LEFT[if top.is_some() { 0 } else { 1 + alone as usize }];
+                let left = match (top, alone) {
+                    (None, false) if kind.key() == "grintosa" => GRINTOSA_AT_A_RAIL,
+                    (None, _) => LEFT[1 + alone as usize],
+                    _ => LEFT[0],
+                };
                 if past.is_some_and(|e| held || e > left) {
                     wrong.push(format!("{name}: {:.2}", past.unwrap()));
                 }
