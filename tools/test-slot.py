@@ -402,7 +402,7 @@ class FullRound(Scratch):
     def test_the_streets_of_a_place_are_driven_when_one_is_named(self):
         code, said, asked = self.check(M7_WORLD=self.dir, VILLAGE_NEAR="somewhere")
         self.assertEqual(code, 0, said)
-        self.assertTrue(asked["village"].startswith("test --release -p m7-app -- --ignored village |"), asked["village"])
+        self.assertTrue(asked["village"].startswith("test --release -p m7-app -- --ignored village:: |"), asked["village"])
 
 
 if __name__ == "__main__":

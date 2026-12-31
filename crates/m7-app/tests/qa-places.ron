@@ -67,6 +67,7 @@
         (id: 50, at: (45.919330, 10.884140), heading: 300, metres: 200, road: "service, asphalt, ground, one way", open: true, why: "the road doubles back on itself within 2 m: the car does not get round"),
         (id: 51, at: (45.913059, 10.905559), heading: 14, metres: 11, road: "service, asphalt, tunnel, both ways", name: "Vicolo Alpino", open: true, why: "a passage under a house: a house's side stands on one side of its mouths"),
         (id: 52, at: (45.910713, 10.870583), heading: 223, metres: 77, road: "service, asphalt, tunnel, one way"),
+        (id: 106, at: (37.960925, 14.285246), heading: 336, metres: 21, road: "service, gravel, bridge, both ways"),
         (id: 53, at: (38.011484, 14.180145), heading: 3, metres: 200, road: "service, gravel, ground, both ways"),
         (id: 54, at: (45.858362, 10.920188), heading: 174, metres: 94, road: "service, gravel, ground, one way"),
         (id: 55, at: (45.870780, 10.872579), heading: 218, metres: 193, road: "service, stone, ground, both ways"),
