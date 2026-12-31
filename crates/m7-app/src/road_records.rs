@@ -502,7 +502,7 @@ pub fn today() -> String {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)
         .unwrap_or(0);
-    crate::snapshot::local_time(secs).1[..10].to_string()
+    crate::clock::local_time(secs).1[..10].to_string()
 }
 
 /// Today, from the browser's clock (UTC).

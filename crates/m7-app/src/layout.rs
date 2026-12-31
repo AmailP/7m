@@ -262,10 +262,10 @@ pub const PARKED_HALF: [f64; 2] = [0.92, 2.12];
 /// shares are the scenes' parked mix of these three kinds (`parking::Ctx::pick`: of all parked
 /// vehicles 20 % saloons, 15 % vans, 10 % sports saloons), scaled to sum to one.
 pub fn lot_vehicle(n: usize) -> Option<(crate::vehicles::VehicleKind, usize)> {
-    let u = crate::road_view::hash(n as i64, 0x107) as f64;
+    let u = crate::blend::hash(n as i64, 0x107) as f64;
     let kind = crate::vehicles::drawn(&crate::vehicles::in_the_lot(), u)?;
     let colours = kind.colours();
-    let v = crate::road_view::hash(n as i64, 0x2c1);
+    let v = crate::blend::hash(n as i64, 0x2c1);
     Some((kind, ((v * colours as f32) as usize).min(colours - 1)))
 }
 

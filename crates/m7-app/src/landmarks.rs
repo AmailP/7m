@@ -108,7 +108,7 @@ impl Planned {
 /// The chunk that a part comes and goes with, by its foot: near by it is drawn while that one is shown, and from far with
 /// that one's patch of the middle view, which is left out while it is. So it is drawn once.
 pub(crate) fn chunk_of(frame: &S2Frame, at: &Stand) -> Cell {
-    frame.cell(at.foot[0], at.foot[2], crate::world_bake::CHUNK_LEVEL)
+    frame.cell(at.foot[0], at.foot[2], crate::world_bricks::CHUNK_LEVEL)
 }
 
 /// What goes of a brick's map.
@@ -685,7 +685,8 @@ pub(crate) mod tests {
     /// The rest is the same to the bit, as all of it is without such a landmark.
     #[test]
     fn what_is_seen_from_far_stands_in_the_distant_ground() {
-        use crate::world_bake::{CHUNK_LEVEL, FINE_CELL, FINE_ROUND};
+        use crate::world_bricks::CHUNK_LEVEL;
+        use crate::world_bake::{FINE_CELL, FINE_ROUND};
         use crate::brick_pictures::Pictures;
         // (on the ridge, 40 m over the ground beside it, 22 m from where that falls)
         let d = [230.0, 400.0];
@@ -786,7 +787,7 @@ pub(crate) mod tests {
         let top = carried.parts[0].1.corners.iter().map(|p| p[1]).fold(f64::NAN, f64::max);
         assert!((top - near - 9.0).abs() < 0.05, "its top is at {top:.2}, and near by at {:.2}", near + 9.0);
         // (and the ground drawn under it from far is the same)
-        let own = patches(&b.distant(c).unwrap()).remove(&b.frame.cell(foot[0], foot[1], crate::world_bake::CHUNK_LEVEL).id()).unwrap();
+        let own = patches(&b.distant(c).unwrap()).remove(&b.frame.cell(foot[0], foot[1], crate::world_bricks::CHUNK_LEVEL).id()).unwrap();
         let there = drawn_at(&own, [foot[0] + 6.0, foot[1] + 6.0]).unwrap();
         assert!((there - near).abs() < 0.1, "the ground beside it is at {there:.2}");
         std::fs::remove_dir_all(root).unwrap();

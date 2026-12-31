@@ -187,7 +187,7 @@ pub(crate) mod tests {
         assert_eq!(kinds(&any)[6], today[0]);
         let b = crate::brick_pictures::Pictures::open_uncached(&any).unwrap();
         let q = middle(cell());
-        let c = b.frame.cell(q[0], q[1], crate::world_bake::CHUNK_LEVEL);
+        let c = b.frame.cell(q[0], q[1], crate::world_bricks::CHUNK_LEVEL);
         let o = b.chunk(c, m7_scene::picture::Kind::ChunkFull).unwrap();
         let olives = o.calls.iter().filter(|c| matches!(crate::road_view::Call::from_words(c.kind, &c.words), Some(crate::road_view::Call::Tree { tr, .. }) if tr.kind == 6)).count();
         assert!(olives > 0 && b.overrides().trees.is_empty());

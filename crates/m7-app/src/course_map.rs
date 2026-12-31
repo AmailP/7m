@@ -1633,7 +1633,7 @@ impl CourseMap {
         self.pending
             .retain(|p| self.pics.iter().any(|t| t.pic == *p));
         if self.set.is_none() {
-            let (stamp, taken) = crate::snapshot::now_stamp();
+            let (stamp, taken) = crate::clock::now_stamp();
             #[cfg(not(target_arch = "wasm32"))]
             let dir = notes::notes_dir_here();
             #[cfg(target_arch = "wasm32")]

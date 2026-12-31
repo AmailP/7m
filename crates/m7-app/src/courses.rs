@@ -1538,7 +1538,7 @@ impl Bests {
 
     /// Reads what it can: a field missing or of the wrong type is `None` (0 for
     /// `furthest`; no counts unless cones, missed and over are there; `resets` missing:
-    /// 0), and the row and the others stay; names are cleaned as the prompt cleans them (`name_prompt::clean_name`);
+    /// 0), and the row and the others stay; names are cleaned as the prompt cleans them (`driver_name::clean_name`);
     /// a file that is not JSON gives no bests.
     pub fn from_json(text: &str) -> Bests {
         let mut b = Bests::default();
@@ -1569,7 +1569,7 @@ impl Bests {
                     counts,
                     // Cleaned as a typed name is: a hand-edited file shows no 30-letter
                     // or two-line names on the cards.
-                    name: v["name"].as_str().and_then(crate::name_prompt::clean_name),
+                    name: v["name"].as_str().and_then(crate::driver_name::clean_name),
                     date: v["date"].as_str().map(str::to_string),
                     furthest: v["furthest"].as_u64().unwrap_or(0) as usize,
                 };
@@ -2857,9 +2857,9 @@ mod tests {
         let name = b.get(Place::Yard, "berta").name.unwrap();
         assert_eq!(
             Some(name.clone()),
-            crate::name_prompt::clean_name("Anna   Maria Theresa Walburga Amalia Christina")
+            crate::driver_name::clean_name("Anna   Maria Theresa Walburga Amalia Christina")
         );
-        assert!(name.chars().count() <= crate::name_prompt::NAME_MAX);
+        assert!(name.chars().count() <= crate::driver_name::NAME_MAX);
         assert!(name.starts_with("Anna Maria"));
         // Nothing left: no name.
         assert_eq!(b.get(Place::Yard, "paciosa").name, None);

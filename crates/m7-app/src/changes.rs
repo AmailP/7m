@@ -7,7 +7,7 @@
 //! of a thing takes the place of the earlier one, which is kept for as long as the replay
 //! may show it (`At`). A reader keeps the number it has read up to (`Changes::seq`).
 
-use crate::effects::Mark;
+use crate::ground_mark::Mark;
 use crate::layout::{Obstacle, ObstacleKind, Shape};
 use std::collections::{BTreeMap, VecDeque};
 

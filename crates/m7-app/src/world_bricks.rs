@@ -33,6 +33,8 @@ use std::sync::{Arc, Mutex};
 /// The bricks' S2 level (about 4.5 km): 16 of the game's felt tiles (`world::TILE_LEVEL`)
 /// each.
 pub const BRICK_LEVEL: u8 = bricks::LEVEL;
+/// The chunks' S2 level (about 270 x 230 m in Sicily).
+pub const CHUNK_LEVEL: u8 = 15;
 /// The name `World` knows a folder of bricks by (the files name no larger whole than a
 /// brick).
 pub const AREA: &str = "world";
@@ -578,7 +580,8 @@ pub(crate) mod tests {
     use crate::brick_pictures::{self, brick_pictures, Pictures};
     use crate::road_view::{self, CHUNK};
     use crate::scene::RoadScene;
-    use crate::world_bake::{self, CHUNK_LEVEL};
+    use crate::world_bricks::CHUNK_LEVEL;
+    use crate::world_bake;
     use std::collections::{BTreeMap, BTreeSet};
 
     pub(crate) fn scratch(name: &str) -> PathBuf {

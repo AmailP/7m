@@ -718,7 +718,7 @@ pub(crate) mod tests {
         // The reset key while it waits.
         let mut sim = sent();
         let deck = placement(here()).to_frame(DECK_CENTRE);
-        let goal = crate::sim::Goal::At { p: deck, yaw: Some(0.0), put: crate::cli::Where::Free };
+        let goal = crate::sim::Goal::At { p: deck, yaw: Some(0.0), put: crate::landing::Where::Free };
         sim.world_left = true;
         sim.world_place = Some(("deck".into(), goal, bevy::platform::time::Instant::now()));
         sim.reset_in_place(0);

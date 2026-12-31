@@ -2,7 +2,7 @@
 //! (`sim_car::SimCar`: physics, controller, contacts), advanced in fixed 1 ms ticks.
 //! Plain Rust (no Bevy), shared by the windowed app and the self-test.
 
-use crate::cli::Where;
+use crate::landing::Where;
 use crate::cars::CarKind;
 use crate::changes::{At, Changes, Id, Rest, What};
 use crate::cones::Cone;
@@ -481,7 +481,7 @@ impl Sim {
 
     /// What `--at`'s words ask for in this scene, and what to call it.
     fn goal(&self, at: &str) -> Result<(String, Goal), String> {
-        if let Some(c) = crate::cli::at_coords(at) {
+        if let Some(c) = crate::landing::at_coords(at) {
             let (x, z, yaw, put) = c?;
             let goal = Goal::At { p: [x, z], yaw: yaw.map(f64::to_radians), put };
             return Ok((format!("at {x:.0}, {z:.0}"), goal));
@@ -1729,7 +1729,7 @@ mod tests {
             kind: crate::layout::ObstacleKind::Rail,
         });
         sim.changes.put(Id::Node(rail.unwrap(), 0), What::Bend(0.3));
-        let mark = crate::effects::Mark {
+        let mark = crate::ground_mark::Mark {
             a: DVec3::ZERO,
             b: DVec3::X,
             half: 0.1,

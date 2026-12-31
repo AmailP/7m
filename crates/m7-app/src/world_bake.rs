@@ -25,8 +25,6 @@ use std::collections::BTreeMap;
 #[cfg(test)]
 use std::sync::Arc;
 
-/// The chunks' S2 level (about 270 x 230 m in Sicily).
-pub const CHUNK_LEVEL: u8 = 15;
 /// Depth of the skirt under a cell's ground edge [m].
 pub const SKIRT_DEPTH: f64 = 20.0;
 
@@ -582,7 +580,7 @@ impl<'a> Land<'a> {
         } else {
             crate::stream::far_base(x, z, y as f32, slope, c / 3.0, &tint)
         };
-        let jit = 0.5 + 0.5 * (road_view::hash((x / 16.0).round() as i64, (z / 16.0).round() as i64) - 0.5);
+        let jit = 0.5 + 0.5 * (crate::blend::hash((x / 16.0).round() as i64, (z / 16.0).round() as i64) - 0.5);
         let col = road_view::hillside_detail(road_view::ground_colour(base, shown, &tint, slope, y as f32, jit), base, slope, x, z, y as f32, f32::NAN);
         let v = [x, y, z, col[0] as f64, col[1] as f64, col[2] as f64, col[3] as f64];
         self.fine.map_or(v, |f| f.blended(v))
@@ -740,6 +738,7 @@ fn distant_object_here(land: &Land, f: &S2Frame, c: Cell, kind: Kind, patch_leve
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::world_bricks::CHUNK_LEVEL;
     use crate::meshes::{wx, wz};
 
     /// The made-up town (`made::town`: streets in setts and in asphalt, a square, crossings, a wall), its frame

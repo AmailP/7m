@@ -19,6 +19,7 @@
 //! through (`globe_jump`), the globe's rings (`globe`) and the records pane (`road_board`).
 
 use crate::challenge_file::{bearing_yaw, Kind, ToLocal};
+use crate::challenges::Place;
 use crate::data_file::{self, join, key, FileError, Seg};
 use serde_json::Value;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -302,6 +303,32 @@ pub fn games() -> Vec<Entry> {
 /// Where an entry lies, in a few words.
 pub fn where_text(e: &Entry) -> &str {
     if e.on_earth() { &e.ground } else { crate::scene::SceneId::Lot.label() }
+}
+
+/// The timed place of a list entry (`challenge_list`: its id is the place's key), if the
+/// game runs it: none for an entry with a box and no course yet.
+pub fn place_of(e: &Entry) -> Option<Place> {
+    let race = || crate::races::races().iter().find(|l| l.race.id == e.id).map(|l| l.place);
+    Place::LOT.into_iter().find(|p| p.key() == e.id).or_else(race)
+}
+
+/// The region of a world of bricks that holds `place`'s run, the open one before the others,
+/// its ground in memory or not: a race's (`road_course::region`), the lot's
+/// challenges' (`lot_brick::region`).
+pub fn region_of(w: &crate::world_store::World, place: Place) -> Option<String> {
+    match place.def().lot {
+        Some(_) => crate::lot_brick::region(w),
+        None => crate::road_course::region(w, &*crate::races::race(place)?),
+    }
+}
+
+/// Whether the world of bricks `w` builds the course of a list entry on the earth
+/// (a race's): one of its regions holds the whole run (`road_course::region`: bricks of
+/// its start alone do not). G's stops and an `--at` with a challenge's name land in that
+/// world, so they are judged by it, not by the ground open now.
+pub fn world_builds(e: &Entry, w: &crate::world_store::World) -> bool {
+    e.on_earth()
+        && place_of(e).is_some_and(|p| p.is_race() && region_of(w, p).is_some())
 }
 
 #[cfg(test)]

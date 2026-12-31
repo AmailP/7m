@@ -103,7 +103,7 @@ pub enum MenuOutcome {
 }
 
 /// Does `item` to the sim (the choice of car saved unless `persist` is off; an engine a
-/// car keeps saved by `cars::options::save_on_change`)
+/// car keeps saved by `cars::options::save_changed`)
 /// or to the engine sound (`audio`, absent without an audio device) and says what the menu
 /// does next. On an error the caller shows it and the menu stays: a scene that cannot be
 /// loaded, or one picked during a timed run (`course_run::scene_held`, by `runs`), changes

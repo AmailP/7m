@@ -7,6 +7,7 @@
 
 pub(crate) use crate::area_look::Tint;
 use crate::area_look::AreaLook;
+use crate::blend::{hash, mix, smooth01};
 use crate::meshes::{cylinder, MeshBuilder};
 use crate::scene::RoadScene;
 use bevy::prelude::*;
@@ -349,7 +350,7 @@ impl Tiles {
     fn beside(&self, from: [f64; 2], p: [f64; 2]) -> [f64; 2] {
         let cut = match &self.split {
             Some(sp) => {
-                let up = sp.level.saturating_sub(crate::world_bake::CHUNK_LEVEL);
+                let up = sp.level.saturating_sub(crate::world_bricks::CHUNK_LEVEL);
                 let chunk = |q: [f64; 2]| {
                     let b = self.brick(q[0], q[1]);
                     (b.0 >> up, b.1 >> up)
@@ -533,25 +534,6 @@ pub(crate) fn model_plane(g: [f64; 3]) -> [f32; 3] {
     [g[0] as f32, g[1] as f32, c as f32]
 }
 
-/// Small deterministic hash -> [0, 1).
-pub(crate) fn hash(a: i64, b: i64) -> f32 {
-    let mut h = (a as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)
-        ^ (b as u64).wrapping_mul(0xC2B2_AE3D_27D4_EB4F);
-    h ^= h >> 29;
-    h = h.wrapping_mul(0xBF58_476D_1CE4_E5B9);
-    h ^= h >> 32;
-    (h >> 40) as f32 / (1u64 << 24) as f32
-}
-
-pub(crate) fn mix(a: [f32; 4], b: [f32; 4], t: f32) -> [f32; 4] {
-    [
-        a[0] + (b[0] - a[0]) * t,
-        a[1] + (b[1] - a[1]) * t,
-        a[2] + (b[2] - a[2]) * t,
-        1.0,
-    ]
-}
-
 pub(crate) fn shade(c: [f32; 4], k: f32) -> [f32; 4] {
     [c[0] * k, c[1] * k, c[2] * k, 1.0]
 }
@@ -693,11 +675,6 @@ const STEEP_EARTH: [f32; 4] = [0.56, 0.52, 0.46, 1.0];
 /// How green a cover colour is (grass, scrub, orchard, wood: 1; sand, rock, paving: 0).
 fn greenness(base: [f32; 4]) -> f32 {
     ((base[1] - base[2] - 0.10) / 0.12).clamp(0.0, 1.0)
-}
-
-pub(crate) fn smooth01(x: f32) -> f32 {
-    let x = x.clamp(0.0, 1.0);
-    x * x * (3.0 - 2.0 * x)
 }
 
 /// How much of a hillside a face of a green cover is: 0 on flat ground (fields and the

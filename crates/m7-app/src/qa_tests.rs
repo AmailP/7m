@@ -6,7 +6,7 @@
 use crate::place::Detail;
 use crate::quality::Preset;
 use crate::setts_world_tests::Drawn;
-use crate::world_bake::CHUNK_LEVEL;
+use crate::world_bricks::CHUNK_LEVEL;
 use crate::brick_pictures::Pictures;
 use crate::world_bricks::{tests::{drive_through, nearest_thing}, BRICK_LEVEL};
 use m7_osm_format::{key, over, surface, Brick, Object};

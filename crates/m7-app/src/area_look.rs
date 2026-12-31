@@ -3,7 +3,7 @@
 //! the bare earth of steep ground, each fading in from the area's outline. `road_view` asks it as it colours the
 //! ground. What a colour decides (how much of a hillside a face is, a beach's wet band) stays the code's own colours'.
 
-use crate::road_view::{mix, smooth01};
+use crate::blend::{mix, smooth01};
 use m7_scene::placed::{Look, Tone};
 use m7_scene::s2cell::{xyz_of_latlon, Cell};
 use m7_scene::s2frame::S2Frame;
@@ -334,7 +334,7 @@ pub(crate) mod tests {
     use super::*;
     use crate::landmarks::tests::latlon;
     use crate::made::{cell, middle};
-    use crate::road_view::mix;
+    use crate::blend::mix;
     use m7_open_format::frame_of;
     use m7_scene::placed;
 

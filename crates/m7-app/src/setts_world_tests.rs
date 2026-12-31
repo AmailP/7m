@@ -7,7 +7,7 @@ use crate::feel::Feel;
 use crate::place::Detail;
 use crate::quality::Preset;
 use crate::road_view::LAYER_SETTS;
-use crate::world_bake::CHUNK_LEVEL;
+use crate::world_bricks::CHUNK_LEVEL;
 use crate::brick_pictures::Pictures;
 use crate::world_bricks::BRICK_LEVEL;
 use bevy::mesh::{Mesh, VertexAttributeValues};

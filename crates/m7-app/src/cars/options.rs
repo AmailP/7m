@@ -43,7 +43,7 @@ pub enum Holder {
     /// A part the car keeps from one choice of it to the next (`KeptParts`, held by the
     /// sim): fitted whenever the car is chosen, following what is fitted while it is
     /// driven however that changes (drawer, keys, control channel, setups), and saved
-    /// when it changes (`save_on_change`).
+    /// when it changes (`save_changed`).
     Kept,
     /// A part only in the parameters fitted (a setup keeps it): not kept beyond them,
     /// never saved.
@@ -149,7 +149,7 @@ impl CarOption {
     }
 
     /// Whether a choice in the drawer is saved there and then: a setting's is; a kept
-    /// part's is saved as it changes on the car (`save_on_change`), a fitted part's never.
+    /// part's is saved as it changes on the car (`save_changed`), a fitted part's never.
     fn saved_when_chosen(&self) -> bool {
         self.saved.is_some() && !self.holder().is_part()
     }
@@ -617,19 +617,16 @@ pub fn next_engine(kind: CarKind, cur: &str) -> &'static str {
     engines[next].0
 }
 
-/// Save a car's kept parts with its options whenever they change in a game run, however
-/// they were changed (the engine key, the drawer, the control channel, a setup loaded or
-/// reset: `Holder::Kept`). Tool runs save nothing.
-pub fn save_on_change(
-    mut sim: bevy::prelude::ResMut<crate::SimRes>,
-    choice: Option<bevy::prelude::Res<super::CarChoice>>,
-) {
+/// Save a car's kept parts with its options when they have changed in a game run (`persist`),
+/// however they were changed (the engine key, the drawer, the control channel, a setup loaded
+/// or reset: `Holder::Kept`). Tool runs save nothing.
+pub fn save_changed(car: &mut SimCar, persist: bool) {
     for kind in CarKind::all() {
-        if !take_changed(&mut sim.0.cars[0], kind) {
+        if !take_changed(car, kind) {
             continue;
         }
-        if choice.as_ref().is_some_and(|c| c.persist) {
-            if let Err(e) = save_now(kind, &sim.0.cars[0]) {
+        if persist {
+            if let Err(e) = save_now(kind, car) {
                 bevy::log::warn!("{e}");
             }
         }
@@ -813,7 +810,7 @@ mod tests {
     /// Choosing in the drawer: each option's effect, and whether the car's options are
     /// saved there and then. The city car's gear changes, paint and roof are; its tyres
     /// (a fitted part) are not. The cup hatchback's tyres and engine are not saved there
-    /// but marked changed (and saved by `save_on_change`); its livery is.
+    /// but marked changed (and saved by `save_changed`); its livery is.
     #[test]
     fn choosing_in_the_drawer() {
         let _lock = super::super::SUNROOF_TEST_LOCK
