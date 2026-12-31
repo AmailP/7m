@@ -133,7 +133,7 @@ pub fn stand(sim: &mut Sim, key: &str, run_up: f64, grade: f64) -> Sounding {
     Sounding::on(feel, gravel, x0)
 }
 
-/// The driver of the training area's `--autodrive` (`input::soft_ground`), its state its
+/// The driver of the training area's `--autodrive` (`autodrive::soft_ground`), its state its
 /// own: west from `stand` at up to 8 m/s for 5 s, 4 s weaving, then the brakes.
 #[derive(Default)]
 pub struct SoftDriver {
@@ -148,6 +148,6 @@ impl SoftDriver {
         if sim.ticks < 100 {
             self.lane = sim.cars[0].car.cg_position().z;
         }
-        crate::input::soft_ground(sim, self.lane, &mut self.feather)
+        crate::autodrive::soft_ground(sim, self.lane, &mut self.feather)
     }
 }

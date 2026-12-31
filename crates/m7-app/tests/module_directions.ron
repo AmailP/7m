@@ -13,6 +13,7 @@
         "solar",
         "store",
         // The simulation.
+        "autodrive",
         "car_files",
         "cars",
         "challenge_file",

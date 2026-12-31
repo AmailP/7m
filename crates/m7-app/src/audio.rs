@@ -1685,7 +1685,6 @@ mod tests {
         let mut td = TyreSound { params: tp.clone() }.decoder();
         let mut gd = GroundSound { params: gp.clone() }.decoder();
         let mut st = GroundState::default();
-        let _script = crate::input::the_script();
         let (mut tyre, mut ground) = (Vec::new(), Vec::new());
         let per_frame = 44_100 / 60;
         for _ in 0..(secs * 60) {
@@ -1708,13 +1707,13 @@ mod tests {
     /// came (its hash recorded from the code before them); with `$M7_FEEL_RAW` set, also
     /// written there as raw little-endian f32 stereo. The ground voices on the lot's
     /// asphalt play the rolling bed, the same sample for sample as when it came.
-    /// Ignored: the lot's autodrive keeps state in process-wide statics, so run it alone
-    /// (`--test-threads=1`).
+    /// Ignored: its hashes are of one machine's sines (not checked on another).
     #[test]
     #[ignore]
     fn lot_drive_raw() {
         let mut sim = crate::sim::Sim::new();
-        let (tyre, ground) = render_drive(&mut sim, 12, crate::input::autodrive);
+        let mut driver = crate::autodrive::Autodrive::default();
+        let (tyre, ground) = render_drive(&mut sim, 12, |s| driver.drive(s).unwrap());
         let out: Vec<u8> = tyre.iter().flat_map(|x| x.to_le_bytes()).collect();
         if let Some(path) = std::env::var_os("M7_FEEL_RAW") {
             std::fs::write(path, &out).unwrap();

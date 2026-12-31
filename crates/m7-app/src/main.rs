@@ -9,6 +9,7 @@ mod about;
 mod area_look;
 mod aside;
 mod audio;
+mod autodrive;
 #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
 mod awake;
 mod bench;
@@ -130,6 +131,7 @@ mod globe_jump;
 mod globe_shot;
 mod globe_world;
 mod ground_look;
+mod headless;
 mod help;
 mod hud;
 mod dash;
@@ -666,12 +668,6 @@ fn run(args: Vec<String>) {
     // no force feedback, a fixed quality)
     let screenshot = arg_value(&args, "--screenshot").or_else(|| arg_value(&args, "--shots"));
     let bench = bench::BenchCfg::from_args(&args);
-    if let Some(kmh) = arg_value(&args, "--bench-speed").and_then(|v| v.parse::<f64>().ok()) {
-        input::set_autodrive_kmh(kmh);
-    }
-    if let Some(name) = arg_value(&args, "--bench-road") {
-        input::set_autodrive_road(&name);
-    }
     if let Some(spec) = arg_value(&args, "--keys") {
         if let Err(e) = input::set_keys(&spec) {
             eprintln!("7m: --keys {e}");
@@ -682,7 +678,11 @@ fn run(args: Vec<String>) {
         .and_then(|v| v.parse().ok())
         .unwrap_or(240);
     let reverse_drive = args.iter().any(|a| a == "--autodrive-reverse");
-    input::set_autodrive_reverse(reverse_drive);
+    let mut driver = autodrive::Autodrive::new(
+        arg_value(&args, "--bench-road"),
+        arg_value(&args, "--bench-speed").and_then(|v| v.parse().ok()),
+        reverse_drive,
+    );
     let autodrive = args.iter().any(|a| a == "--autodrive") || reverse_drive || bench.is_some();
     let (width, height) = arg_value(&args, "--size")
         .and_then(|v| cli::size_from(&v))
@@ -695,7 +695,11 @@ fn run(args: Vec<String>) {
 
     // The car: `--car` for this run, else the saved choice (tool runs: the roadster unless
     // `--car`); a choice made in a tool run is not saved.
-    let tool_run = screenshot.is_some() || bench.is_some();
+    let headless = args
+        .iter()
+        .any(|a| a == "--headless")
+        .then(|| arg_value(&args, "--headless").and_then(|v| v.parse().ok()).unwrap_or(headless::SECONDS));
+    let tool_run = screenshot.is_some() || bench.is_some() || headless.is_some();
     let car_kind = cars::from_args(&args, tool_run);
     // A flag two cars share goes to the run's car: its value must be one of that car's.
     // (Checked here, with only the saved choice read: a refused run touches no folder.)
@@ -726,7 +730,7 @@ fn run(args: Vec<String>) {
     };
     let graphics = quality::from_args(
         &args,
-        screenshot.is_some() || bench.is_some(),
+        tool_run,
         screenshot.is_some(),
     );
     let screen = screen::Screen::from_args(&args, tool_run, screenshot.is_some());
@@ -735,6 +739,33 @@ fn run(args: Vec<String>) {
     let car_options = cars::options::all_from_args(&args, tool_run, car_kind);
     for (kind, values) in cars::CarKind::all().zip(&car_options) {
         cars::options::put_stored(kind, values);
+    }
+
+    // `--road-roughness K`: road surface roughness scale (0 = glass, 1 = as baked), set
+    // before any brick is read.
+    if let Some(v) = arg_value(&args, "--road-roughness") {
+        match v.parse::<f64>() {
+            // (`cli::check` took only numbers of 0 or more)
+            Ok(k) if k.is_finite() && k >= 0.0 => {
+                let _ = world_store::ROUGHNESS.set(k);
+            }
+            _ => {}
+        }
+    }
+
+    // `--headless [S]`: the drive alone, without the engine (`headless`).
+    if let Some(seconds) = headless {
+        let mut sim = Sim::with_settings(controls::settings::settings());
+        cars::options::start(&mut sim, car_kind, &car_options);
+        open_scene(&mut sim, &args);
+        if let Some(what) = start_at(&mut sim, &args) {
+            println!("--at: {what}");
+        }
+        if let Some((what, why)) = start_setup(&mut sim, &args) {
+            println!("--setup: {what}{}", why.map_or(String::new(), |w| format!("; {w}")));
+        }
+        let ok = headless::run(&mut sim, &mut driver, seconds, arg_value(&args, "--log").as_deref());
+        std::process::exit(if ok { 0 } else { 1 });
     }
 
     // The help: on the PC at every start (tool runs: with `--help-overlay`); on the touch
@@ -994,6 +1025,10 @@ fn run(args: Vec<String>) {
         app.add_plugins(awake::AwakePlugin);
     }
 
+    if autodrive {
+        app.insert_resource(input::AtTheWheel(driver));
+    }
+
     // Live-tuning control channel and the tuning page: closed unless `--control`,
     // `--control-port N`, `--control-lan` or `--control-key K` is given (127.0.0.1 only,
     // but for the page with `--control-lan`). `--no-control` is accepted and does nothing.
@@ -1013,33 +1048,13 @@ fn run(args: Vec<String>) {
         control::install(&mut app, &open);
     }
 
-    // `--road-roughness K`: road surface roughness scale (0 = glass, 1 = as baked), set
-    // before any brick is read.
-    if let Some(v) = arg_value(&args, "--road-roughness") {
-        match v.parse::<f64>() {
-            // (`cli::check` took only numbers of 0 or more)
-            Ok(k) if k.is_finite() && k >= 0.0 => {
-                let _ = world_store::ROUGHNESS.set(k);
-            }
-            _ => {}
-        }
-    }
-
     {
         // (The options the sim holds: who changes gear, the parts a car keeps.)
         let sim = &mut app.world_mut().resource_mut::<SimRes>().0;
         cars::options::start(sim, car_kind, &car_options);
     }
 
-    // `--scene NAME` (a known name: `cli::check`); a road scene that cannot be loaded
-    // stops the run rather than starting somewhere else.
-    if let Some(id) = arg_value(&args, "--scene").and_then(|n| scene::SceneId::parse(&n)) {
-        if id != scene::SceneId::Lot {
-            if let Err(e) = app.world_mut().resource_mut::<SimRes>().0.set_scene_for(id, arg_value(&args, "--at").as_deref()) {
-                cli::fail(&format!("--scene {}: {e}", id.key()));
-            }
-        }
-    }
+    open_scene(&mut app.world_mut().resource_mut::<SimRes>().0, &args);
 
     // `--watch-challenges`: read the list of challenges and the challenges' files again when
     // the user's copies change.
@@ -1052,50 +1067,14 @@ fn run(args: Vec<String>) {
     #[cfg(not(target_arch = "wasm32"))]
     overrides_watch::install(&mut app);
 
-    // `--at WHERE`: this run's start in this scene (`Sim::set_start`); the restart key brings
-    // the car back to it. A name the scene does not know stops the run.
-    if let Some(at) = arg_value(&args, "--at") {
-        match app.world_mut().resource_mut::<SimRes>().0.set_start(0, &at) {
-            Ok(what) => info!("--at: {what}"),
-            Err(e) => cli::fail(&format!("--at {at}: {e}")),
-        }
+    if let Some(what) = start_at(&mut app.world_mut().resource_mut::<SimRes>().0, &args) {
+        info!("--at: {what}");
     }
 
-    // `--setup NAME`: start on a saved or built-in setup (`road`, `drift`).
-    if let Some(name) = arg_value(&args, "--setup") {
-        let dir = control::default_setups_dir();
-        let mut toasts = Vec::new();
-        let world = app.world_mut();
-        let mut sim = world.resource_mut::<SimRes>();
-        let mut ctx = control::Ctx {
-            sim: &mut sim.0,
-            setups_dir: &dir,
-            toasts: &mut toasts,
-        };
-        let r = control::handle(
-            &mut ctx,
-            &serde_json::json!({"cmd": "load_setup", "name": name}),
-        );
-        if r["ok"] == true {
-            info!(
-                "--setup: loaded {name} ({})",
-                r["source"].as_str().unwrap_or("")
-            );
-            if let Some(why) = r["transfer_not_moved"].as_str() {
-                warn!("--setup: {why}");
-            }
-        } else {
-            let e = r["error"].as_str().unwrap_or("error").to_string();
-            let names = control::setup_names_for(&dir, sim.0.cars[0].kind);
-            cli::fail(&format!(
-                "--setup {name}: {e}; {}'s setups: {}",
-                sim.0.cars[0].kind.label(),
-                if names.is_empty() {
-                    "none saved".to_string()
-                } else {
-                    names.join(", ")
-                }
-            ));
+    if let Some((what, why)) = start_setup(&mut app.world_mut().resource_mut::<SimRes>().0, &args) {
+        info!("--setup: {what}");
+        if let Some(why) = why {
+            warn!("--setup: {why}");
         }
     }
     // (Options the command line set, `--setup` among them, are for this run: not saved.)
@@ -1641,6 +1620,56 @@ fn replay_row(line: &str) -> Option<(f64, RawInput, i32)> {
         ..Default::default()
     };
     Some((c[0], raw, c[10] as i32))
+}
+
+/// `--scene NAME` (a known name: `cli::check`); a road scene that cannot be loaded stops the
+/// run rather than starting somewhere else.
+fn open_scene(sim: &mut Sim, args: &[String]) {
+    let id = arg_value(args, "--scene").and_then(|n| scene::SceneId::parse(&n));
+    if let Some(id) = id.filter(|id| *id != scene::SceneId::Lot) {
+        if let Err(e) = sim.set_scene_for(id, arg_value(args, "--at").as_deref()) {
+            cli::fail(&format!("--scene {}: {e}", id.key()));
+        }
+    }
+}
+
+/// `--at WHERE`: this run's start in this scene (`Sim::set_start`); the restart key brings the
+/// car back to it. What it is; a name the scene does not know stops the run.
+fn start_at(sim: &mut Sim, args: &[String]) -> Option<String> {
+    let at = arg_value(args, "--at")?;
+    Some(sim.set_start(0, &at).unwrap_or_else(|e| cli::fail(&format!("--at {at}: {e}"))))
+}
+
+/// `--setup NAME`: start on a saved or built-in setup (`road`, `drift`). What was loaded, and
+/// what of it could not be; a name that is not there stops the run.
+fn start_setup(sim: &mut Sim, args: &[String]) -> Option<(String, Option<String>)> {
+    let name = arg_value(args, "--setup")?;
+    let dir = control::default_setups_dir();
+    let mut toasts = Vec::new();
+    let mut ctx = control::Ctx {
+        sim: &mut *sim,
+        setups_dir: &dir,
+        toasts: &mut toasts,
+    };
+    let r = control::handle(
+        &mut ctx,
+        &serde_json::json!({"cmd": "load_setup", "name": name}),
+    );
+    if r["ok"] != true {
+        let e = r["error"].as_str().unwrap_or("error");
+        let names = control::setup_names_for(&dir, sim.cars[0].kind);
+        cli::fail(&format!(
+            "--setup {name}: {e}; {}'s setups: {}",
+            sim.cars[0].kind.label(),
+            if names.is_empty() {
+                "none saved".to_string()
+            } else {
+                names.join(", ")
+            }
+        ));
+    }
+    let what = format!("loaded {name} ({})", r["source"].as_str().unwrap_or(""));
+    Some((what, r["transfer_not_moved"].as_str().map(str::to_string)))
 }
 
 fn replay(path: &str, aids: bool) {
