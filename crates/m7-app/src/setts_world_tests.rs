@@ -8,7 +8,8 @@ use crate::place::Detail;
 use crate::quality::Preset;
 use crate::road_view::LAYER_SETTS;
 use crate::world_bake::CHUNK_LEVEL;
-use crate::world_bricks::{Bricks, BRICK_LEVEL};
+use crate::brick_pictures::Pictures;
+use crate::world_bricks::BRICK_LEVEL;
 use bevy::mesh::{Mesh, VertexAttributeValues};
 use m7_scene::format::surf;
 use m7_scene::s2cell::Cell;
@@ -18,7 +19,7 @@ use m7_scene::SceneTerrain;
 use std::collections::{BTreeMap, HashMap};
 
 /// The regions of the tests' folder of bricks, if there is one.
-pub(crate) fn regions() -> Option<(std::path::PathBuf, Vec<Bricks>)> {
+pub(crate) fn regions() -> Option<(std::path::PathBuf, Vec<Pictures>)> {
     let Some(at) = std::env::var_os("M7_WORLD") else {
         eprintln!("*** SKIPPED: no bricks (M7_WORLD) ***");
         return None;
@@ -26,7 +27,7 @@ pub(crate) fn regions() -> Option<(std::path::PathBuf, Vec<Bricks>)> {
     // (`M7_WORLD` holds the format's folder)
     let at = std::path::PathBuf::from(at);
     let root = crate::world_fetch::version_root(&at);
-    let all = Bricks::regions_uncached(&root).unwrap();
+    let all = Pictures::regions_uncached(&root).unwrap();
     Some((root, all))
 }
 
@@ -135,7 +136,7 @@ struct Floors {
     high: Vec<([i64; 2], f64)>,
 }
 
-fn floors(b: &Bricks, brick: Cell) -> Floors {
+fn floors(b: &Pictures, brick: Cell) -> Floors {
     let f = &b.frame;
     let mut out = Floors::default();
     let full = b.full(brick).unwrap();
@@ -198,7 +199,7 @@ fn floors(b: &Bricks, brick: Cell) -> Floors {
 fn every_tunnels_floor_reaches_its_lining() {
     let Some((_, regions)) = regions() else { return };
     // (a few bricks at a time: each draws its own chunks, once)
-    let bricks: Vec<(&Bricks, Cell)> = regions.iter().flat_map(|b| b.brick_cells().into_iter().filter_map(Cell::from_id).map(move |c| (b, c))).collect();
+    let bricks: Vec<(&Pictures, Cell)> = regions.iter().flat_map(|b| b.brick_cells().into_iter().filter_map(Cell::from_id).map(move |c| (b, c))).collect();
     let next = std::sync::atomic::AtomicUsize::new(0);
     let all: Vec<Floors> = std::thread::scope(|sc| {
         let work = || std::iter::from_fn(|| bricks.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed))).map(|(b, c)| floors(b, *c)).collect::<Vec<_>>();

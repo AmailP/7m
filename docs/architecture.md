@@ -262,7 +262,7 @@ flowchart TB
     subgraph views["Views (Bevy plugins, egui)"]
         direction LR
         v1["world · road_view · scenery_view<br/>rails_view (guard rails as bent)<br/>pushed_view (parked cars moved)<br/>structures_view · junction_view<br/>training/circuit/yard/course views · sky<br/>dusk (the night over the day's light)<br/>engine_fixes (three faults of the engine's<br/>drawing, mended from outside)"]
-        v3["stream: 256 m chunks on<br/>worker threads, far field<br/>place (a chunk cut in bricks,<br/>near and mid detail)<br/>choice · sight (what each view shows<br/>and what casts in it)<br/>origin · view_place · meshes"]
+        v3["stream: 256 m chunks on<br/>worker threads, far field<br/>place (a chunk cut in bricks,<br/>near and mid detail)<br/>brick_pictures (a region's pictures,<br/>near and from far)<br/>choice · sight (what each view shows<br/>and what casts in it)<br/>origin · view_place · meshes"]
         v4["car_view · vehicles<br/>lamps (the cars' lights, said by the<br/>model files; assets/beams, lamps.json)<br/>lamp_supply (what feeds them: the engine<br/>is read, nothing goes back to it)<br/>opening_roof (moves the roof that a model<br/>file has, and its daylight)<br/>parking"]
         v6["model_export · glb · models<br/>model_contract · model_car<br/>model_extras (what a file says<br/>beside its shapes)<br/>(car models as GLB files, written<br/>by --export-models, read by --models)<br/>model_files (the cars' from their<br/>folders; people, compiled in)<br/>overrides · tree_models (the trees' models<br/>of a set of bricks)<br/>area_look (the ground's colours by<br/>area, of the same files)<br/>region_trees (which trees grow where,<br/>of the same files, for the join)<br/>region_ground (which ground is of what<br/>kind, of the same files, for the join)<br/>figure · figure_contract<br/>(the people in the cars: read,<br/>checked and seated)<br/>landmark_models · placed (a landmark's<br/>parts at their places)"]
         v5["course_map (its camera, course and notes)<br/>hud · instruments · dash · minimap · help<br/>drawer · effects · camera · views<br/>course_run · run_hud · name_prompt<br/>ghost (the best run, recorded and raced)<br/>start_arrow (the run HUD, its start<br/>and the way to it)<br/>try_card (the Try this card,<br/>on qr::card_frame)<br/>records_pane · road_board<br/>(the challenges and their halls of fame)<br/>esc (one Esc stack, the quit card,<br/>a card's own pause)"]
@@ -465,11 +465,18 @@ Points that hold the design together:
   shape in code. The lot and every picture that is not of a set's bricks never enter that scope. `overrides_watch` looks at
   the folder once a second and has a changed file read again; `overrides::generation` then makes the view read
   its chunks anew, each staying until its successor is there. The bricks stay joined.
+- **The world is driven without its pictures.** `World` (`world_store`) keeps the felt tiles round the car and takes the list of
+  those that exist from the set (`Bricks::has_ground`); no ground waits for a picture. `brick_pictures::Pictures` keeps what is
+  drawn of a region: the chunks of the last bricks made ready to draw, and the middle and far views, read the nearest first by two
+  threads of their own while driving, more while a picture waits, round the places it is told every frame (`Pictures::tend`). `world_view` shows them and `globe_ahead`
+  has them read before a jump; both ask for the store of a region (`brick_pictures::of`), so what one read the other has. When a
+  view takes a region up, its first picture waits until what is seen from far round the car was read, or until some of it could
+  not be, which is asked for again; a run without a picture reads none of it.
 - **The ground's colours by area reach the shading by the thread that builds.** `area_look` takes them from the places' files `overrides::Places` has
-  read (`Areas`, the same for every region) and lays them in a region's metres (`AreaLook`). `Bricks::drawing` and `World`'s distant objects are built with it in force for
+  read (`Areas`, the same for every region) and lays them in a region's metres (`AreaLook`). `brick_pictures` builds the near and the distant ground with it in force for
   their thread (`road_view::with_area_look`); there a place is asked once (`tint_at`), and `ground_colour` takes the code's colour, which decides, and the one shown. The lot and a scene of no set never enter that scope.
-  Whatever keeps ground that is drawn has the look's stamp: `Bricks`' pictures in their keys, the world's middle and far objects beside them. When
-  `overrides::generation` moves, `WorldView` asks for its chunks again, and `World::renew` has a thread of its own look at the distant ground again, so that no tile waits for it. The main thread asks for that number alone.
+  Whatever keeps ground that is drawn has the look's stamp: the pictures of the chunks in their keys, the middle and far objects beside them. When
+  `overrides::generation` moves, `WorldView` asks for its chunks again, and `Pictures::renew` has a thread of its own look at the distant ground again, so that nothing else waits for it. The main thread asks for that number alone.
 - **Which trees grow where is the join's to say, and reaches it beside the bricks.** `m7_scene::tree_rules` reads the rules and the lists, `overrides::Places` keeps
   them, `region_trees` has them in a region's metres (as `region_ground` has the areas of a kind of ground, which `Folders::base` and `Folders::coarse`
   give to the join, for a brick and its neighbours alike), and `Folders::brick` gives those that reach a brick to `join::Base::with_trees`. They are asked for with the
@@ -498,9 +505,9 @@ Points that hold the design together:
   `join::left_open`), and a place whose every house of the map went takes no open ones instead. `Region::stood` seats each part on the ground of the brick that holds its foot, and gives that brick its obstacles.
   `world_store` adds them to the layout as it does a brick's, and holds the car until those near it are there. `landmarks_view` draws the parts
   whose feet lie in one chunk as one mesh while that chunk is shown: not in the bricks' pictures, which keep one normal a triangle. A part its place's file calls `shown: Always` is
-  seen from far too: `Bricks::carried` puts its lighter triangles into the middle view's ground, in the patch of the same chunk, and that patch and those round it
+  seen from far too: `Pictures::carried` puts its lighter triangles into the middle view's ground, in the patch of the same chunk, and that patch and those round it
   on 8 m cells of the brick's measured heights (`world_bake::Carried`). The patch is left out exactly while the chunk is shown, so the part is drawn once at every distance, with no draw
-  of its own from far. No middle object waits for this, as the near ground is known by them: each is made without, and `World::renew`'s thread looks at it again. The two parts of the folder never name each
+  of its own from far. No middle object waits for this, as a model may be long in coming: each is made without, and `Pictures::renew`'s thread looks at it again. The two parts of the folder never name each
   other: what goes for which landmark is worked out from where they lie ([the plan](superpowers/plans/2026-12-29-landmarks-in-the-world.md)).
 - **A figure is a file held to a contract.** `figure_contract` is one table: a figure's
   pieces and the least and most of each measure. `figure` reads any file of `people/` against
@@ -762,17 +769,16 @@ Points that hold the design together:
   folder and area). From the moment a place is chosen `globe_ahead::Ahead` reads what the jump
   will need, beside the car's world: the area opened on a thread of its own
   (`World::open_for`) or, in the area open already, the place kept beside the car's
-  (`World::keep_round`), then the pictures round the landing point (`world_view::ReadAhead`,
-  which leaves them in the bricks' own caches). Enter hands that world over
+  (`World::keep_round`), with what is seen from far there (`Pictures::keep_round`), then the pictures round
+  the landing point (`world_view::ReadAhead`, which leaves them in the region's `Pictures`). Enter hands that world over
   (`world_store::take_in`) and the dive starts once `world_view` has drawn it. Every read of an open world goes by its own folder
   (`world_store::read_object` → `world_fetch::fetched_at`).
   The globe lists a folder of scene bricks through the same door
   (`globe_world::list` → `world_bricks::regions` → `list_bricks`): every brick's tiles,
   on this disk, as squares of one colour. Close in `globe::map` draws a map over them: it asks the regions' two folders for the far ground and the maps
   (`world_folders::Folders::read_far`, `read_far_map`, `read_map`) on threads of its own, holds them apart from the game's, and joins them in memory alone, `map::picture` the ground and
-  `map::lines` the roads and houses; `map::stream` says each frame what the view needs and what is let go. `World` and `world_view` read such a folder
-  through `world_bricks::of`, which builds the felt tiles, the pictures (the split chunk
-  builder of `world_bake`) and the distant views from the bricks. A race on the roads is a file (`races`), its place in the table of timed places taken as it is read (`challenges::Place::race`); each record notes the scene it was set
+  `map::lines` the roads and houses; `map::stream` says each frame what the view needs and what is let go. `World` reads such a folder
+  through `world_bricks::area`, which cuts the felt tiles out of the bricks. A race on the roads is a file (`races`), its place in the table of timed places taken as it is read (`challenges::Place::race`); each record notes the scene it was set
   on. A player's scenes are the lot and the world (`SceneId::ALL`). The list of challenges (`challenge_list`) is read by three parts: the course's marks
   (`course_view::course_marks`, each line, sign, flag
   and post once its own ground is in memory; the start boxes by

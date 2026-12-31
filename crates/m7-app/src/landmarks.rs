@@ -686,13 +686,13 @@ pub(crate) mod tests {
     #[test]
     fn what_is_seen_from_far_stands_in_the_distant_ground() {
         use crate::world_bake::{CHUNK_LEVEL, FINE_CELL, FINE_ROUND};
-        use crate::world_bricks::Bricks;
+        use crate::brick_pictures::Pictures;
         // (on the ridge, 40 m over the ground beside it, 22 m from where that falls)
         let d = [230.0, 400.0];
         let c = cell();
         let open = |name: &str, seat: &str| {
             let root = country_with_mill(name, d, seat, &[]);
-            (Bricks::open_uncached(&root).unwrap(), root)
+            (Pictures::open_uncached(&root).unwrap(), root)
         };
         let (near, r0) = open("far-near", "Ground");
         assert!(near.carries_nothing(c) && near.carries(c) == Ok(0));
@@ -763,7 +763,7 @@ pub(crate) mod tests {
     /// foot without a height would leave nothing of it to be seen.
     #[test]
     fn a_landmark_in_a_hole_of_the_survey_is_seen_from_far() {
-        use crate::world_bricks::Bricks;
+        use crate::brick_pictures::Pictures;
         let (c, d) = (cell(), [150.0, 90.0]);
         let m = middle(c);
         let foot = [m[0] + d[0], m[1] + d[1]];
@@ -779,7 +779,7 @@ pub(crate) mod tests {
         ground.posts.v.iter_mut().filter(|v| **v != m7_open_format::NONE).for_each(|v| *v += 500);
         let root = crate::world_folders::set_of("far-hole", crate::world_folders::with_villages(map), ground);
         put_mill(&root, d, "Ground, shown: Always", &[]);
-        let b = Bricks::open_uncached(&root).unwrap();
+        let b = Pictures::open_uncached(&root).unwrap();
         let near = b.full(c).unwrap().landmarks[0].at.foot[1];
         assert!((near - 35.0).abs() < 0.1, "near by it stands at {near:.2}");
         let carried = b.carried(c).unwrap().unwrap();
@@ -795,10 +795,10 @@ pub(crate) mod tests {
     /// The brick that holds the foot has the part, on its own ground; the one beside it knows of it in plan alone.
     #[test]
     fn a_part_is_seated_by_the_brick_of_its_foot() {
-        use crate::world_bricks::Bricks;
+        use crate::brick_pictures::Pictures;
         for (seat, name) in [("Ground", "mill-on-the-ground"), ("Height(431.5)", "mill-at-a-height")] {
             let root = country_with_mill(name, [150.0, 90.0], seat, &[]);
-            let b = Bricks::open_uncached(&root).unwrap();
+            let b = Pictures::open_uncached(&root).unwrap();
             let full = b.full(cell()).unwrap();
             let [mill] = &full.landmarks[..] else { panic!("{} landmarks", full.landmarks.len()) };
             let m = middle(cell());

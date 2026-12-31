@@ -1,9 +1,11 @@
 //! The look of the ground by area (`area_look`) on a made-up set of bricks: the pictures of a brick and the distant
-//! ground. It lies under `world_bricks`, whose pictures it reads.
+//! ground. It lies under `brick_pictures`, whose pictures it reads.
 
 use super::*;
+use std::path::{Path, PathBuf};
 use crate::made::{cell, middle};
 use crate::near::EXACT_HERE;
+use crate::world_bake::FAR_LEVEL;
 use m7_osm_format::land;
 
 /// A made-up brick with ten kinds of land in strips 60 m wide from its middle to the east, over ground that is level
@@ -28,7 +30,7 @@ pub(crate) fn striped(name: &str) -> PathBuf {
 }
 
 /// The felt tile of the strips.
-fn tile(b: &Bricks) -> Cell {
+fn tile(b: &Pictures) -> Cell {
     let m = middle(cell());
     b.frame.cell(m[0] + 300.0, m[1] + 300.0, TILE_LEVEL)
 }
@@ -40,7 +42,7 @@ fn colours<'a>(all: impl Iterator<Item = &'a MeshObject>) -> (u64, usize) {
 }
 
 /// A tile's pictures with their records drawn, as the game draws them.
-fn drawn_tile(b: &Bricks, low: bool) -> Vec<MeshObject> {
+fn drawn_tile(b: &Pictures, low: bool) -> Vec<MeshObject> {
     let origin = world_bake::build_origin(&b.frame, tile(b));
     let mut all: Vec<MeshObject> = b.chunks(tile(b), low).unwrap().values().cloned().collect();
     all.iter_mut().for_each(|o| assert_eq!(world_bake::expand(o, origin), 0));
@@ -55,7 +57,7 @@ const BEFORE: [(u64, usize); 4] = [(0xa4ac_3601_a4ea_f262, 0x17_e4dc), (0x61da_c
 #[test]
 fn without_a_look_the_ground_is_as_it_was() {
     let root = striped("look-none");
-    let b = Bricks::open_uncached(&root).unwrap();
+    let b = Pictures::open_uncached(&root).unwrap();
     let near = [false, true].map(|low| colours(drawn_tile(&b, low).iter()));
     let far = [cell(), cell().parent(FAR_LEVEL)].map(|c| colours([b.distant(c).unwrap()].iter()));
     let now = [near[0], near[1], far[0], far[1]];
@@ -95,7 +97,7 @@ fn level(all: &[MeshObject], k: usize) -> [usize; 2] {
 fn a_bricks_ground_has_the_areas_colour() {
     let root = striped("look-red");
     put(&root, "all.ron", &all_of("FF0000"));
-    let b = Bricks::open_uncached(&root).unwrap();
+    let b = Pictures::open_uncached(&root).unwrap();
     for low in [false, true] {
         let [n, red] = level(&drawn_tile(&b, low), 0);
         assert!(n > 1000 && red == n, "low {low}: {red} of {n}");
@@ -109,7 +111,7 @@ fn a_bricks_ground_has_the_areas_colour() {
 fn a_changed_colour_is_drawn_without_a_new_start() {
     let root = striped("look-changed");
     put(&root, "all.ron", &all_of("FF0000"));
-    let b = Bricks::open_uncached(&root).unwrap();
+    let b = Pictures::open_uncached(&root).unwrap();
     let (first, ready) = (b.chunks(tile(&b), true).unwrap(), b.drawn(cell()).unwrap());
     crate::overrides::tests::round_model(&root, [0.8, 0.0, 0.8, 1.0]);
     assert_eq!(crate::overrides::look_again(&root), Ok(true));
@@ -134,7 +136,7 @@ fn a_changed_colour_is_drawn_without_a_new_start() {
 fn a_square_begun_under_the_look_before_is_not_read() {
     let root = striped("look-late-square");
     put(&root, "all.ron", &all_of("FF0000"));
-    let b = Bricks::open_uncached(&root).unwrap();
+    let b = Pictures::open_uncached(&root).unwrap();
     let (d, c, red) = (b.drawn(cell()).unwrap(), tile(&b), b.look());
     put(&root, "all.ron", &all_of("0000FF"));
     assert_eq!(crate::overrides::look_again(&root), Ok(true));
@@ -152,7 +154,7 @@ fn an_area_elsewhere_gives_a_region_no_look() {
     let root = striped("look-elsewhere");
     let far = [[10.0, 10.0], [10.0, 10.1], [10.1, 10.1]];
     put(&root, "far.ron", &text(&[entry("far", "\"rock\": \"FF0000\"", 0.0, &far)]));
-    let b = Bricks::open_uncached(&root).unwrap();
+    let b = Pictures::open_uncached(&root).unwrap();
     assert!(b.look().is_none() && !b.overrides().look.is_empty());
     std::fs::remove_dir_all(root).unwrap();
 }
@@ -164,7 +166,7 @@ fn an_area_elsewhere_gives_a_region_no_look() {
 fn one_colour_for_another_changes_nothing_else() {
     let root = striped("look-exchanged");
     put(&root, "all.ron", &all_of("C00000"));
-    let b = Bricks::open_uncached(&root).unwrap();
+    let b = Pictures::open_uncached(&root).unwrap();
     for low in [false, true] {
         put(&root, "all.ron", &all_of("C00000"));
         let _ = crate::overrides::look_again(&root);
@@ -205,7 +207,7 @@ fn the_made_up_meadow_is_blue() {
     let mid = [0.5 * (sw[0] + ne[0]), 0.5 * (sw[1] + ne[1])];
     let [with, without] = ["M7_MADE_UP", "M7_MADE_UP_UNCOLOURED"].map(|set| {
         let root = PathBuf::from(std::env::var(set).expect(set));
-        let b = of(&root, Cell::of_latlon(mid[0], mid[1], BRICK_LEVEL)).unwrap();
+        let b = of(&crate::world_bricks::of(&root, Cell::of_latlon(mid[0], mid[1], BRICK_LEVEL)).unwrap());
         let p = b.frame.local_of(xyz(mid));
         let tile = b.frame.cell(p[0], p[1], TILE_LEVEL);
         let origin = world_bake::build_origin(&b.frame, tile);
@@ -274,7 +276,7 @@ fn what_an_area_costs() {
     let root = crate::world_fetch::home().expect("M7_WORLD: a set of bricks");
     let at: Vec<f64> = std::env::var("M7_AT").expect("M7_AT").split(',').map(|v| v.parse().unwrap()).collect();
     let brick = Cell::of_latlon(at[0], at[1], BRICK_LEVEL);
-    let b = of(&root, brick).unwrap();
+    let b = of(&crate::world_bricks::of(&root, brick).unwrap());
     let t = Instant::now();
     b.full(brick).unwrap();
     println!("the brick joined: {:.0} ms", t.elapsed().as_secs_f64() * 1e3);

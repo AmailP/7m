@@ -1269,7 +1269,7 @@ mod tests {
         let f = fetcher(&server, &scratch("grove-far-cache"), BIG);
         let home = f.home();
         beside(f);
-        let b = crate::world_bricks::Bricks::open_uncached(&home).unwrap();
+        let b = crate::brick_pictures::Pictures::open_uncached(&home).unwrap();
         assert!(b.distant_in(c, &None, None).is_ok());
         let e = b.carries(c).unwrap_err();
         assert!(e.contains(late[1]) && !e.contains(late[0]), "{e}");
@@ -1322,7 +1322,7 @@ mod tests {
         let f = fetcher(&server, &scratch("mill-far"), BIG);
         let home = f.home();
         beside(f);
-        let b = crate::world_bricks::Bricks::open_uncached(&home).unwrap();
+        let b = crate::brick_pictures::Pictures::open_uncached(&home).unwrap();
         assert!(b.distant_in(c, &None, None).is_ok());
         assert!(b.carries(c).unwrap_err().contains("503") && b.carried(c).is_err());
         server.routes.lock().unwrap().clear();

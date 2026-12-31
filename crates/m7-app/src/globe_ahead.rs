@@ -12,6 +12,7 @@
 //! touched: Enter asks to go ([`Ahead::go`]), and the jump begins once all of it is there
 //! (`globe_jump::ask`). What cannot be read is said on the globe, which stays as it is.
 
+use crate::brick_pictures::{self, Pictures};
 use crate::globe::{Globe, GlobeTiles};
 use crate::globe_jump::{ground_is_there, landing, Jump, ROAD_REACH};
 use crate::layout::Layout;
@@ -38,22 +39,26 @@ pub struct Place {
     pub heading: Option<f64>,
 }
 
-/// A world kept round the place chosen, until it is let go of.
+/// A world and its pictures kept round the place chosen, until they are let go of.
 struct Kept {
     w: Arc<World>,
+    pictures: Arc<Pictures>,
     p: [f64; 2],
 }
 
 impl Kept {
     fn round(w: Arc<World>, p: [f64; 2]) -> Kept {
+        let pictures = brick_pictures::of(w.region());
         w.keep_round(Some(p));
-        Kept { w, p }
+        pictures.keep_round(Some(p));
+        Kept { w, pictures, p }
     }
 }
 
 impl Drop for Kept {
     fn drop(&mut self) {
         self.w.keep_round(None);
+        self.pictures.keep_round(None);
     }
 }
 
@@ -71,6 +76,8 @@ pub struct Ahead {
     chosen: Option<(Place, Instant, Step)>,
     /// Enter was pressed, and when: the jump begins once all is there.
     go: Option<Instant>,
+    /// The pictures of the place gone to last: the view takes them over as it shows that world.
+    gone_to: Option<Arc<Pictures>>,
     /// The obstacles of a world that is not the car's (made anew when it becomes that).
     layout: Layout,
 }
@@ -97,7 +104,8 @@ impl Ahead {
         };
         let begun = match before {
             Some((_, _, Step::Ground(k) | Step::Pictures(k, _) | Step::Ready(k))) => {
-                let w = k.w.clone();
+                // (its pictures too stay until the next place has them)
+                let (w, _pictures) = (k.w.clone(), k.pictures.clone());
                 drop(k);
                 Self::begin(&place, Some(w))
             }
@@ -147,11 +155,14 @@ impl Ahead {
         };
         // (the store's loaders ask nothing by themselves, and the game holds still)
         if let Step::Ground(k) | Step::Pictures(k, _) | Step::Ready(k) = &*step {
-            match sim.world.as_ref().is_some_and(|w| Arc::ptr_eq(w, &k.w)) {
-                true if replay => false,
-                true => k.w.pump(sim.ground_place(), &mut sim.layout),
-                false => k.w.pump(k.p, &mut self.layout),
-            };
+            // (half the machine reads the pictures, as `ReadAhead`)
+            let half = std::thread::available_parallelism().map_or(1, |n| n.get() / 2).max(brick_pictures::READERS);
+            let own = sim.world.as_ref().is_some_and(|w| Arc::ptr_eq(w, &k.w));
+            if !(own && replay) {
+                let (p, layout) = if own { (sim.ground_place(), &mut sim.layout) } else { (k.p, &mut self.layout) };
+                k.w.pump(p, layout);
+                k.pictures.tend(&[p], half);
+            }
         }
         let next = match std::mem::replace(step, Step::Failed) {
             Step::Opening(r) => {
@@ -165,7 +176,7 @@ impl Ahead {
             }
             Step::Ground(k) => match k.w.lost(k.p, ROAD_REACH, TRIES) {
                 Some(why) => Err(format!("the ground there could not be read: {why}")),
-                None if !ground_is_there(&k.w, there, k.p) || !k.w.mids_near(k.p) => Ok(Step::Ground(k)),
+                None if !ground_is_there(&k.w, there, k.p) || !k.pictures.there(k.p) => Ok(Step::Ground(k)),
                 None => {
                     // (where the jump will put the car: `globe_jump::land`)
                     let on_road = place.heading.is_none().then(|| landing(&k.w, k.p, None)).flatten();
@@ -174,7 +185,7 @@ impl Ahead {
                         None => k.w.no_ground(k.p).map_or(Ok(k.p), Err),
                     }
                     .map(|q| {
-                        let r = ReadAhead::start(&k.w, q);
+                        let r = ReadAhead::start(&k.w, k.pictures.clone(), q);
                         Step::Pictures(k, r)
                     })
                     .map_err(|why| format!("no ground to drive on there: {why}"))
@@ -214,6 +225,11 @@ impl Ahead {
         Some(missing.map(|c| c.parent(crate::world_bricks::BRICK_LEVEL)).collect::<BTreeSet<_>>().len())
     }
 
+    /// The view holds these pictures itself now.
+    pub fn taken_over(&mut self, shown: &Arc<Pictures>) {
+        self.gone_to.take_if(|p| Arc::ptr_eq(p, shown));
+    }
+
     /// Enter was pressed and all is there: the jump asked for, its world the open one.
     /// None: not yet.
     pub fn set_off(&mut self, sim: &mut crate::sim::Sim, jump: &mut Jump, now: f64) -> Option<Result<(), String>> {
@@ -224,7 +240,7 @@ impl Ahead {
         let Some((place, since, Step::Ready(k))) = self.chosen.take() else {
             return None;
         };
-        *self = Ahead::default();
+        *self = Ahead { gone_to: Some(k.pictures.clone()), ..Ahead::default() };
         crate::world_store::take_in(k.w.clone());
         let done = crate::globe_jump::ask(sim, jump, &place.root, place.latlon, place.heading, now);
         bevy::log::info!(
@@ -300,6 +316,8 @@ mod tests {
         assert!(ahead.set_off(&mut sim, &mut jump, 0.0).is_none() && !jump.pending(), "Enter at once: it waits");
         wait(&mut ahead, &mut sim, &there).unwrap();
         assert_eq!((sim.scene_gen, sim.ground_place()), before, "the car moved while the ground was read");
+        let Some((_, _, Step::Ready(k))) = &ahead.chosen else { panic!("not ready") };
+        assert!(k.pictures.there(k.p) && !k.pictures.of_level(crate::world_bake::MID_LEVEL).is_empty(), "ready without what is seen from far");
         let car = sim.world.clone().unwrap();
         assert!(car.ready_near(before.1), "the car's ground was let go of");
 
@@ -318,6 +336,17 @@ mod tests {
         let w = sim.world.clone().unwrap();
         assert!(!Arc::ptr_eq(&w, &car));
         assert!(ground_is_there(&w, &there, sim.ground_place()) && sim.world_place.is_none(), "put down on ground read already");
+        // What is seen from far there is in memory for the view's first frame, held by nobody but what went there.
+        let pictures = brick_pictures::of(w.region());
+        assert!(!pictures.of_level(crate::world_bake::MID_LEVEL).is_empty(), "read again for the view");
+        let left = Arc::downgrade(&pictures);
+        drop(pictures);
+        ahead.taken_over(&brick_pictures::of(w.region()));
+        let t0 = Instant::now();
+        while left.strong_count() > 0 {
+            assert!(t0.elapsed().as_secs() < 120, "held on to once the view has them");
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
         assert!(apart(standing(&mut sim).unwrap(), north) < ROAD_REACH);
         std::fs::remove_dir_all(&base).ok();
     }

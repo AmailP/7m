@@ -1237,9 +1237,12 @@ mod tests {
             assert_eq!(two.header(c).unwrap().world.frame, two.header(nine).unwrap().world.frame);
         }
         let w = crate::world_store::World::open(&root, None).unwrap();
-        assert_eq!(w.far_objects().iter().map(|o| o.cell).collect::<BTreeSet<_>>(), seen);
+        let pictures = crate::brick_pictures::of(w.region());
+        pictures.read_now([w.directory.start[0], w.directory.start[1]]);
+        let fars = pictures.of_level(crate::world_bake::FAR_LEVEL);
+        assert_eq!(fars.iter().map(|o| o.cell).collect::<BTreeSet<_>>(), seen);
         let b = m7_scene::world::grow(f.bbox(brick), 1000.0);
-        for o in w.far_objects() {
+        for o in fars {
             let of = o.parts.iter().filter(|p| p.group == 0).flat_map(|p| &p.pos).map(|v| [v[0] as f64 + o.reference[0], v[1] as f64, v[2] as f64 + o.reference[2]]);
             let past: Vec<f64> = of.filter(|v| v[0] < b[0] || v[0] > b[1] || v[2] < b[2] || v[2] > b[3]).map(|v| v[1]).collect();
             assert!(o.parts.iter().flat_map(|p| p.pos.iter().flatten()).all(|v| v.is_finite()), "{}: a corner without a height", o.cell.token());
@@ -1265,7 +1268,7 @@ mod tests {
         let files = [11, 9].into_iter().flat_map(|l| std::fs::read_dir(root.join(format!("{}/{l}", m7_osm_format::FOLDER))).unwrap());
         let mut objects: Vec<Object> = files.map(|f| Object::from_bytes(&std::fs::read(f.unwrap().path()).unwrap()).unwrap()).collect();
         let mut maps: Vec<Option<Brick>> = objects.iter().map(|o| (o.kind == Kind::Map).then(|| Brick::read(o).unwrap())).collect();
-        // (another name that sorts as the old one does: the signs' numbers follow the names' order)
+        // (another name that sorts as the old one does)
         let known = maps.iter().flatten().flat_map(|m| m.texts.iter().chain(m.places.iter().map(|p| &p.name))).cloned();
         let known: Vec<String> = known.collect::<std::collections::BTreeSet<_>>().into_iter().collect();
         let other = |n: &mut String| *n = if n.is_empty() { String::new() } else { format!("{:05}", known.binary_search(n).unwrap()) };
@@ -1289,13 +1292,15 @@ mod tests {
         // What a brick is made of, its names left out, and the names on its signs.
         let made = |b: &Bricks, c: Cell| {
             let full = b.full(c).unwrap();
-            let (s, look) = (&full.scene, &full.look);
+            let (s, look) = (&full.scene, crate::scenery_view::Look::of(&full.scene));
+            use m7_scene::format::prop::{NAME_SIGN, TOWN_IN, TOWN_OUT};
+            let signs = s.props.iter().filter(|p| matches!(p.kind, TOWN_IN | TOWN_OUT | NAME_SIGN) && p.value >= 0.0);
+            let names: Vec<String> = signs.filter_map(|p| s.places.get(p.value as usize)).map(|p| p.name.clone()).collect();
             let (mut roads, mut structures) = (s.roads.clone(), s.structures.clone());
             roads.iter_mut().for_each(|r| r.name.clear());
             structures.iter_mut().for_each(|g| g.name.clear());
             let things = (s.buildings.clone(), s.walls.clone(), s.trees.clone(), s.props.clone());
-            let look_of = (look.buildings.clone(), look.trees.clone(), look.porches.clone());
-            ((roads, structures), things, look_of, format!("{:?}", full.parked), look.places.clone())
+            ((roads, structures), things, look, format!("{:?}", full.parked), names)
         };
         let (mut bricks, mut signs, mut wrong) = (0, 0, Vec::new());
         for (b, r) in regions.iter().zip(&renamed) {
@@ -1306,7 +1311,7 @@ mod tests {
                     wrong.push(format!("{}: other {what}", c.token()));
                 }
                 assert_eq!(x.4.len(), y.4.len());
-                signs += x.4.iter().zip(&y.4).filter(|(p, q)| p.1 != q.1).count();
+                signs += x.4.iter().zip(&y.4).filter(|(p, q)| p != q).count();
                 bricks += 1;
             }
         }

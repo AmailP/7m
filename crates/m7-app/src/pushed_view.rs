@@ -333,7 +333,7 @@ mod tests {
         use m7_scene::picture::Kind;
         let (map, ground) = crate::parking::tests::village();
         let root = crate::world_folders::set_of("parked-held", map, ground);
-        let bricks = crate::world_bricks::Bricks::open_uncached(&root).unwrap();
+        let bricks = crate::brick_pictures::Pictures::open_uncached(&root).unwrap();
         let f = bricks.frame;
         let parked = bricks.full(crate::made::cell()).unwrap().parked.clone();
         assert!(parked.len() > 5, "{} parked", parked.len());

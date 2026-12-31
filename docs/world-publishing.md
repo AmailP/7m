@@ -324,7 +324,7 @@ Built (20 December 2026, on `feat/world-scene-viewer`, which holds this branch).
 
 - `world_store::read_object(root, rel)` fetches (`Fetcher::get`) when `root` is a
   download's cache, and reads a baked folder as it is otherwise. `World::open` opens
-  the folder's bricks by their index and lists (`world_bricks::of`).
+  the folder's bricks by their index and lists (`world_bricks::area`).
 - `--baked-url` and `M7_WORLD` mean the same everywhere (1.1): a folder or an http(s)
   address, read in its version folder, or a zip of scene bricks. The user data folder's world is the cache,
   `scenes/world/v12/`.

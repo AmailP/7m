@@ -13,7 +13,7 @@ use super::*;
 use crate::place::{Area, Chosen};
 use crate::quality::Preset;
 use crate::world_bake::{CHUNK_LEVEL, FAR_LEVEL, LAKE_GROUP, MID_LEVEL};
-use crate::world_bricks::Bricks;
+use crate::brick_pictures::Pictures;
 use m7_scene::world::TILE_LEVEL;
 
 const STEP: f64 = 10.0;
@@ -97,7 +97,7 @@ where
     out.into_inner().unwrap()
 }
 
-fn chunk_of(b: &Bricks, c: Cell, cut: bool) -> Chunk {
+fn chunk_of(b: &Pictures, c: Cell, cut: bool) -> Chunk {
     let origin = crate::world_bake::build_origin(&b.frame, c);
     let (at, whole) = whole_read(b, b.chunk(c, Kind::ChunkLow).unwrap(), origin, &c.token());
     let flat = |bb: Aabb| {
@@ -131,7 +131,7 @@ fn chunk_of(b: &Bricks, c: Cell, cut: bool) -> Chunk {
     )
 }
 
-fn distant_of(b: &Bricks, c: Cell) -> Distant {
+fn distant_of(b: &Pictures, c: Cell) -> Distant {
     let o = b.distant(c).unwrap();
     let patches = o.parts.first().map_or(Vec::new(), |p| {
         let of = |&(from, n, id): &(u32, u32, u64)| {
@@ -155,7 +155,7 @@ fn distant_of(b: &Bricks, c: Cell) -> Distant {
 }
 
 /// The most triangles `low` draws from a car on the roads within `reach` of `middle`, and from where.
-fn most(b: &Bricks, middle: [f64; 2], reach: f64) -> (usize, String) {
+fn most(b: &Pictures, middle: [f64; 2], reach: f64) -> (usize, String) {
     let off = |a: [f64; 2], c: [f64; 2]| (a[0] - c[0]).hypot(a[1] - c[1]);
     let about = |p: [f64; 2], r: f64| [p[0] - r, p[0] + r, p[1] - r, p[1] + r];
     // The cars: each way along every road, `STEP` apart (a road two bricks hold, once).
@@ -318,7 +318,7 @@ fn low_keeps_its_budget_in_the_made_up_places() {
         ("town", crate::world_folders::town()),
         ("country", crate::world_folders::country()),
     ] {
-        let regions = Bricks::regions_uncached(root).unwrap();
+        let regions = Pictures::regions_uncached(root).unwrap();
         let (n, words) = most(&regions[0], middle, 1500.0);
         println!("low, the made-up {name}: {words}");
         assert!(
@@ -339,7 +339,7 @@ fn low_counts_the_landmarks() {
         if !mill {
             std::fs::remove_dir_all(root.join("overrides")).unwrap();
         }
-        let (n, words) = most(&Bricks::open_uncached(&root).unwrap(), middle, 300.0);
+        let (n, words) = most(&Pictures::open_uncached(&root).unwrap(), middle, 300.0);
         std::fs::remove_dir_all(root).unwrap();
         println!("{words}");
         (n, words)
@@ -355,7 +355,7 @@ fn low_counts_the_landmarks() {
 fn low_keeps_its_budget_round_real_places() {
     let near = std::env::var("LOW_NEAR").expect("LOW_NEAR: names of places in the bricks of M7_WORLD");
     let regions =
-        Bricks::regions_uncached(&crate::world_fetch::home().expect("a set of bricks")).unwrap();
+        Pictures::regions_uncached(&crate::world_fetch::home().expect("a set of bricks")).unwrap();
     let mut over = Vec::new();
     for name in near.split(';') {
         let at = regions

@@ -25,12 +25,14 @@ const NEVER_REACHED: &[(&str, &str, &str)] = &[
         "start",
         "only with the force feedback on, which `main` leaves off there (`FfbPlugin::enabled`)",
     ),
+    ("m7-app/brick_pictures.rs", "read_now", WORLD),
+    ("m7-app/brick_pictures.rs", "renew", WORLD),
+    ("m7-app/brick_pictures.rs", "tend", WORLD),
     ("m7-app/globe_ahead.rs", "begin", AHEAD),
     ("m7-app/world_fetch.rs", "*", DOWNLOAD),
     ("m7-app/world_store.rs", "open_round", WORLD),
     ("m7-app/world_store.rs", "pump_round", WORLD),
     ("m7-app/world_store.rs", "read_round", WORLD),
-    ("m7-app/world_store.rs", "renew", WORLD),
     ("m7-app/world_view.rs", "start", WORLD),
 ];
 

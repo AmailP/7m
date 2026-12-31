@@ -12,6 +12,7 @@ mod audio;
 #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
 mod awake;
 mod bench;
+mod brick_pictures;
 #[cfg(test)]
 mod browser_tests;
 mod camera;
