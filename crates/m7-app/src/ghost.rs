@@ -632,7 +632,7 @@ fn draw(
     ghosts: Res<Ghosts>,
     runs: Res<Runs>,
     sim: Res<SimRes>,
-    rewind: Res<crate::telemetry::Rewind>,
+    rewind: Res<crate::replay::Rewind>,
     drawn_as: Res<car_view::DrawnAs>,
     mut drawn: Query<(Entity, &mut Drawn, &mut Shown)>,
     parts: Query<(Entity, &CarVisual)>,
@@ -1008,7 +1008,7 @@ mod tests {
         app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
             .init_asset::<Mesh>()
             .init_asset::<StandardMaterial>()
-            .init_resource::<crate::telemetry::Rewind>();
+            .init_resource::<crate::replay::Rewind>();
         // (The renderer's own plugin does this in the game.)
         app.register_required_components::<Mesh3d, Visibility>();
         let mut sim = crate::sim::Sim::new();

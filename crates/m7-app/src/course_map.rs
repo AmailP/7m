@@ -965,7 +965,7 @@ fn apply_open(
     mut commands: Commands,
     cams: Query<(Entity, &ViewId), (With<MainCamera>, With<CamState>)>,
     mut sim: ResMut<crate::SimRes>,
-    rewind: Res<crate::telemetry::Rewind>,
+    rewind: Res<crate::replay::Rewind>,
     gfx: Option<Res<crate::quality::Graphics>>,
     mut runs: ResMut<crate::course_run::Runs>,
     (mut ui, time, mut exit): (
@@ -2578,7 +2578,7 @@ pub(crate) mod tests {
             w.init_resource::<ViewPlace>();
             w.init_resource::<crate::drawer::DrawerModel>();
             w.resource_mut::<crate::drawer::DrawerModel>().open = true;
-            w.init_resource::<crate::telemetry::Rewind>();
+            w.init_resource::<crate::replay::Rewind>();
             w.init_resource::<crate::control::ControlUi>();
             w.init_resource::<Time>();
             w.insert_resource(crate::course_run::Runs::for_tests());
@@ -2836,7 +2836,7 @@ pub(crate) mod tests {
             let mut w = world(m);
             w.init_resource::<crate::view_place::ViewPlace>();
             w.init_resource::<crate::drawer::DrawerModel>();
-            w.init_resource::<crate::telemetry::Rewind>();
+            w.init_resource::<crate::replay::Rewind>();
             w.init_resource::<crate::control::ControlUi>();
             w.init_resource::<Time>();
             w.insert_resource(crate::course_run::Runs::for_tests());
@@ -3249,7 +3249,7 @@ pub(crate) mod tests {
             let mut w = world(CourseMap::default());
             w.init_resource::<crate::view_place::ViewPlace>();
             w.init_resource::<crate::drawer::DrawerModel>();
-            w.init_resource::<crate::telemetry::Rewind>();
+            w.init_resource::<crate::replay::Rewind>();
             w.init_resource::<crate::control::ControlUi>();
             w.init_resource::<Time>();
             w.insert_resource(crate::course_run::Runs::for_tests());

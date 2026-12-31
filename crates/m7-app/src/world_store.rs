@@ -1472,7 +1472,8 @@ pub(crate) mod tests {
     /// the car shown are read on either side, and round the live car again on resume.
     #[test]
     fn a_replay_across_a_far_reset_reads_its_bricks() {
-        use crate::telemetry::{drive, Act, Rewind};
+        use crate::replay::{Act, Rewind};
+        use crate::telemetry::drive;
         let &Far { root: ref dir, there, .. } = far_world();
         let w = Arc::new(World::open(dir, None).unwrap());
         let mut sim = world_sim(&w);

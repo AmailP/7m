@@ -198,6 +198,7 @@ mod esc;
 mod records_pane;
 mod region_ground;
 mod region_trees;
+mod replay;
 mod rewind;
 mod place;
 /// Made-up places, joined from a made-up map and ground: what the tests drive, look at and hit.
@@ -1330,7 +1331,7 @@ fn step_physics(
     mut sim: ResMut<SimRes>,
     seat: Res<controls::Seat>,
     flags: Res<UiFlags>,
-    rewind: Res<telemetry::Rewind>,
+    rewind: Res<replay::Rewind>,
     mut rate: ResMut<PhysRate>,
     mut log_timer: Local<f64>,
     mut recorder: ResMut<Recorder>,

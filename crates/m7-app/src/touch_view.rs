@@ -206,7 +206,7 @@ pub fn fit_hud(
     mut ui_scale: ResMut<UiScale>,
     mut roots: Query<(&ViewId, &HudRoot, &mut Node)>,
     // (Inserted by `TelemetryPlugin`; absent where only the touch layer is built.)
-    rewind: Option<Res<crate::telemetry::Rewind>>,
+    rewind: Option<Res<crate::replay::Rewind>>,
     touch_menu: Option<Res<crate::touch_menu::TouchMenu>>,
 ) {
     let k = hud_scale(true, mode.layout.screen.y);
@@ -1030,7 +1030,7 @@ mod tests {
     fn fit_hud_lifts_the_bottom_panels_over_the_replay_bar() {
         let mut app = app();
         app.init_resource::<UiScale>()
-            .insert_resource(crate::telemetry::Rewind::default())
+            .insert_resource(crate::replay::Rewind::default())
             .add_systems(Update, fit_hud.before(draw_overlay));
         spawn_hud_roots(&mut app);
         app.update();
@@ -1041,7 +1041,7 @@ mod tests {
         assert!(replay.dials.1 > driving.dials.1);
         assert_eq!(root(&mut app, HudRoot::Dials).bottom, px(driving.dials.1));
         app.world_mut()
-            .resource_mut::<crate::telemetry::Rewind>()
+            .resource_mut::<crate::replay::Rewind>()
             .active = true;
         app.update();
         assert_eq!(root(&mut app, HudRoot::Dials).bottom, px(replay.dials.1));
@@ -1050,7 +1050,7 @@ mod tests {
         assert_eq!(root(&mut app, HudRoot::TopBar).top, px(driving.top_bar.2));
         // Back to driving: back down.
         app.world_mut()
-            .resource_mut::<crate::telemetry::Rewind>()
+            .resource_mut::<crate::replay::Rewind>()
             .active = false;
         app.update();
         assert_eq!(root(&mut app, HudRoot::Dials).bottom, px(driving.dials.1));
@@ -1066,7 +1066,7 @@ mod tests {
         menu.open(&mut flags);
         app.insert_resource(menu);
         app.world_mut()
-            .resource_mut::<crate::telemetry::Rewind>()
+            .resource_mut::<crate::replay::Rewind>()
             .active = true;
         app.update();
         assert_eq!(root(&mut app, HudRoot::Dials).bottom, px(driving.dials.1));

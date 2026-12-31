@@ -85,7 +85,7 @@ mod tests {
         w.init_resource::<Assets<StandardMaterial>>();
         w.init_resource::<Assets<Image>>();
         w.init_resource::<crate::setts_view::Look>();
-        w.init_resource::<crate::telemetry::Rewind>();
+        w.init_resource::<crate::replay::Rewind>();
         // Whether a corner is of the first model's colour, or of the second's.
         let red = |c: &[f32; 4]| c[0] > 0.3 && c[1] == 0.0 && c[0] == c[2];
         let blue = |c: &[f32; 4]| c[2] > 0.3 && c[0] == 0.0 && c[1] == 0.0;

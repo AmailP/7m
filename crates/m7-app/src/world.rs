@@ -2545,7 +2545,7 @@ pub struct SkyFill;
 #[allow(clippy::type_complexity)]
 fn update_cones(
     sim: Res<SimRes>,
-    rewind: Res<crate::telemetry::Rewind>,
+    rewind: Res<crate::replay::Rewind>,
     runs: Res<crate::course_run::Runs>,
     look: Option<Res<ConeLook>>,
     mut materials: ResMut<Assets<StandardMaterial>>,

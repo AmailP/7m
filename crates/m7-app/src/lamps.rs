@@ -730,7 +730,7 @@ const SLIPS_RPM: f64 = 30.0;
 fn set_lamps(
     sim: Res<SimRes>,
     dusk: Res<Dusk>,
-    rewind: Res<crate::telemetry::Rewind>,
+    rewind: Res<crate::replay::Rewind>,
     view: Res<ViewSettings>,
     mut fed: Local<Vec<Option<(CarKind, Filament)>>>,
     mut last: Local<f64>,
@@ -754,7 +754,7 @@ fn set_lamps(
     // turns now.)
     fed.resize(sim.0.cars.len(), None);
     // They follow the time that is shown: they stand still in a pause and go as fast as a replay.
-    let shown = match rewind.shown_of(crate::telemetry::RECORDED_CAR) {
+    let shown = match rewind.shown_of(crate::replay::RECORDED_CAR) {
         Some(_) => rewind.head.t,
         None => sim.0.ticks as f64 * crate::sim::DT,
     };
@@ -1035,7 +1035,7 @@ mod tests {
         let mut w = World::new();
         w.insert_resource(SimRes(sim));
         w.insert_resource(Dusk { sun_deg });
-        w.init_resource::<crate::telemetry::Rewind>();
+        w.init_resource::<crate::replay::Rewind>();
         w.init_resource::<ViewSettings>();
         w.init_resource::<Assets<Mesh>>();
         w.init_resource::<Assets<StandardMaterial>>();
@@ -1081,7 +1081,7 @@ mod tests {
             let mut w = World::new();
             w.insert_resource(SimRes(sim));
             w.insert_resource(Dusk { sun_deg: -60.0 });
-            w.init_resource::<crate::telemetry::Rewind>();
+            w.init_resource::<crate::replay::Rewind>();
             w.init_resource::<ViewSettings>();
             w.init_resource::<Assets<Mesh>>();
             w.init_resource::<Assets<StandardMaterial>>();
@@ -1382,7 +1382,7 @@ mod tests {
             w.insert_resource(SimRes(sim));
             let dusk = Dusk { sun_deg: -60.0 };
             w.insert_resource(Dusk { sun_deg: -60.0 });
-            w.init_resource::<crate::telemetry::Rewind>();
+            w.init_resource::<crate::replay::Rewind>();
             w.init_resource::<ViewSettings>();
             w.init_resource::<Assets<Mesh>>();
             w.init_resource::<Assets<StandardMaterial>>();

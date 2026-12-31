@@ -1,7 +1,8 @@
 //! Replay buffer for pause / rewind: one compact snapshot per rendered frame (up to
 //! 60 Hz, last 5 minutes), enough to redraw the car exactly (chassis pose, wheel poses,
 //! suspension link end points) plus the telemetry channels the panel plots and the driver
-//! inputs. Plain Rust on Bevy's math types (no ECS); the Bevy side lives in `telemetry`.
+//! inputs. Plain Rust on Bevy's math types (no ECS); `replay` keeps the
+//! recording and the cursor in it, and `telemetry` records and draws the plots.
 //!
 //! The chassis position is stored in world coordinates (f64), so recorded frames survive
 //! moves of the render origin unchanged: the car shown is placed at (world - origin) at

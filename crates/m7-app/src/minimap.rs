@@ -63,7 +63,7 @@ fn spawn(
 
 /// Every map looks down on its car, at its mode's span.
 fn look(
-    (sim, rewind): (Res<crate::SimRes>, Res<crate::telemetry::Rewind>),
+    (sim, rewind): (Res<crate::SimRes>, Res<crate::replay::Rewind>),
     touch: Option<Res<crate::touch_view::TouchMode>>,
     players: Views,
     mut maps: Query<(&ViewId, &Follows, &MinimapMode, &mut Picture)>,
@@ -126,7 +126,7 @@ mod tests {
         let mut w = World::new();
         w.init_resource::<Assets<Image>>();
         w.insert_resource(crate::SimRes(crate::sim::Sim::new()));
-        w.insert_resource(crate::telemetry::Rewind::default());
+        w.insert_resource(crate::replay::Rewind::default());
         let n = crate::views::MAX;
         for k in 0..n {
             w.spawn((MainCamera, ViewId(k)));

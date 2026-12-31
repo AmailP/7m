@@ -71,7 +71,7 @@ fn update(
     time: Res<Time<Real>>,
     window: Query<&Window, With<PrimaryWindow>>,
     flags: Res<crate::UiFlags>,
-    rewind: Res<crate::telemetry::Rewind>,
+    rewind: Res<crate::replay::Rewind>,
     seat: Res<crate::controls::Seat>,
     sim: Res<crate::SimRes>,
     // (The seat's controls are not read while the map or the globe is flown.)
@@ -150,7 +150,7 @@ mod tests {
                 frozen: true,
                 help: false,
             })
-            .init_resource::<crate::telemetry::Rewind>()
+            .init_resource::<crate::replay::Rewind>()
             .init_resource::<crate::controls::Seat>()
             .insert_resource(crate::SimRes(crate::sim::Sim::new()))
             .add_message::<GamepadAxisChangedEvent>()

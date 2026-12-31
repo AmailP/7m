@@ -719,7 +719,7 @@ pub(crate) fn setup_style(ctx: &egui::Context) {
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn drawer_ui(
     mut contexts: EguiContexts,
-    tele: Res<crate::telemetry::Rewind>,
+    plots: Res<crate::telemetry::Panel>,
     mut model: ResMut<DrawerModel>,
     mut sim: ResMut<SimRes>,
     mut cui: ResMut<ControlUi>,
@@ -802,8 +802,8 @@ pub(crate) fn drawer_ui(
     let mut toasts = Vec::new();
     if model.open {
         // Above the HUD's bottom row, which sits above the telemetry panel when it is open.
-        let height = if tele.panel_h > 0.0 {
-            (screen.height() - TOP - BOTTOM - tele.panel_h).max(150.0)
+        let height = if plots.height > 0.0 {
+            (screen.height() - TOP - BOTTOM - plots.height).max(150.0)
         } else {
             (screen.height() - TOP - BOTTOM).max(260.0)
         };

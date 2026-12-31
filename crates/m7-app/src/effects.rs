@@ -379,7 +379,7 @@ fn setup_effects(
 fn skid_marks(
     mut sim: ResMut<SimRes>,
     flags: Res<crate::UiFlags>,
-    rewind: Res<crate::telemetry::Rewind>,
+    rewind: Res<crate::replay::Rewind>,
     mut skids: ResMut<Skids>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut scene: Local<u32>,

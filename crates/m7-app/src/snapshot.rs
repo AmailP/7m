@@ -263,7 +263,7 @@ pub(crate) fn snapshot_system(
     (keys, capture): (Res<ButtonInput<KeyCode>>, Res<UiCapture>),
     sim: Res<SimRes>,
     (rate, gfx): (Res<crate::PhysRate>, Res<crate::quality::Graphics>),
-    (rewind, wheel): (Res<crate::telemetry::Rewind>, Res<crate::wheel::WheelState>),
+    (rewind, wheel): (Res<crate::replay::Rewind>, Res<crate::wheel::WheelState>),
     q_cam: Query<(&ViewId, &Transform, &Projection, &CamState), With<MainCamera>>,
     views: ViewCams,
     window: Query<&Window, With<bevy::window::PrimaryWindow>>,
