@@ -672,7 +672,7 @@ pub fn roll_pitch_deg(q: Quat) -> (f32, f32) {
 
 fn update_incline(
     sim: Res<crate::SimRes>,
-    rewind: Res<crate::telemetry::Rewind>,
+    rewind: Res<crate::replay::Rewind>,
     views: Views,
     mut q: ParamSet<(
         Query<(&ViewId, &mut UiTransform), With<BallRoll>>,

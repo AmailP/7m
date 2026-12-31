@@ -544,7 +544,7 @@ pub(crate) fn windowless_as(kind: crate::cars::CarKind, drawn: DrawnAs) -> App {
         // (What the game's visibility plugin gives every mesh: the body modes act on it.)
         .register_required_components::<Mesh3d, Visibility>();
     app.init_resource::<ViewSettings>()
-        .init_resource::<crate::telemetry::Rewind>()
+        .init_resource::<crate::replay::Rewind>()
         // (Sixty frames a second whatever the machine does: what eases is the same each run.)
         .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
             std::time::Duration::from_micros(16_667),
@@ -664,7 +664,7 @@ fn live_view(car: &SimCar) -> View {
 /// The simulation's drawn cars: as recorded at the cursor while replaying, else as they are.
 fn show_cars(
     sim: Res<SimRes>,
-    rewind: Res<crate::telemetry::Rewind>,
+    rewind: Res<crate::replay::Rewind>,
     mut q: Query<(&SimCarOf, &mut Shown)>,
 ) {
     for (of, mut shown) in &mut q {
@@ -1359,7 +1359,7 @@ mod tests {
             .init_asset::<StandardMaterial>()
             .init_resource::<ViewSettings>()
             .init_resource::<DrawnAs>()
-            .init_resource::<crate::telemetry::Rewind>()
+            .init_resource::<crate::replay::Rewind>()
             .add_systems(Startup, spawn_car)
             .add_systems(Update, (respawn_car, show_cars, update_car, update_arms, update_frame, update_cabin, update_dials, update_sunroof, apply_body_mode).chain());
         let mut sim = Sim::new();

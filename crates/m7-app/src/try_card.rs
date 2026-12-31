@@ -64,7 +64,7 @@ pub fn card_ui(
     mut card: ResMut<TryCard>,
     capture: Res<crate::UiCapture>,
     // (Absent where only this card is built.)
-    rewind: Option<Res<crate::telemetry::Rewind>>,
+    plots: Option<Res<crate::telemetry::Panel>>,
     touch: Option<Res<crate::touch_view::TouchMode>>,
 ) -> Result {
     if !card.shown {
@@ -73,7 +73,7 @@ pub fn card_ui(
     let ctx = contexts.ctx_mut()?.clone();
     let place = Place::on(
         ctx.content_rect().size(),
-        rewind.map_or(0.0, |r| r.panel_h),
+        plots.map_or(0.0, |p| p.height),
         touch.is_some_and(|t| t.enabled),
     );
     let (_, clicked) = show(&ctx, &card, &place);

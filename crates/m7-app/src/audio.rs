@@ -1461,7 +1461,7 @@ fn feed(
     tyre: Res<TyreAudio>,
     ground: Res<GroundAudio>,
     flags: Res<crate::UiFlags>,
-    rewind: Res<crate::telemetry::Rewind>,
+    rewind: Res<crate::replay::Rewind>,
     time: Res<Time>,
     mut st: Local<GroundState>,
 ) {

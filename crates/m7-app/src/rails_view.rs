@@ -447,7 +447,7 @@ const GAP: f64 = 0.1;
 pub(crate) fn bend_rails(
     sim: Res<crate::SimRes>,
     time: Res<Time>,
-    rewind: Res<crate::telemetry::Rewind>,
+    rewind: Res<crate::replay::Rewind>,
     mut seen: Local<(u64, At)>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut commands: Commands,
@@ -962,7 +962,7 @@ pub(crate) mod tests {
         let mut app = App::new();
         app.insert_resource(crate::SimRes(sim))
             .init_resource::<Time>()
-            .init_resource::<crate::telemetry::Rewind>()
+            .init_resource::<crate::replay::Rewind>()
             .init_resource::<Assets<Mesh>>()
             .add_systems(Update, bend_rails);
         let spawn = |app: &mut App, key| {
@@ -987,7 +987,7 @@ pub(crate) mod tests {
         };
         let replay = |app: &mut App, t: Option<f64>| {
             use crate::rewind::{Frame, Pose, NCH};
-            let mut r = app.world_mut().resource_mut::<crate::telemetry::Rewind>();
+            let mut r = app.world_mut().resource_mut::<crate::replay::Rewind>();
             let p = Pose {
                 p: Vec3::ZERO,
                 q: Quat::IDENTITY,
@@ -1128,7 +1128,7 @@ pub(crate) mod tests {
         let mut app = App::new();
         app.insert_resource(crate::SimRes(sim))
             .init_resource::<Time>()
-            .init_resource::<crate::telemetry::Rewind>()
+            .init_resource::<crate::replay::Rewind>()
             .init_resource::<Assets<Mesh>>()
             .add_systems(Update, bend_rails);
         let ids = [beside, key, beside].map(|k| {

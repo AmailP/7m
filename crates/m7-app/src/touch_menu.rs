@@ -420,7 +420,7 @@ pub fn touch_menu_ui(
     choice: Res<crate::cars::CarChoice>,
     time: Res<Time>,
     mut cap: ResMut<UiCapture>,
-    tele: Res<crate::telemetry::Rewind>,
+    plots: Res<crate::telemetry::Panel>,
     pads: Query<&Gamepad>,
     mut scenes: Local<Vec<SceneId>>,
     // (Absent without an audio device.)
@@ -473,10 +473,10 @@ pub fn touch_menu_ui(
     }
     let screen = ctx.content_rect();
     // Above the telemetry panel while it is open (its plots are drawn over egui).
-    let free = screen.height() - tele.panel_h;
+    let free = screen.height() - plots.height;
     let mut picked = None;
     egui::Area::new(egui::Id::new("touch_menu"))
-        .anchor(egui::Align2::CENTER_CENTER, [0.0, -tele.panel_h / 2.0])
+        .anchor(egui::Align2::CENTER_CENTER, [0.0, -plots.height / 2.0])
         .order(egui::Order::Foreground)
         .show(&ctx, |ui| {
             // (Corner radius and margin: the look, a little rounder and roomier than the
@@ -632,7 +632,7 @@ pub fn replay_bar_shows(touch: bool, replaying: bool, menu_open: bool, help: boo
 /// is still active until the next frame's recording step ends it).
 pub fn replay_bar_wanted(
     touch: bool,
-    rw: &crate::telemetry::Rewind,
+    rw: &crate::replay::Rewind,
     menu: &TouchMenu,
     help: &TouchHelp,
     flags: &UiFlags,
@@ -674,7 +674,7 @@ pub fn replay_bar_ui(
     menu: Res<TouchMenu>,
     touch_help: Res<TouchHelp>,
     mut flags: ResMut<UiFlags>,
-    mut rw: ResMut<crate::telemetry::Rewind>,
+    mut rw: ResMut<crate::replay::Rewind>,
     mut cap: ResMut<UiCapture>,
     prompt: Res<crate::name_prompt::NamePrompt>,
 ) -> Result {
@@ -683,8 +683,8 @@ pub fn replay_bar_ui(
     if !replay_bar_wanted(mode.enabled, &rw, &menu, &touch_help, &flags) || prompt.is_open() {
         return Ok(());
     }
+    use crate::replay::Act;
     use crate::rewind::SPEEDS;
-    use crate::telemetry::Act;
     let ctx = contexts.ctx_mut()?.clone();
     let bar = crate::touch::replay_bar(&mode.layout, mode.insets);
     // The frame's margin, as above and below the items.
@@ -1814,13 +1814,13 @@ mod tests {
 
     #[test]
     fn replay_bar_stays_hidden_in_the_frame_the_menu_or_help_closes() {
-        let mut rw = crate::telemetry::Rewind::default();
+        let mut rw = crate::replay::Rewind::default();
         let mut f = flags(false);
         // The menu opens and pauses; the next frame's recording step starts the replay.
         let mut menu = TouchMenu::default();
         let help = TouchHelp::default();
         menu.open(&mut f);
-        rw.enter(true);
+        rw.enter();
         assert!(
             !replay_bar_wanted(true, &rw, &menu, &help, &f),
             "menu over it"
@@ -1839,7 +1839,7 @@ mod tests {
         f.help = true;
         help.apply(&mut f);
         assert!(f.paused);
-        rw.enter(true);
+        rw.enter();
         f.help = false;
         assert!(
             !replay_bar_wanted(true, &rw, &menu, &help, &f),
@@ -1852,7 +1852,7 @@ mod tests {
         // A replay the player asked for (PAUSE): the bar shows.
         let help = TouchHelp::default();
         let mut f = flags(true);
-        rw.enter(true);
+        rw.enter();
         assert!(replay_bar_wanted(true, &rw, &menu, &help, &f));
         // The help over the replay and closed again: it shows once more.
         let mut help = help;

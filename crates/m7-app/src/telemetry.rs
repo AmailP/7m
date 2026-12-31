@@ -23,7 +23,8 @@ use crate::controls::driver::in_use;
 use crate::controls::players::players;
 use crate::controls::{bindings, Function};
 use crate::keymap::fixed_label;
-use crate::rewind::{self, ch, Frame, Playhead, Pose, Ring, View, NCH, NLINK};
+use crate::replay::{Act, Cut, Rewind, SNAP_S, WAIT_MOVED_M};
+use crate::rewind::{self, ch, Frame, Pose, View, NCH, NLINK};
 use crate::sim::Sim;
 use crate::{SimRes, UiCapture, UiFlags};
 use bevy::prelude::*;
@@ -42,345 +43,86 @@ pub struct TelemetryPlugin {
 
 impl Plugin for TelemetryPlugin {
     fn build(&self, app: &mut App) {
-        app.insert_resource(Rewind {
-            panel_open: self.open,
-            window_s: self.window_s,
-            ..default()
-        })
-        .insert_resource(AutoRewind {
-            at: self.rewind_at,
-            frame: 0,
-        })
-        .add_systems(
-            Update,
-            replay_keys
-                .in_set(crate::Stage::Input)
-                .after(crate::input::act),
-        )
-        .add_systems(
-            Update,
-            record_and_replay
-                .in_set(crate::Stage::Physics)
-                .after(crate::step_physics),
-        )
-        .add_systems(
-            EguiPrimaryContextPass,
-            telemetry_ui.before(crate::drawer::drawer_ui),
-        );
+        app.init_resource::<Rewind>()
+            .insert_resource(Panel {
+                open: self.open,
+                window_s: self.window_s,
+                ..default()
+            })
+            .insert_resource(AutoRewind {
+                at: self.rewind_at,
+                frame: 0,
+            })
+            .add_systems(
+                Update,
+                replay_keys
+                    .in_set(crate::Stage::Input)
+                    .after(crate::input::act),
+            )
+            .add_systems(
+                Update,
+                record_and_replay
+                    .in_set(crate::Stage::Physics)
+                    .after(crate::step_physics),
+            )
+            .add_systems(
+                EguiPrimaryContextPass,
+                telemetry_ui.before(crate::drawer::drawer_ui),
+            );
     }
 }
 
 /// Plot windows offered [s].
 pub const WINDOWS: [f64; 3] = [10.0, 30.0, 60.0];
-/// A cursor move larger than this re-initialises the chase camera instead of easing [s].
-const SNAP_S: f64 = 0.25;
 /// Key repeat for frame stepping: delay and rate.
 const REPEAT_DELAY: f32 = 0.35;
 const REPEAT_HZ: f32 = 30.0;
 
-/// The car recorded and replayed: player 1's. (One buffer for now: a later step of the
-/// split screen gives each car its own.)
-pub const RECORDED_CAR: usize = 0;
-
-/// How long play waits at a place for its ground to be read, and the return to the live car
-/// for that car's [s], before they go on over the far field. Assumed, not measured: long
-/// enough for a slow machine's chunks; a brick that cannot be fetched must not stop the
-/// replay for good.
-const GROUND_WAIT: f64 = 10.0;
-/// How far the live car may be moved while it waits for its ground before its new place
-/// has the whole wait [m]. Design choice, assumed: a waiting car stands still, so any move
-/// beyond a few centimetres of float is a Go, a jump or a reset.
-const WAIT_MOVED_M: f64 = 1.0;
-
-/// Why the recording starts where it does: what it cannot be replayed across.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Cut {
-    /// Another car: the frames before are another model's.
-    Car,
-    /// Another scene, or the scene read again: the frames before are another ground's.
-    Scene,
-}
-
-impl Cut {
-    /// "since the car changed".
-    pub fn since(self) -> &'static str {
-        match self {
-            Cut::Car => "since the car changed",
-            Cut::Scene => "since the scene changed",
-        }
-    }
-}
-
-/// Recorder, replay cursor and panel state.
+/// What the plots alone know of themselves.
 #[derive(Resource)]
-pub struct Rewind {
-    pub ring: Ring,
-    pub head: Playhead,
-    /// Replaying (the sim is paused).
-    pub active: bool,
-    /// The car at the cursor while replaying (`None` when live or nothing is recorded).
-    pub view: Option<View>,
-    /// The camera should jump to the shown car this frame instead of easing.
-    pub snap_camera: bool,
-    pub panel_open: bool,
-    /// Panel state before the pause opened it (restored on resume).
-    panel_before: bool,
+pub struct Panel {
+    pub open: bool,
+    /// Open before the pause opened it (restored on resume).
+    before: bool,
+    /// The plots' window [s].
     pub window_s: f64,
     /// Replay: sim time at the right edge of the plots.
     window_end: Option<f64>,
     /// Sim time under the mouse over a plot (last frame).
     hover_t: Option<f64>,
     /// Height of the panel as drawn this frame [logical px]; 0 when closed.
-    pub panel_h: f32,
+    pub height: f32,
     /// Height chosen by dragging the panel's top edge.
     pref_h: Option<f32>,
-    /// What the recording was started again for, while its start is still kept.
-    cut: Option<Cut>,
-    /// Replaying: the ground at the car shown is still being read, and how long play has
-    /// waited for it [s].
-    pub ground_missing: bool,
-    waited: f64,
-    /// `GROUND_WAIT` (a test's own).
-    pub(crate) give_up: f64,
-    /// Asked back to the live car: it is shown, and the game stays paused until the ground
-    /// round it is there again (at once, unless the replay was shown far from it).
-    leaving: bool,
-    /// Where the live car's wait is for: moved from there (Go, a jump), the wait starts again.
-    wait_at: Option<[f64; 3]>,
-    /// The cursor was moved by the user (scrub / step) this frame.
-    user_moved: bool,
-    last_cursor: f64,
-    last_resets: u32,
-    last_scene: u32,
-    /// The car the buffer was recorded on (`SimCar::car_gen`), and whether it drives its
-    /// front wheels (the slip-ratio plot then shows those).
-    last_car: u32,
-    front_drive: bool,
-    /// The world the buffer was recorded in.
-    pub scene: crate::scene::SceneId,
+    /// How long a frame-step key has been held [s].
     hold: f32,
-    links: Vec<(
-        m7_physics::nalgebra::Point3<f64>,
-        m7_physics::nalgebra::Point3<f64>,
-    )>,
-    /// Seek to this many seconds before the end once replay starts (CLI).
-    pending_back: Option<f64>,
 }
 
-impl Default for Rewind {
+impl Default for Panel {
     fn default() -> Self {
-        Rewind {
-            ring: Ring::default(),
-            head: Playhead::default(),
-            active: false,
-            view: None,
-            snap_camera: false,
-            panel_open: false,
-            panel_before: false,
+        Panel {
+            open: false,
+            before: false,
             window_s: 30.0,
             window_end: None,
             hover_t: None,
-            panel_h: 0.0,
+            height: 0.0,
             pref_h: None,
-            cut: None,
-            ground_missing: false,
-            waited: 0.0,
-            wait_at: None,
-            give_up: GROUND_WAIT,
-            leaving: false,
-            user_moved: false,
-            last_cursor: 0.0,
-            last_resets: 0,
-            last_scene: 0,
-            last_car: 0,
-            front_drive: false,
-            scene: Default::default(),
             hold: 0.0,
-            links: Vec::new(),
-            pending_back: None,
         }
     }
 }
 
-impl Rewind {
-    /// The render origin moved: the recorded positions are world coordinates and stay;
-    /// the car shown is placed again for the new origin (exactly, not shifted in f32).
-    pub fn rebased(&mut self) {
-        if self.view.is_some() {
-            self.view = self.ring.view_at(self.head.t, crate::origin::get());
-        }
-    }
-
-    /// The car shown instead of the live one (replaying with something recorded).
-    pub fn shown(&self) -> Option<&View> {
-        if self.active {
-            self.view.as_ref()
-        } else {
-            None
-        }
-    }
-
-    /// Car `i` as recorded, shown instead of the live one: `shown`, for the car the buffer
-    /// was recorded on.
-    pub fn shown_of(&self, i: usize) -> Option<&View> {
-        self.shown().filter(|_| i == RECORDED_CAR)
-    }
-
-    /// Where the car shown is (world) and its velocity [m/s]: the replayed one's while
-    /// replaying, else the live one's. What is drawn is kept round this place.
-    pub fn place(&self, sim: &Sim) -> ([f64; 3], [f64; 3]) {
-        if let Some(v) = self.shown() {
-            return (v.world, v.vel.as_dvec3().to_array());
-        }
-        let car = &sim.cars[RECORDED_CAR].car;
-        let (p, v) = (car.chassis_pose().translation.vector, car.velocity());
-        ([p.x, p.y, p.z], [v.x, v.y, v.z])
-    }
-
-    /// Replayed sound follows the sample only when playing at 1x (and not while play waits
-    /// for the ground).
-    pub fn audible(&self) -> bool {
-        self.active
-            && self.head.playing
-            && self.head.speed() == 1.0
-            && self.view.is_some()
-            && !self.waiting()
-    }
-
-    /// Play, or the live car, is held for the ground at the car shown.
-    fn waiting(&self) -> bool {
-        self.ground_missing && self.waited < self.give_up
-    }
-
-    /// Back to the live car (untouched while replaying): it is shown from now on, and
-    /// driven once the ground round it is there.
-    pub fn to_live(&mut self) {
-        if !self.active || self.leaving {
-            return;
-        }
-        self.leaving = true;
-        self.waited = 0.0;
-        self.wait_at = None;
-        self.view = None;
-        self.head.playing = false;
-        self.snap_camera = true;
-    }
-
-    /// The live car is shown and waits for its ground.
-    pub fn leaving(&self) -> bool {
-        self.leaving
-    }
-
-    /// What the recording starts after, while its start is kept: the car or the scene
-    /// changed there, and the replay goes no further back.
-    pub fn starts_after(&self) -> Option<Cut> {
-        self.cut
-    }
-
-    /// The cursor is at the recording's start (or nothing is recorded).
-    pub fn at_start(&self) -> bool {
-        self.ring.span().is_none_or(|(t0, _)| self.head.t <= t0)
-    }
-
-    /// The recording starts again: the frames so far cannot be shown any more.
-    fn start_again(&mut self, why: Cut) {
-        // (Nothing recorded: the run's own car and scene, chosen before the first frame.)
-        if self.ring.span().is_some() || self.cut.is_some() {
-            self.cut = Some(why);
-        }
-        self.ring.clear();
-        self.view = None;
-        self.ground_missing = false;
-        self.waited = 0.0;
-        self.head.playing = false;
-        self.snap_camera = true;
-    }
-
-    /// Another car or another scene since the last frame, driving or paused (the drawer and
-    /// the control channel change them in a pause too).
-    fn follow_changes(&mut self, sim: &Sim) {
-        let car = &sim.cars[RECORDED_CAR];
-        if car.car_gen != self.last_car {
-            self.last_car = car.car_gen;
-            self.front_drive = car.car.params().drive.driven_axle == 0;
-            self.start_again(Cut::Car);
-        }
-        if sim.scene_gen != self.last_scene {
-            self.last_scene = sim.scene_gen;
-            self.scene = sim.scene;
-            self.start_again(Cut::Scene);
-        }
-    }
-
-    /// Cursor position relative to the end of the buffer (the pause point) [s].
-    pub fn cursor_rel(&self) -> f64 {
-        self.ring
-            .span()
-            .map(|(_, t1)| self.head.t - t1)
-            .unwrap_or(0.0)
-    }
-
-    /// Enters replay at the pause point. The plots open with it on the PC (`touch` false);
-    /// on the touch layer they stay closed (the replay bar is the transport there, and the
-    /// HUD keeps the whole screen), and so under a card's own pause (`esc::CardPause`: no replay
-    /// was asked for). The panel's state before is kept for the resume either way.
-    pub(crate) fn enter(&mut self, touch: bool) {
-        self.active = true;
-        self.leaving = false;
-        self.waited = 0.0;
-        self.panel_before = self.panel_open;
-        self.panel_open = !touch;
+impl Panel {
+    /// A replay begins. The plots open with it on the PC (`touch` false); on the touch layer
+    /// they stay closed (the replay bar is the transport there, and the HUD keeps the whole
+    /// screen), and so under a card's own pause (`esc::CardPause`: no replay was asked for). The
+    /// panel's state before is kept for the resume either way.
+    fn enter(&mut self, touch: bool) {
+        self.before = self.open;
+        self.open = !touch;
         self.window_end = None;
-        self.head.playing = false;
-        if let Some((t0, t1)) = self.ring.span() {
-            self.head.seek(t1, t0, t1);
-            if let Some(back) = self.pending_back.take() {
-                self.head.seek(t1 - back, t0, t1);
-            }
-        }
-        self.last_cursor = self.head.t;
-        self.snap_camera = true;
     }
-
-    pub(crate) fn apply(&mut self, act: Act) {
-        let Some((t0, t1)) = self.ring.span().filter(|_| !self.leaving) else {
-            return;
-        };
-        match act {
-            Act::Seek(t) => {
-                self.head.seek(t, t0, t1);
-                self.user_moved = true;
-            }
-            Act::Step(d) => {
-                self.head.playing = false;
-                if let Some(t) = self.ring.step_time(self.head.t, d) {
-                    self.head.seek(t, t0, t1);
-                }
-                self.user_moved = true;
-            }
-            Act::Slide(d) => {
-                if let Some(t) = self.ring.slide_start(self.head.t, d) {
-                    self.head.seek(t, t0, t1);
-                    self.user_moved = true;
-                }
-            }
-            Act::Toggle => self.head.toggle(t0, t1),
-            Act::Speed(i) => self.head.speed_idx = i.min(rewind::SPEEDS.len() - 1),
-            Act::Faster => self.head.faster(),
-            Act::Slower => self.head.slower(),
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug)]
-pub(crate) enum Act {
-    Seek(f64),
-    Step(i32),
-    Slide(i32),
-    Toggle,
-    Speed(usize),
-    Faster,
-    Slower,
 }
 
 #[derive(Resource)]
@@ -491,7 +233,7 @@ pub(crate) fn record_and_replay(
     mut sim: ResMut<SimRes>,
     seat: Res<crate::controls::Seat>,
     mut flags: ResMut<UiFlags>,
-    mut rw: ResMut<Rewind>,
+    (mut rw, mut panel): (ResMut<Rewind>, ResMut<Panel>),
     mut auto: ResMut<AutoRewind>,
     mode: Res<crate::touch_view::TouchMode>,
     // (A card's own pause, "Who's driving?", the records pane, the quit card: no replay
@@ -519,7 +261,8 @@ pub(crate) fn record_and_replay(
     let dt = time.delta_secs_f64();
     rw.follow_changes(&sim.0);
     if flags.paused && !rw.active {
-        rw.enter(mode.enabled || cards.ours());
+        rw.enter();
+        panel.enter(mode.enabled || cards.ours());
     } else if rw.leaving && rw.waiting() && (!flags.paused || menu.is_some_and(|m| m.open)) {
         // P again, or the menu, while the live car waits: the replay is back, paused. (Only
         // while the wait holds the pause: a card held on after it lets go to the drive.)
@@ -556,7 +299,7 @@ pub(crate) fn record_and_replay(
         rw.leaving = false;
         rw.wait_at = None;
         rw.active = false;
-        rw.panel_open = rw.panel_before;
+        panel.open = panel.before;
         rw.snap_camera = true;
     }
 
@@ -646,14 +389,14 @@ fn replay_keys(
     input: Res<ButtonInput<KeyCode>>,
     capture: Res<UiCapture>,
     time: Res<Time>,
-    mut rw: ResMut<Rewind>,
+    (mut rw, mut panel): (ResMut<Rewind>, ResMut<Panel>),
     wheel: Res<crate::wheel::WheelState>,
 ) {
     if capture.keyboard {
         return;
     }
     if bindings::keyboard().fixed_pressed(&input, Function::Telemetry) {
-        rw.panel_open = !rw.panel_open;
+        panel.open = !panel.open;
     }
     if !rw.active {
         return;
@@ -669,17 +412,17 @@ fn replay_keys(
     let dir =
         keys.pressed(Function::ReplayForward) as i32 - keys.pressed(Function::ReplayBack) as i32;
     if keys.just_pressed(Function::ReplayForward) || keys.just_pressed(Function::ReplayBack) {
-        rw.hold = 0.0;
+        panel.hold = 0.0;
         acts.push(Act::Step(if keys.just_pressed(Function::ReplayForward) {
             1
         } else {
             -1
         }));
     } else if dir != 0 {
-        let before = rw.hold;
-        rw.hold += time.delta_secs();
-        if rw.hold > REPEAT_DELAY {
-            let n = ((rw.hold - REPEAT_DELAY) * REPEAT_HZ) as i32
+        let before = panel.hold;
+        panel.hold += time.delta_secs();
+        if panel.hold > REPEAT_DELAY {
+            let n = ((panel.hold - REPEAT_DELAY) * REPEAT_HZ) as i32
                 - ((before - REPEAT_DELAY).max(0.0) * REPEAT_HZ) as i32;
             for _ in 0..n.min(10) {
                 acts.push(Act::Step(dir));
@@ -1048,7 +791,7 @@ const HUD_TACHO_RIGHT: f32 = 276.0;
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn telemetry_ui(
     mut contexts: EguiContexts,
-    mut rw: ResMut<Rewind>,
+    (mut rw, mut view): (ResMut<Rewind>, ResMut<Panel>),
     mut flags: ResMut<UiFlags>,
     wheel: Res<crate::wheel::WheelState>,
     mut huds: Query<(&crate::views::ViewId, &mut Camera), With<crate::camera::HudCamera>>,
@@ -1064,14 +807,14 @@ pub(crate) fn telemetry_ui(
     let pause_hint = wheel.keys.hint(Function::Pause);
     let ctx = contexts.ctx_mut()?.clone();
     let screen = ctx.content_rect();
-    let rw = &mut *rw;
+    let (rw, view) = (&mut *rw, &mut *view);
     let mut acts: Vec<Act> = Vec::new();
     let mut pause: Option<Option<f64>> = None;
     let mut resume = false;
     let mut panel_h = 0.0;
-    if rw.panel_open && screen.height() > 300.0 {
+    if view.open && screen.height() > 300.0 {
         let default_h = (screen.height() * 0.34).clamp(220.0, 330.0);
-        let h = rw
+        let h = view
             .pref_h
             .unwrap_or(default_h)
             .clamp(170.0, (screen.height() * 0.7).max(170.0));
@@ -1109,6 +852,7 @@ pub(crate) fn telemetry_ui(
                         panel(
                             ui,
                             rw,
+                            view,
                             h,
                             &mut acts,
                             &mut pause,
@@ -1119,7 +863,7 @@ pub(crate) fn telemetry_ui(
                     });
             });
     }
-    rw.panel_h = panel_h;
+    view.height = panel_h;
     for a in acts {
         rw.apply(a);
     }
@@ -1166,6 +910,7 @@ pub(crate) fn telemetry_ui(
 fn panel(
     ui: &mut egui::Ui,
     rw: &mut Rewind,
+    view: &mut Panel,
     h: f32,
     acts: &mut Vec<Act>,
     pause: &mut Option<Option<f64>>,
@@ -1186,10 +931,10 @@ fn panel(
         ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeVertical);
     }
     if resp.dragged() {
-        rw.pref_h = Some(h - resp.drag_delta().y);
+        view.pref_h = Some(h - resp.drag_delta().y);
     }
     if resp.double_clicked() {
-        rw.pref_h = None;
+        view.pref_h = None;
     }
 
     let span = rw.ring.span();
@@ -1200,11 +945,11 @@ fn panel(
         ui.label(egui::RichText::new("TELEMETRY").strong().color(C_YEL));
         for wnd in WINDOWS {
             if ui
-                .selectable_label(rw.window_s == wnd, format!("{wnd:.0} s"))
+                .selectable_label(view.window_s == wnd, format!("{wnd:.0} s"))
                 .clicked()
             {
-                rw.window_s = wnd;
-                rw.window_end = None;
+                view.window_s = wnd;
+                view.window_end = None;
             }
         }
         ui.separator();
@@ -1290,7 +1035,7 @@ fn panel(
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let close = format!("close ({})", fixed_label(Function::Telemetry));
             if ui.button(close).clicked() {
-                rw.panel_open = false;
+                view.open = false;
             }
             if let Some(c) = clip {
                 let warn = c > crate::ffb::CLIP_WARN;
@@ -1342,15 +1087,15 @@ fn panel(
     };
 
     // Plot window.
-    let wnd = rw.window_s;
+    let wnd = view.window_s;
     let end = if rw.active {
         let c = rw.head.t;
-        let mut e = rw.window_end.unwrap_or(t1);
+        let mut e = view.window_end.unwrap_or(t1);
         if c > e || c < e - wnd {
             e = c + wnd * 0.5;
         }
         e = e.min(t1).max((t0 + wnd).min(t1));
-        rw.window_end = Some(e);
+        view.window_end = Some(e);
         e
     } else {
         t1
@@ -1395,7 +1140,7 @@ fn panel(
                 let t = t0 + ((pos.x - r.left()) / r.width()).clamp(0.0, 1.0) as f64 * len;
                 if rw.active {
                     acts.push(Act::Seek(t));
-                    rw.window_end = None;
+                    view.window_end = None;
                 } else if resp.clicked() || resp.drag_started() {
                     *pause = Some(Some(t));
                 }
@@ -1414,7 +1159,7 @@ fn panel(
         .map(|i| i + 2)
         .unwrap_or(0)
         .min(frames.len());
-    let readout_t = rw.hover_t.or(cursor).unwrap_or(t1);
+    let readout_t = view.hover_t.or(cursor).unwrap_or(t1);
     let readout = rw
         .ring
         .view_at(readout_t, crate::origin::get())
@@ -1449,7 +1194,7 @@ fn panel(
                         x_ref: t1,
                         x_range: (start - t1, end - t1),
                         cursor: cursor.map(|c| c - t1),
-                        hover: rw.hover_t.map(|c| c - t1),
+                        hover: view.hover_t.map(|c| c - t1),
                         slides: &slides,
                         readout: readout.as_ref(),
                         size: egui::vec2(col_w, row_h),
@@ -1462,7 +1207,7 @@ fn panel(
             });
         }
     });
-    rw.hover_t = hover;
+    view.hover_t = hover;
     if let Some((t, first)) = press {
         if rw.active {
             acts.push(Act::Seek(t));
@@ -1735,6 +1480,7 @@ pub(crate) mod drive {
         w.init_resource::<crate::controls::Seat>();
         w.insert_resource(Time::<()>::default());
         w.insert_resource(Rewind::default());
+        w.insert_resource(Panel::default());
         w.insert_resource(AutoRewind { at: None, frame: 0 });
         let screen = Vec2::new(1600.0, 900.0);
         let insets = crate::touch::Insets::default();
@@ -1855,6 +1601,7 @@ pub(crate) mod drive {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::rewind::Ring;
 
     /// What is recorded of a car has its 4x4 lever's place.
     #[test]
@@ -2335,18 +2082,36 @@ mod tests {
         assert!(decimate(r.frames(), 5, 5, 100, 0.0, |c| c[ch::SPEED]).is_empty());
     }
 
+    /// The plots open with a pause and are as they were once the car drives on.
+    #[test]
+    fn a_pause_opens_the_plots_and_the_drive_has_them_as_before() {
+        let raw = crate::controls::shaping::RawInput::default();
+        for before in [false, true] {
+            let mut w = drive::world(Sim::new());
+            w.resource_mut::<Panel>().open = before;
+            drive::go(&mut w, &raw, 10);
+            w.resource_mut::<UiFlags>().paused = true;
+            drive::frame(&mut w, &raw);
+            assert!(w.resource::<Rewind>().active && w.resource::<Panel>().open);
+            w.resource_mut::<UiFlags>().paused = false;
+            drive::frame(&mut w, &raw);
+            assert!(!w.resource::<Rewind>().active);
+            assert_eq!(w.resource::<Panel>().open, before);
+        }
+    }
+
     #[test]
     fn entering_replay_opens_the_plots_on_pc() {
-        let mut rw = Rewind::default();
-        rw.enter(false);
-        assert!(rw.active && rw.panel_open);
+        let mut panel = Panel::default();
+        panel.enter(false);
+        assert!(panel.open);
     }
 
     #[test]
     fn entering_replay_keeps_the_plots_closed_on_touch() {
-        let mut rw = Rewind::default();
-        rw.enter(true);
-        assert!(rw.active && !rw.panel_open);
+        let mut panel = Panel::default();
+        panel.enter(true);
+        assert!(!panel.open);
     }
 
     #[test]

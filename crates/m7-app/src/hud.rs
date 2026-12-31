@@ -1252,7 +1252,7 @@ fn update_hud(
     flags: Res<UiFlags>,
     view: Res<ViewSettings>,
     wheel: Res<crate::wheel::WheelState>,
-    rewind: Res<crate::telemetry::Rewind>,
+    rewind: Res<crate::replay::Rewind>,
     // (The touch layer's switches and its help picture's pause: not there in a bare test
     // app.)
     touch: Option<Res<crate::touch_view::TouchMode>>,
@@ -1515,7 +1515,7 @@ fn update_control_hud(
     ui: Res<crate::control::ControlUi>,
     sim: Res<SimRes>,
     time: Res<Time>,
-    rewind: Res<crate::telemetry::Rewind>,
+    rewind: Res<crate::replay::Rewind>,
     views: Views,
     // (Each view's own: the refusal its car's gearbox made. The wait for the ground is the
     // one simulation's.)

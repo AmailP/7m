@@ -174,7 +174,7 @@ mod tests {
         w.init_resource::<Assets<StandardMaterial>>();
         w.init_resource::<Assets<Image>>();
         w.init_resource::<crate::setts_view::Look>();
-        w.init_resource::<crate::telemetry::Rewind>();
+        w.init_resource::<crate::replay::Rewind>();
         let frame = |w: &mut World| {
             w.run_system_cached(crate::world_view::show).unwrap();
             w.run_system_cached(show).unwrap();

@@ -82,7 +82,7 @@ fn look_yaw(forward: [f64; 3], up: [f64; 3]) -> f64 {
 #[derive(bevy::ecs::system::SystemParam)]
 pub struct Where<'w, 's> {
     sim: Option<Res<'w, crate::SimRes>>,
-    rewind: Option<Res<'w, crate::telemetry::Rewind>>,
+    rewind: Option<Res<'w, crate::replay::Rewind>>,
     globe: Option<Res<'w, crate::globe::Globe>>,
     map: Option<Res<'w, crate::course_map::CourseMap>>,
     alone: Option<Res<'w, crate::vehicles::ShowSpec>>,
@@ -126,7 +126,7 @@ fn stands_free(c: &CamState) -> bool {
 }
 
 /// The car as shown, the replayed one while replaying: its place (world) and yaw [rad].
-pub fn car(sim: &crate::sim::Sim, rewind: Option<&crate::telemetry::Rewind>) -> ([f64; 3], f64) {
+pub fn car(sim: &crate::sim::Sim, rewind: Option<&crate::replay::Rewind>) -> ([f64; 3], f64) {
     let (pos, rot) = match rewind.and_then(|r| r.shown()) {
         Some(v) => (v.world, v.chassis.q),
         None => {

@@ -650,12 +650,12 @@ pub(crate) mod tests {
             assert_eq!(region(&w), Some(w.area.clone()));
             let there = crate::globe_world::list(&crate::globe_world::Folder(root.to_path_buf())).on_disk;
             let t0 = std::time::Instant::now();
-            while !crate::globe_jump::ground_is_there(&w, &there, p) {
+            while !crate::landing::ground_is_there(&w, &there, p) {
                 assert!(t0.elapsed().as_secs() < 60, "its ground was not read");
                 w.pump(p, &mut sim.layout);
                 std::thread::sleep(std::time::Duration::from_millis(5));
             }
-            match crate::globe_jump::landing(&w, p, None) {
+            match crate::landing::landing(&w, p, None) {
                 Some((q, yaw, level, _)) => sim.teleport_level(0, q, yaw, level),
                 None => drop(sim.set_start(0, &format!("{:.3},{:.3},0,free", p[0], p[1])).unwrap()),
             }

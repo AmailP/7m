@@ -7,7 +7,7 @@ use crate::s2cell::{xyz_of_latlon, Cell, MAX_LEVEL};
 /// holds the two together).
 pub const BRICK_LEVEL: u8 = 11;
 /// How far from a place of the map its start may lie on a road [m]: as far as a jump from
-/// the globe looks for one (`globe_jump::ROAD_REACH`) and as the baker takes a village to
+/// the globe looks for one (`landing::ROAD_REACH`) and as the baker takes a village to
 /// be on its route.
 pub const REACH: f64 = 1500.0;
 

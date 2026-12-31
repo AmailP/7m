@@ -196,7 +196,7 @@ fn spawn(commands: &mut Commands, meshes: &mut Assets<Mesh>, paint: &[Handle<Sta
 fn draw(
     mut commands: Commands,
     sim: Res<crate::SimRes>,
-    rewind: Res<crate::telemetry::Rewind>,
+    rewind: Res<crate::replay::Rewind>,
     mut drawn: ResMut<Drawn>,
     mut blank: ResMut<Blank>,
     mut meshes: ResMut<Assets<Mesh>>,
@@ -393,7 +393,7 @@ mod tests {
             .init_resource::<Assets<StandardMaterial>>()
             .init_resource::<Drawn>()
             .init_resource::<Blank>()
-            .init_resource::<crate::telemetry::Rewind>()
+            .init_resource::<crate::replay::Rewind>()
             .insert_resource(crate::SimRes(Sim::new()))
             .add_systems(Update, draw);
         let sim = &app.world().resource::<crate::SimRes>().0;

@@ -853,7 +853,7 @@ pub(crate) fn show_hint_cones(
     mut commands: Commands,
     sim: Res<crate::SimRes>,
     runs: Res<crate::course_run::Runs>,
-    rewind: Res<crate::telemetry::Rewind>,
+    rewind: Res<crate::replay::Rewind>,
     mut seen: Local<Option<u32>>,
     mut assets: Local<Option<(Handle<Mesh>, Handle<StandardMaterial>)>>,
     mut meshes: ResMut<Assets<Mesh>>,

@@ -806,7 +806,7 @@ pub(crate) fn run_hud_ui(
     mut runs: ResMut<Runs>,
     mut hud: ResMut<RunHud>,
     sim: Res<crate::SimRes>,
-    rewind: Res<crate::telemetry::Rewind>,
+    rewind: Res<crate::replay::Rewind>,
     time: Res<Time<Real>>,
     flags: Res<crate::UiFlags>,
     slot: Query<

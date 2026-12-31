@@ -436,7 +436,7 @@ impl Ask {
 /// Where the car is on the earth (a direction, S2's axes): the car the player sees (while
 /// replaying, the recorded one). The lot built in has the place the set of bricks gives the
 /// lot, its middle at `lot` (`about::lot`). None on the lot with no such place.
-fn car_place(sim: &crate::sim::Sim, rewind: Option<&crate::telemetry::Rewind>, lot: impl FnOnce() -> Option<[f64; 2]>) -> Option<[f64; 3]> {
+fn car_place(sim: &crate::sim::Sim, rewind: Option<&crate::replay::Rewind>, lot: impl FnOnce() -> Option<[f64; 2]>) -> Option<[f64; 3]> {
     let p = match rewind.and_then(|r| r.shown()) {
         Some(v) => [v.world[0], v.world[2]],
         None => sim.ground_place(),
@@ -461,7 +461,7 @@ fn toggle(
     wheel: Res<crate::wheel::WheelState>,
     notes: Res<crate::notes::NoteMode>,
     sim: Res<crate::SimRes>,
-    rewind: Option<Res<crate::telemetry::Rewind>>,
+    rewind: Option<Res<crate::replay::Rewind>>,
 ) {
     let car = || car_place(&sim.0, rewind.as_deref(), crate::about::lot);
     if std::mem::take(&mut ask.0) {
@@ -1848,7 +1848,7 @@ fn drive_there(
     source: Res<Source>,
     notes: Res<crate::notes::NoteMode>,
     time: Res<Time<Real>>,
-    rewind: Option<ResMut<crate::telemetry::Rewind>>,
+    rewind: Option<ResMut<crate::replay::Rewind>>,
 ) {
     let mut go = std::mem::take(&mut globe.go);
     if jump.pending() || globe.shot.is_some() {
@@ -3300,7 +3300,8 @@ mod tests {
     /// side it was driven to from, and the world left open goes on reading its own folder.
     #[test]
     fn a_jump_lands_on_the_ground_of_the_side_shown() {
-        use crate::globe_jump::{start, tests::{apart, standing}, ROAD_REACH};
+        use crate::globe_jump::{start, tests::{apart, standing}};
+        use crate::landing::ROAD_REACH;
         use crate::world_folders::{town_at, write_areas};
         let base = crate::world_bricks::tests::scratch("sides");
         let at = [37.98, 14.23];
@@ -3395,7 +3396,8 @@ mod tests {
     #[test]
     fn enter_waits_esc_calls_it_off_and_the_dive_follows() {
         use crate::globe_ahead::Ahead;
-        use crate::globe_jump::{tests::{apart, sim_in, standing, two_areas}, Jump, ROAD_REACH};
+        use crate::globe_jump::{tests::{apart, sim_in, standing, two_areas}, Jump};
+        use crate::landing::ROAD_REACH;
         use bevy::ecs::system::RunSystemOnce;
         let base = crate::world_bricks::tests::scratch("enter-waits");
         let (root, [_, north]) = two_areas(&base);

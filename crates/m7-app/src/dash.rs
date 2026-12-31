@@ -595,7 +595,7 @@ fn update_dash(
         ),
     >,
     mut arrows: Query<(&ViewId, &Arrow, &mut ImageNode)>,
-    (flags, flick, real, rewind): (Res<crate::UiFlags>, Res<Flick>, Res<Time<Real>>, Res<crate::telemetry::Rewind>),
+    (flags, flick, real, rewind): (Res<crate::UiFlags>, Res<Flick>, Res<Time<Real>>, Res<crate::replay::Rewind>),
 ) {
     let on_touch = touch.is_some_and(|t| t.enabled);
     let shown = if on_touch {

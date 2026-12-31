@@ -127,7 +127,7 @@ pub fn of_scene(sim: &crate::sim::Sim) -> Vec<Spot> {
         let here =
             |p: &&m7_scene::places::Place| w.area_of(p.brick).is_none_or(|a| a.name == w.area);
         let spot = |p: &m7_scene::places::Place| {
-            let at = crate::globe_jump::place_at(w, p);
+            let at = crate::landing::place_at(w, p);
             Spot::new(&p.name, &p.kind.replace('_', " "), Where::At(at, None))
         };
         return list.iter().filter(here).map(spot).collect();

@@ -221,7 +221,7 @@ mod tests {
             let there = |q: [f64; 2]| (q[0] - p[0]).abs() < 1e-6 && (q[1] - p[1]).abs() < 1e-6;
             let town = l.places.iter().find(|t| t.name == name).unwrap();
             assert!(there(town.latlon), "{town:?}");
-            assert_eq!(town.area, crate::globe_jump::area_of_place(&areas, p).unwrap().0);
+            assert_eq!(town.area, crate::landing::area_of_place(&areas, p).unwrap().0);
             assert!(there(l.areas.iter().find(|a| a.name == name).unwrap().start), "{:?}", l.areas);
             assert!(l.tiles.contains(&Cell::of_latlon(p[0], p[1], m7_scene::world::TILE_LEVEL)));
         }

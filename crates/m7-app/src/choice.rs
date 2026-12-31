@@ -151,7 +151,7 @@ pub fn shade(y: impl Fn(f64, f64) -> f64, area: Area, top: f64, light: [f64; 3],
 }
 
 /// Where the car a view follows is, as it is shown (in a replay the replayed one).
-pub(crate) fn followed(sim: &crate::sim::Sim, rewind: &crate::telemetry::Rewind, car: usize) -> Option<[f64; 2]> {
+pub(crate) fn followed(sim: &crate::sim::Sim, rewind: &crate::replay::Rewind, car: usize) -> Option<[f64; 2]> {
     let c = sim.cars.get(car)?;
     Some(match rewind.shown_of(car) {
         Some(s) => [s.world[0], s.world[2]],
@@ -173,7 +173,7 @@ fn boxed(at: &GlobalTransform, bb: &Aabb) -> ([f64; 4], f64) {
 #[allow(clippy::type_complexity)]
 pub fn choose(
     mut commands: Commands,
-    (sim, rewind, place, dusk): (Res<crate::SimRes>, Res<crate::telemetry::Rewind>, Option<Res<crate::view_place::ViewPlace>>, Option<Res<crate::dusk::Dusk>>),
+    (sim, rewind, place, dusk): (Res<crate::SimRes>, Res<crate::replay::Rewind>, Option<Res<crate::view_place::ViewPlace>>, Option<Res<crate::dusk::Dusk>>),
     bricks: Query<(&Brick, Option<&Place>, &GlobalTransform, &Aabb)>,
     mut views: Query<(Entity, &Follows, &Camera, Option<&Projection>, &GlobalTransform, &mut VisibleEntities, Option<&mut Known>)>,
     mut suns: Query<(&DirectionalLight, &GlobalTransform, &mut CascadesVisibleEntities)>,
@@ -315,7 +315,7 @@ mod tests {
         // (the second view follows no car there is, so its own eye counts)
         let far = [a.x + 5000.0, a.z];
         let mut app = App::new();
-        app.insert_resource(crate::SimRes(sim)).init_resource::<crate::telemetry::Rewind>();
+        app.insert_resource(crate::SimRes(sim)).init_resource::<crate::replay::Rewind>();
         let mut all: Vec<(Entity, Place)> = Vec::new();
         for p in [[a.x, a.z], far] {
             let o = p.map(|v| (v / 256.0).floor() * 256.0);
@@ -412,7 +412,7 @@ mod tests {
             .unwrap();
         let mut w = World::new();
         w.insert_resource(crate::SimRes(sim));
-        w.init_resource::<crate::telemetry::Rewind>();
+        w.init_resource::<crate::replay::Rewind>();
         let list: Vec<Entity> = places
             .iter()
             .map(|(c, _)| {

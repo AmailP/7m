@@ -413,7 +413,7 @@ pub fn start_arrow_ui(
     mut contexts: EguiContexts,
     runs: Res<crate::course_run::Runs>,
     sim: Res<crate::SimRes>,
-    rewind: Res<crate::telemetry::Rewind>,
+    rewind: Res<crate::replay::Rewind>,
     time: Res<Time<Real>>,
     spots: Query<&StartSpot>,
     cams: Query<(&ViewId, &Follows, &Camera, &GlobalTransform), With<crate::camera::MainCamera>>,

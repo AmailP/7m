@@ -14,7 +14,8 @@
 
 use crate::brick_pictures::{self, Pictures};
 use crate::globe::{Globe, GlobeTiles};
-use crate::globe_jump::{ground_is_there, landing, Jump, ROAD_REACH};
+use crate::globe_jump::Jump;
+use crate::landing::{ground_is_there, landing, ROAD_REACH};
 use crate::layout::Layout;
 use crate::world_store::World;
 use crate::world_view::ReadAhead;
@@ -85,7 +86,7 @@ pub struct Ahead {
 /// The world of `place` if one of `open` is it, with the place in its metres.
 fn found(place: &Place, open: impl IntoIterator<Item = Arc<World>>) -> Option<Kept> {
     open.into_iter().filter(|w| w.root == place.root).find_map(|w| {
-        let (_, p) = crate::globe_jump::area_for(&w.areas, place.latlon).filter(|(a, _)| *a == w.area)?;
+        let (_, p) = crate::landing::area_for(&w.areas, place.latlon).filter(|(a, _)| *a == w.area)?;
         Some(Kept::round(w, p))
     })
 }
@@ -366,7 +367,7 @@ mod tests {
         ahead.choose(at(&root, north));
         wait(&mut ahead, &mut sim, &there).unwrap();
         let Some((_, _, Step::Ready(k))) = &ahead.chosen else { unreachable!() };
-        assert!(crate::globe_jump::area_for(&k.w.areas, north).unwrap().0 == k.w.area);
+        assert!(crate::landing::area_for(&k.w.areas, north).unwrap().0 == k.w.area);
         std::fs::remove_dir_all(&base).ok();
     }
 

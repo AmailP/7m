@@ -93,7 +93,7 @@ pub fn rebase(
     mut rb: ResMut<Rebase>,
     mut q: Query<&mut Transform, With<Rebased>>,
     mut cams: Query<&mut crate::camera::CamState>,
-    mut rewind: ResMut<crate::telemetry::Rewind>,
+    mut rewind: ResMut<crate::replay::Rewind>,
     place: Option<Res<crate::view_place::ViewPlace>>,
 ) {
     rb.delta = None;
@@ -116,7 +116,7 @@ pub fn rebase(
     for mut cam in &mut cams {
         cam.shift(d);
     }
-    rewind.rebased();
+    rewind.rebased(n);
 }
 
 #[cfg(test)]

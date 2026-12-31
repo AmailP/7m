@@ -1205,7 +1205,7 @@ fn overhead_blocked(wall: &impl Fn(Vec3) -> bool, anchor: Vec3, spot: Vec3) -> b
 /// chassis in render space, and its velocity).
 pub fn shown_car(
     sim: &crate::sim::Sim,
-    rewind: &crate::telemetry::Rewind,
+    rewind: &crate::replay::Rewind,
     i: usize,
 ) -> (Transform, Vec3) {
     match rewind.shown_of(i) {
@@ -1246,7 +1246,7 @@ fn update_camera(
     motion: Res<AccumulatedMouseMotion>,
     scroll: Res<AccumulatedMouseScroll>,
     capture: Res<crate::UiCapture>,
-    rewind: Res<crate::telemetry::Rewind>,
+    rewind: Res<crate::replay::Rewind>,
     mut views: Query<
         (
             &ViewId,
@@ -1320,7 +1320,7 @@ fn update_camera(
 fn view_from(
     st: &mut CamState,
     sim: &crate::sim::Sim,
-    rewind: &crate::telemetry::Rewind,
+    rewind: &crate::replay::Rewind,
     i: usize,
     eye: Option<Vec3>,
     reverse: ReverseView,
@@ -1364,7 +1364,7 @@ fn view_from(
     let jumped = rewind.shown_of(i).is_none() && st.seen.is_some_and(|s| s != seen);
     st.seen = Some(seen);
     let snap =
-        !st.initialised || (rewind.snap_camera && i == crate::telemetry::RECORDED_CAR) || jumped;
+        !st.initialised || (rewind.snap_camera && i == crate::replay::RECORDED_CAR) || jumped;
     match st.watch_t {
         Some(t0) if !snap && car_t >= t0 => {
             st.watch.step(drive, (car_t - t0).min(0.1) as f32);
@@ -1642,7 +1642,7 @@ mod tests {
         w.init_resource::<AccumulatedMouseMotion>();
         w.init_resource::<AccumulatedMouseScroll>();
         w.init_resource::<crate::UiCapture>();
-        w.insert_resource(crate::telemetry::Rewind::default());
+        w.insert_resource(crate::replay::Rewind::default());
         let window = w
             .spawn((Window::default(), bevy::window::PrimaryWindow))
             .id();
@@ -2217,7 +2217,7 @@ mod tests {
     #[test]
     fn a_view_in_the_cockpit_draws_the_look_back() {
         let sim = crate::sim::Sim::new();
-        let rewind = crate::telemetry::Rewind::default();
+        let rewind = crate::replay::Rewind::default();
         let cc = sim.cars[0].kind.camera();
         let mut st = CamState {
             mode: CamMode::Cockpit,

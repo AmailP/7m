@@ -379,7 +379,7 @@ impl World {
     /// The area of `folder` that holds the place `latlon` [deg], the ground round that place
     /// read first instead of its start's.
     pub fn open_for(folder: &Path, latlon: [f64; 2]) -> Result<World, String> {
-        let (area, p) = crate::globe_jump::area_of_place(&areas_of(folder)?, latlon)?;
+        let (area, p) = crate::landing::area_of_place(&areas_of(folder)?, latlon)?;
         World::open_round(folder, Some(&area), Some(p), retry_wait)
     }
 
@@ -656,7 +656,7 @@ impl World {
         // road, as G and `--at` take that place: the ground round it is in memory by now)
         let of = self.directory.places.iter().filter(|p| p.start == Some(s));
         let bare = of.clone().any(|p| s == [p.p[0], p.p[1], 0.0]);
-        let on = || bare.then(|| crate::globe_jump::start_road(self, [s[0], s[1]], None)).flatten().map(|(q, yaw, ..)| (q, yaw));
+        let on = || bare.then(|| crate::landing::start_road(self, [s[0], s[1]], None)).flatten().map(|(q, yaw, ..)| (q, yaw));
         // (where a start was chosen for that place, exactly there)
         l.spawn = of.clone().find_map(|p| crate::scene::chosen_start(self, p)).or_else(on).unwrap_or(([s[0], s[1]], s[2]));
         l
@@ -852,9 +852,9 @@ impl World {
     /// the game goes on meanwhile). Whether it could be had.
     pub fn read_round(&self, p: [f64; 2], layout: &mut Layout) -> bool {
         let t0 = std::time::Instant::now();
-        while !self.ready_within(p, crate::globe_jump::ROAD_REACH) {
+        while !self.ready_within(p, crate::landing::ROAD_REACH) {
             self.pump(p, layout);
-            if t0.elapsed().as_secs_f64() > crate::globe_jump::GIVE_UP {
+            if t0.elapsed().as_secs_f64() > crate::landing::GIVE_UP {
                 return false;
             }
             std::thread::sleep(std::time::Duration::from_millis(1));
@@ -1472,7 +1472,8 @@ pub(crate) mod tests {
     /// the car shown are read on either side, and round the live car again on resume.
     #[test]
     fn a_replay_across_a_far_reset_reads_its_bricks() {
-        use crate::telemetry::{drive, Act, Rewind};
+        use crate::replay::{Act, Rewind};
+        use crate::telemetry::drive;
         let &Far { root: ref dir, there, .. } = far_world();
         let w = Arc::new(World::open(dir, None).unwrap());
         let mut sim = world_sim(&w);
@@ -1581,7 +1582,7 @@ pub(crate) mod tests {
         scripted(&w, move |c| beside.contains(c).then(|| "no answer (scripted)".into()));
         // (the broken brick is beyond the car's own reach and within the road's)
         let gap = beside.children(TILE_LEVEL - beside.level).map(|c| dist_to(&w.frame, c, p)).fold(f64::INFINITY, f64::min);
-        assert!(gap > HOLD_REACH && gap < crate::globe_jump::ROAD_REACH, "{gap}");
+        assert!(gap > HOLD_REACH && gap < crate::landing::ROAD_REACH, "{gap}");
         let mut sim = world_sim(&w);
         sim.world_give_up = 0.5;
         let what = sim.set_start(0, &format!("{},{}", p[0], p[1])).unwrap();
@@ -1652,7 +1653,7 @@ pub(crate) mod tests {
     /// Two areas in one folder, each in its own level-5 cell's frame. Each opens on its own
     /// frame, with its own region's bricks and the ground round its own start; the default is the
     /// folder's first; both frames are known to each (a jump between them opens the other:
-    /// `globe_jump::area_for`).
+    /// `landing::area_for`).
     #[test]
     fn each_area_of_a_folder_opens_on_its_own_frame() {
         let base = crate::world_bricks::tests::scratch("areas");
@@ -1663,7 +1664,7 @@ pub(crate) mod tests {
         for latlon in at {
             let f = m7_open_format::frame_of(Cell::of_latlon(latlon[0], latlon[1], crate::world_bricks::BRICK_LEVEL));
             let q = f.local_of(m7_scene::s2cell::xyz_of_latlon(latlon[0], latlon[1]));
-            let (area, p) = crate::globe_jump::area_of_place(&areas, latlon).unwrap();
+            let (area, p) = crate::landing::area_of_place(&areas, latlon).unwrap();
             assert!((p[0] - q[0]).hypot(p[1] - q[1]) < 0.01, "{p:?}, {q:?}");
             let w = World::open(&root, Some(&area)).unwrap();
             assert_eq!(w.area, area);

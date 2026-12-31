@@ -569,7 +569,7 @@ fn at(reference: [f64; 3]) -> Transform {
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Time>, mut wv: ResMut<WorldView>, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>, mut images: ResMut<Assets<Image>>, mut look: ResMut<crate::setts_view::Look>, ours: Query<Entity, With<ViewEntity>>, (rewind, place, ahead): (Res<crate::telemetry::Rewind>, Option<Res<crate::view_place::ViewPlace>>, Option<ResMut<crate::globe_ahead::Ahead>>), views: Query<&crate::views::Follows>) {
+pub(crate) fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Time>, mut wv: ResMut<WorldView>, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>, mut images: ResMut<Assets<Image>>, mut look: ResMut<crate::setts_view::Look>, ours: Query<Entity, With<ViewEntity>>, (rewind, place, ahead): (Res<crate::replay::Rewind>, Option<Res<crate::view_place::ViewPlace>>, Option<ResMut<crate::globe_ahead::Ahead>>), views: Query<&crate::views::Follows>) {
     let _t = crate::bench::timer(crate::bench::Slot::Stream);
     let wv = &mut *wv;
     let Some(w) = sim.0.world.clone().filter(|_| wv.gen.is_none_or(|g| g.0 == sim.0.scene_gen)) else {
@@ -1035,7 +1035,7 @@ mod tests {
         w.init_resource::<Assets<StandardMaterial>>();
         w.init_resource::<Assets<Image>>();
         w.init_resource::<crate::setts_view::Look>();
-        w.init_resource::<crate::telemetry::Rewind>();
+        w.init_resource::<crate::replay::Rewind>();
     }
 
     /// How long a saved colour takes to show, near and far: printed, on a quiet machine, at Arco in a set of bricks at

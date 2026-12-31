@@ -91,7 +91,7 @@ pub enum At {
 impl At {
     /// The moment on screen. Paused, or at the end of the replay: now (a cone in the air
     /// hangs there).
-    pub fn shown(rewind: &crate::telemetry::Rewind) -> At {
+    pub fn shown(rewind: &crate::replay::Rewind) -> At {
         let t = rewind.head.t;
         match (rewind.shown(), rewind.ring.span()) {
             (Some(_), Some((_, end))) if t < end => {
@@ -436,7 +436,7 @@ mod tests {
     #[test]
     fn a_pause_is_now_and_the_cursor_back_is_then() {
         use crate::rewind::{Frame, Pose, NCH};
-        let mut r = crate::telemetry::Rewind::default();
+        let mut r = crate::replay::Rewind::default();
         let p = Pose {
             p: bevy::math::Vec3::ZERO,
             q: bevy::math::Quat::IDENTITY,
@@ -446,7 +446,7 @@ mod tests {
             r.ring.push(f);
         }
         assert_eq!(At::shown(&r), At::Now, "live");
-        r.enter(false);
+        r.enter();
         r.view = r.ring.view_at(r.head.t, [0.0; 2]);
         assert!(r.shown().is_some());
         assert_eq!(At::shown(&r), At::Now, "paused");

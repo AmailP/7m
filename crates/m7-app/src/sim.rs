@@ -80,10 +80,10 @@ pub struct Sim {
     /// yet: where it stands is in the metres of the region it left.
     pub world_left: bool,
     /// Where G last went in a scene of bricks (`globe_jump::go_to`).
-    pub went: Option<crate::globe_jump::Went>,
+    pub went: Option<crate::landing::Went>,
     /// How long a place asked for waits for the bricks the nearest road is looked for in
-    /// (`globe_jump::ROAD_REACH`) before it makes do with those round the place itself
-    /// (`HOLD_REACH`) [s]: `globe_jump::GIVE_UP` (the tests shorten it).
+    /// (`landing::ROAD_REACH`) before it makes do with those round the place itself
+    /// (`HOLD_REACH`) [s]: `landing::GIVE_UP` (the tests shorten it).
     pub world_give_up: f64,
     /// A place asked for in the world scene that has no ground (out at sea, beyond the
     /// bricks): why, and since when, for the screen (`hud`) for a few seconds.
@@ -208,7 +208,7 @@ impl Sim {
             reset_waits: false,
             world_left: false,
             went: None,
-            world_give_up: crate::globe_jump::GIVE_UP,
+            world_give_up: crate::landing::GIVE_UP,
             world_said: None,
             scene_gen: 0,
             cones_out,
@@ -521,7 +521,7 @@ impl Sim {
                 // (bricks with their places listed: those alone, each with its own start)
                 if let Some((w, list)) = self.world.as_ref().and_then(|w| Some((w, crate::scene::places(w)?))) {
                     let p = listed(&w.areas, &w.area, &list, at).ok_or_else(unknown)?;
-                    return Ok((p.name.clone(), self.goal(&crate::globe_jump::place_words(w, p))?.1));
+                    return Ok((p.name.clone(), self.goal(&crate::landing::place_words(w, p))?.1));
                 }
                 let full = named_places(roads).find(|p| norm(&p.name) == low);
                 let p = full
@@ -709,7 +709,7 @@ impl Sim {
     }
 
     /// The world scene, its bricks round `p` read: car `i` on the nearest road within
-    /// `globe_jump::ROAD_REACH` (unless `free`), else on the ground at `p` itself, on the
+    /// `landing::ROAD_REACH` (unless `free`), else on the ground at `p` itself, on the
     /// level of a road there (a deck, a tunnel's floor: a jump's landing, kept as `,free`
     /// words). A place with no ground (beyond the area's bricks, or the seabed under the
     /// area's sea) is refused, the car left where it is.
@@ -723,8 +723,8 @@ impl Sim {
     ) -> Result<(), String> {
         let free = put == Where::Free;
         let landing = match put {
-            Where::Through => crate::globe_jump::start_road(w, p, yaw),
-            _ => crate::globe_jump::landing(w, p, yaw),
+            Where::Through => crate::landing::start_road(w, p, yaw),
+            _ => crate::landing::landing(w, p, yaw),
         };
         if let (false, Some((q, y, level, _))) = (free, landing) {
             self.teleport_level(i, q, y, level);
@@ -1324,7 +1324,7 @@ impl Goal {
     /// the nearest road is the same whatever was read first.
     fn reach(&self) -> f64 {
         match self {
-            Goal::At { put: Where::Lane | Where::Through, .. } | Goal::Route { .. } => crate::globe_jump::ROAD_REACH,
+            Goal::At { put: Where::Lane | Where::Through, .. } | Goal::Route { .. } => crate::landing::ROAD_REACH,
             _ => crate::world_store::HOLD_REACH,
         }
     }

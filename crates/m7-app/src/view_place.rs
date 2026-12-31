@@ -1,11 +1,11 @@
-//! The place what is drawn is kept round: the car shown (`telemetry::Rewind::place`), or,
+//! The place what is drawn is kept round: the car shown (`replay::Rewind::place`), or,
 //! while somebody holds it, a place of their own (the course map's camera). The render
 //! origin, the world's bricks and the near detail go by it, so a held place far from the
 //! car has its ground read, drawn and kept in memory as the car's own is.
 //!
 //! Nobody holding it, it is the car's place of this frame, to the bit.
 
-use crate::telemetry::Rewind;
+use crate::replay::Rewind;
 use bevy::prelude::*;
 
 /// A place (world: x east, y up, z south [m]) and its velocity [m/s].

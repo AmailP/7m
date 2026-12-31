@@ -244,7 +244,7 @@ flowchart TB
     subgraph svc["Services"]
         direction LR
         control["control · control_web · qr<br/>MCP lines and the tuning page,<br/>handle() on Sim; the last notes<br/>written (notes, course_map)"]
-        tele["telemetry · rewind<br/>drivelog · road_records<br/>(the records of the races on the roads)"]
+        tele["telemetry (the plots, the recorder)<br/>drivelog · road_records<br/>(the records of the races on the roads)"]
         tools["selftest · incidents (--where)<br/>last_drive (--replay)<br/>snapshot · notes · picture · bench<br/>results_demo<br/>challenge_watch (--watch-challenges:<br/>the list and the challenges' files read again)<br/>overrides_watch (a changed file of<br/>overrides/ read again)<br/>world_bake (pictures) · world_bricks (bricks)"]
         store["store · paths · cli<br/>data_file (data files read with<br/>file, line and field in their errors)"]
     end
@@ -255,7 +255,8 @@ flowchart TB
         shaping["controls: a Controller per car<br/>(CarSide in, Controls out)<br/>shaping: keyboard · stick · wheel<br/>over rate · curve · pedals<br/>traction (the player's aid)<br/>settings (each device's and the aid's<br/>figures: the player's file, else the<br/>game's in assets/), read by device_file<br/>bindings (the keyboard file's layouts,<br/>fixed and reserved keys)<br/>own_keys · saved_keys (the player's keys<br/>in their keyboard file; those an older<br/>game saved, moved there once)<br/>players (whose each layout is)<br/>driver (a player's layouts merged)"]
         contact["contact · cones · pushed<br/>crush per car piece,<br/>guard-rail deflection,<br/>parked cars that were hit"]
         changes["changes<br/>one list: bent rails, tyre marks,<br/>cones at rest, parked cars moved"]
-        places["layout · training · circuit<br/>test_yard · field (a place's ground<br/>as one height field)<br/>lot_record (the lot and its places<br/>as one record, read by layout)<br/>lot_brick (a brick's exact ground<br/>and fixed obstacles: the lot at sea)<br/>courses · road_course · laps · results<br/>(timed runs, best times, a visit's laps)<br/>challenge_file (a challenge read from<br/>assets/challenges, put on the scene's roads<br/>or on the lot's ground)<br/>challenge_list (every challenge's start box<br/>and flag, drawn before it is accepted;<br/>read by the globe and the records pane)"]
+        replayed["replay · rewind<br/>the recording, the cursor in it<br/>and the car it shows"]
+        places["layout · training · circuit<br/>landing (where a car is put down<br/>in the world)<br/>test_yard · field (a place's ground<br/>as one height field)<br/>lot_record (the lot and its places<br/>as one record, read by layout)<br/>lot_brick (a brick's exact ground<br/>and fixed obstacles: the lot at sea)<br/>courses · road_course · laps · results<br/>(timed runs, best times, a visit's laps)<br/>challenge_file (a challenge read from<br/>assets/challenges, put on the scene's roads<br/>or on the lot's ground)<br/>challenge_list (every challenge's start box<br/>and flag, drawn before it is accepted;<br/>read by the globe and the records pane)"]
         cars["car_files · cars: the folders found<br/>tuning registry · scene"]
     end
 
@@ -399,7 +400,7 @@ Points that hold the design together:
   one: egui (drawer, telemetry panel, notes, help, run cards), the globe, the touch layer,
   the keys. One world is drawn for all: the render origin, the streaming, the sound and the
   replay follow car 0, as shown: in a replay the origin, the scene's chunks and the world's
-  bricks are kept round the replayed car (`telemetry::Rewind::place`).
+  bricks are kept round the replayed car (`replay::Rewind::place`).
 - **A car's physics is a file.** `assets/cars/<key>/car.ron` holds every figure of it with its
   basis in a comment; `m7-physics`'s `car_file` reads and checks it, and `car_files` in the game
   finds it at the start: in the player's own folder of cars, then beside the program or in its
@@ -727,6 +728,9 @@ Points that hold the design together:
   kilometre readout, `--at`, the drive log and `--where`, autodrive, the timed run on a race's
   course, the course map and its editor. The game looks for a road 2 km round (`roads::AROUND`, the ground the
   bricks keep in memory). A road is known by its own number and stations, never by its place in a list.
+- **One set of rules puts a car down in the world.** `landing` says which area holds a place, which road and lane the car lands on
+  there, which way it faces and which ground must be in memory first. A run's start, G's places and the globe's jump
+  all ask it (`Sim`, `world_store`, `globe_jump`).
 - **Scenes differ by data, not by code.** No place is named in the running code: a test reads
   the names from the data files and looks for them there (`place_names_tests.rs`). The
   world scene is read from scene bricks (`v12/`, `m7_scene::bricks`, `world_folders`), every
