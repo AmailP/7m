@@ -181,6 +181,10 @@ M7_WORLD=<bricks> VILLAGE_NEAR=<place> scripts/check.sh    # the street drives t
 - The self-test and the tests' scripted drivers drive on the frozen figures in
   `assets/controls/fixtures/`, whose values never change: a feel is tuned in the game's own
   files (`docs/developing.md`, "The devices' figures").
+- **A drive that needs no picture runs as `7m --headless [S]`**: does the car get through, does it stay on
+  the asphalt, is ground missing. It opens no window, reads no controller of the machine and leaves the
+  saved settings and the last drive's recording as they are
+  ([A drive without a picture](docs/developing.md#a-drive-without-a-picture)).
 - Pictures come from offscreen runs: `7m --screenshot out.png` (with `--car`, `--scene`,
   `--at`, `--camera`, `--frames`, `--eye`, `--autodrive`), `--shots FILE` for many, and
   `--show-vehicle KIND[,COLOUR[,body]]` for a vehicle alone. They render offscreen but
