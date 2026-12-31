@@ -445,7 +445,8 @@ colour where they are in the cloud and in another where they are on this machine
   beside the game from the bricks' records: the far ground's heights (every 2 arc seconds, a brick's every 16 m), the lakes,
   the land cover and, as one mesh, the roads, streams, rails and houses (from 45 km; above, the far maps' main roads). A cell's square stands until
   its picture is there, or while it cannot be read (asked for again after 2, 5, 10 and then every 30 s, `world_store::retry_wait`). On the way down to a place (`globe::Shot`) nothing is asked for. The pictures are 256 to 1024 pixels wide, by the
-  height; those out of view go when all take more than 128 MB, and closing the globe lets go of all. With the map the game took some 250 MB more in all (M5 Max,
+  height; those out of view go when all take more than 128 MB, and closing the globe lets go of all: a job
+  under way reads no further cell, at most ends the picture it is drawing, and what it still sends is dropped. With the map the game took some 250 MB more in all (M5 Max,
   over Arco from 60 and from 6 km: the pictures, and the records held for them). The two looks are the constants `PALE` and `DARK`; the dark one has the
   game's ground colours with the areas' (`road_view::with_area_look`). The choice is in `globe.json`; `M7_GLOBE_MAP=light`, `dark`
   or `off` sets it for a picture, and a screenshot waits for the map. **Nothing of it is written to a file**, not to the cache either: a picture joins the
