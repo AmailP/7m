@@ -1,0 +1,6 @@
+  la Tozza launch: 3 s full throttle -> 42.0 km/h in gear 1, at x = -65.3 m, rear wheel slip up to 3.34 (over 0.3 for 0.10 s); traction aid off: 46.0 km/h, slip up to 3.34 (over 0.3 for 0.12 s)
+  la Tozza slalom: 7 cones 10 m apart at 23 km/h in 22.9 s, peak lateral 0.71 g, off the line by up to 0.27 m, 0.01 m off the centre line after the last cone, cones touched 0
+  la Tozza brake: 0-80 km/h in 5.6 s, stop in 30.3 m (2.6 s), wheels locked (FL FR RL RR) [1, 1, 1, 1] in the order FR at 0.12 s, FL at 0.12 s, RR at 0.35 s, RL at 0.48 s, heading at rest -0.3 deg (straight ahead: 0)
+  la Tozza speed bump 30 km/h: 7.2 s, max 28.4 km/h, wheel ground max [0.060 0.060 0.060 0.060] m, peak Fz [4661 4545 6753 6641] N, underbody 0 N, end (0.4, 48.2) up 1.000, origin -0.000 m above ground
+  la Tozza square 120 mm kerb at walking pace: 8.0 s, max 4.2 km/h, wheel ground max [0.120 0.120 0.000 0.000] m, peak Fz [3884 3796 3722 3587] N, underbody 0 N, end (88.0, 15.9) up 0.999, origin -0.059 m above ground
+  la Tozza totals: 64.5 s simulated, max speed 80 km/h, max lat 0.71 g, lowest frame node 0.033 m, max beam strain 1.9e-4, NaN resets 0, physics faults 0

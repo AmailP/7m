@@ -763,6 +763,19 @@ published figures: `docs/superpowers/specs/2026-12-29-<key>-design.md`.
   rear wheels. She turns in 10.5 m where the manual says 9.8, and reaches 100 km/h in 12.8 s, where tables without a source have 12.0
   to 13.0. From 100 km/h she stops in 45.3 m, 6.2 more than a road
   test of 2009, whose tyres are not said: about 18 % more grip would make it. No named road test with five speeds was found.
+## Vehicle data (la Tozza)
+
+A short, wide two-seat hatchback of 1980, an original design inspired by the cars of her time: [her design
+note](superpowers/specs/2026-12-29-tozza-design.md) has the sources and the tables of what comes out beside the published figures.
+
+- Engine lengthways behind the seats, gearbox and open final drive behind it; wishbones all round, torsion bars in front, coils behind, a bar at
+  either end. Weights by axle, gears, brakes, tyre sizes and the turbocharger's wheels are published; the suspension's joints, the dampers,
+  the rotor's inertia and the tyres' grip are estimates.
+- She is slower to 60 mph than two tests (8.0 s beside 7.7 and 7.1) with the driver all cars share, and faster at the top (211 km/h beside
+  195 and 204).
+- The boost comes early in steady running, whole from 2250 rpm; a test felt it begin at about 3000.
+- Less grip on a circle than a test measured (0.88 g beside 0.94), and a smaller turning circle than published (9.7 m beside 10.4).
+- In a bend of 0.65 g at 80 km/h, the steering held, 10 % of the brake pedal brings her tail round; 5 % does not up to 0.7 g.
 
 ## Car description (`params`, `axle`, `driveline`, `car_file`)
 
@@ -828,7 +841,7 @@ rubber is a law of its file too (`params::Rubber`, below). The parts:
 - A pressure-reducing valve in the rear brake line (`BrakeParams::rear_valve`): the whole line pressure up to a cut-in and a share
   of the rise beyond it; the cut-in is fixed, or goes with the rear wheels' mean travel, which is how a part with a lever on the axle
   feels the load. `rear_max` is then the torque at the full line pressure. La Lepre's follows the load; la Scatoletta's, la Zeppa's, la
-  Codamozza's, la Gipippa's, il Soffione's and la Briciola's are fixed. Il Soffione's figures, 18 bar and 0.46, are relayed from the workshop manual by an owners' forum. No figures of the others' good enough to take were found: the share, 0.4, is
+  Codamozza's, la Gipippa's, il Soffione's, la Tozza's and la Briciola's are fixed. Il Soffione's figures, 18 bar and 0.46, are relayed from the workshop manual by an owners' forum. No figures of the others' good enough to take were found: the share, 0.4, is
   assumed between two of other cars (0.36, from a workshop manual, and 0.46, relayed from one by an owners' forum), and the cut-in is worked out from one assumption, both axles at the grip together in a stop of 0.85 g, the driver alone
   (`tests/brakes/mod.rs`). La Cassapanca's
   cut-in, 50 bar, is a workshop manual's; the same assumption would give 54. What comes out is in the four cars' [design note](superpowers/specs/2026-12-29-four-more-cars-design.md).
@@ -1417,6 +1430,7 @@ and faster and faster; every wheel locked from 50 km/h):
 | la Codamozza | 0.56 / 0.60 | 0.53 / 0.56 | 0.49 / 0.55 | 0.39 / 0.39 | 0.46 / 0.57 |
 | il Soffione | 0.59 / 0.61 | 0.56 / 0.56 | 0.52 / 0.55 | 0.41 / 0.39 | 0.46 / 0.56 |
 | la Visiera | 0.61 / 0.62 | 0.58 / 0.58 | 0.54 / 0.56 | 0.42 / 0.40 | 0.43 / 0.55 |
+| la Tozza | 0.63 / 0.62 | 0.59 / 0.58 | 0.55 / 0.57 | 0.43 / 0.40 | 0.47 / 0.55 |
 | la Briciola | 0.56 / 0.61 | 0.52 / 0.57 | 0.49 / 0.56 | 0.39 / 0.40 | 0.46 / 0.56 |
 | la Cassapanca | 0.54 / 0.60 | 0.50 / 0.55 | 0.47 / 0.54 | 0.38 / 0.39 | 0.47 / 0.56 |
 
@@ -1465,6 +1479,7 @@ drag in g, the probe above):
 | la Codamozza | 40.0 | 29.6 | 16.8 | 0.36 | 0.62 | 0.09, 0.16, 0.33 |
 | il Soffione | 39.0 | 31.2 | 20.3 | 0.36 | 0.62 | 0.09, 0.15, 0.28 |
 | la Visiera | 44.0 | 31.2 | 31.1 | 0.29 | 0.64 | 0.10, 0.16, 0.28 |
+| la Tozza | 37.5 | 34.3 | 27.0 | 0.32 | 0.67 | 0.11, 0.18, 0.33 |
 | la Briciola | 36.6 | 25.3 | 14.0 | 0.33 | 0.65 | 0.11, 0.19, 0.37 |
 | la Cassapanca | 41.1 | 32.0 | 19.1 | 0.38 | 0.61 | 0.08, 0.13, 0.29 |
 
@@ -1542,6 +1557,7 @@ model's steady state, not a published figure). 30 % is the steepest tried.
 | la Codamozza | flat only (0 %) | 15 % (26 %) | 10 % (19 %) |
 | il Soffione | flat only (0 %) | 20 % (22 %) | 15 % (16 %) |
 | la Visiera | 5 % (5 %) | 25 % (28 %) | 15 % (22 %) |
+| la Tozza | 5 % (5 %) | 25 % (28 %) | 20 % (22 %) |
 | la Briciola | flat only (−1 %) | 15 % (27 %) | 10 % (20 %) |
 | la Cassapanca | flat only (1 %) | 20 % (23 %) | 10 % (17 %) |
 
@@ -1565,6 +1581,7 @@ On the flat, metres in 10 s from rest:
 | la Codamozza | 3.2 | 79 | 51 | 26 | 6.2 | 0.3 |
 | il Soffione | 6.6 | 77 | 67 | 39 | 7.7 | 0.2 |
 | la Visiera | 21 | 96 | 85 | 55 | 12 | 0.2 |
+| la Tozza | 15 | 106 | 84 | 56 | 17 | 0.2 |
 | la Briciola | 3.8 | 90 | 56 | 29 | 4.7 | 0.2 |
 | la Cassapanca | 8.0 | 92 | 60 | 31 | 5.4 | 0.5 |
 
@@ -2659,13 +2676,14 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   | la Codamozza | 2:27.7 | 28.3 s (+8.4 s) | 19.9 s |
   | il Soffione | 2:25.7 | 27.8 s (+7.9 s) | 19.8 s |
   | la Visiera | 2:25.2 | 27.7 s (+7.9 s) | 19.8 s |
+  | la Tozza | 2:26.1 | 27.6 s (+7.8 s) | 19.9 s |
   | la Briciola | 2:27.6 | 28.6 s (+8.7 s) | 19.9 s |
   | la Cassapanca | 2:26.6 | 27.5 s (+7.6 s) | 20.0 s |
 
   The Trial's driver (`TRIAL_PACE`, choices) asks 6 m/s into the bog and up the climb and
   4 down; the Trial's and the carousel's times run from the fork to the join. Over the
   Trial every car that gets through but la Gipippa touches her floor (la Peperina
-  for 2.5 s on slicks and 1.4 s on road tyres, la Visiera for 1.8 s, il Soffione for 1.4 s, la Paciosa for 1.1 s, la Zeppa for 0.7 s, the others for at most 0.26 s). Too fast into the bowl
+  for 2.5 s on slicks and 1.4 s on road tyres, la Visiera for 1.8 s, il Soffione and la Tozza for 1.4 s, la Paciosa for 1.1 s, la Zeppa for 0.7 s, the others for at most 0.26 s). Too fast into the bowl
   (`the_bowls_berm_gives_a_car_back`, the careful lap with the sand asked at 10, 12 and
   14 m/s): at 10 m/s no car goes more than 1.8 m off its line; at 12 they hold the bend within 3.9 m; at 14 m/s
   they slide 4.9 to 6.4 m wide onto the berm, off the way for up to 1.0 s, and
@@ -2681,7 +2699,7 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   45°). Low cars scrape (la Paciosa with 61 kN on her
   floor square on). Left astride a windrow's crest, the floor on it
   (`a_car_left_on_a_windrow_gets_off`, `BEACHED_ASTRIDE`): most cars get off in 2.5 to 4.4 s,
-  la Berta in 10 s, la Gipippa with the lever out and il Soffione in 28 s, la Briciola in 33 s; la Peperina on
+  la Berta in 10 s, la Gipippa with the lever out, il Soffione and la Tozza in 28 s, la Briciola in 33 s; la Peperina on
   slicks, la Paciosa, la Zeppa, la Visiera and la Cassapanca stay beached. The windrows'
   crests as the field has them stand at 71 to 100 % of their height, by where its 1 m
   cells' nodes fall across the 2.5 m base: with `ROW_VARY`, about 0.15 to 0.39 m. No

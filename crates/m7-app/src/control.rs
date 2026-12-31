@@ -1631,7 +1631,8 @@ mod tests {
             let (p, doc) = setup_from_json_for(kind, name, text).unwrap_or_else(|e| panic!("{e}"));
             tuning::validate(&p).unwrap();
             let values = doc["values"].as_object().unwrap();
-            assert!(!values.is_empty(), "{name} changes something");
+            // (a figure, or the tyres fitted: la Tozza's kit is an engine and tyres, no figure)
+            assert!(!values.is_empty() || doc.get("tyres").is_some(), "{name} changes something");
             for (k, v) in values {
                 let t = tuning::find_on(kind, &p, k).unwrap_or_else(|| panic!("{name}: unknown tunable {k}"));
                 let (min, max) = tuning::range(t, kind);

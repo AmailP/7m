@@ -620,6 +620,23 @@ fn soffione_handbrake_holds_and_turns() {
     assert!(r.yaw_deg.abs() > 120.0, "{:.0} deg", r.yaw_deg);
 }
 
+/// The short wide hatchback: calipers of their own on the rear discs, by cable.
+#[test]
+fn tozza_handbrake_locks_the_rears_only() {
+    check(
+        "la Tozza",
+        &car("tozza"),
+        &[30.0, 60.0, 100.0],
+        &Bands {
+            in_gear: 0.9,
+            clutch_down: 0.55,
+            front_slip: 0.02,
+            turn_deg: 120.0,
+            decel: (0.35, 0.60),
+        },
+    );
+}
+
 /// The mid-engined wedge: cables to the rear calipers; in gear the engine holds the wheels up until the clutch lets go.
 /// From 35 km/h and not the others' 30: at 30 she is between first and second. The wheels stop while the box is in neutral, and the
 /// engine, still at 5300 rpm, turns them again for half a second as second takes hold (traced on 31 December 2026).
