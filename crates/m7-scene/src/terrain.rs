@@ -625,8 +625,10 @@ struct EdgePaint {
 /// leovanrijn-sediment.com, 2024) saw 10 to 15 mm of dry sand after days of dry weather in
 /// February; about 30 mm on an upper beach is quoted from his 2018 note (read in a search
 /// result only, UNVERIFIED). The damp sand is taken as rigid: a car's tyre sinks 1 to 5 mm
-/// into it, which changes little (docs/design.md, "Loose ground").
-pub const BEACH_DRY: f64 = 0.03;
+/// into it, which changes little (docs/design.md, "Loose ground"). 50 mm is deeper than either.
+/// Every car gets away from rest on it on the flat and up 5 %; up 10 % la Scheggia does not
+/// (1.3 m in 8 s).
+pub const BEACH_DRY: f64 = 0.05;
 
 /// What the ground is at a point.
 #[derive(Clone, Copy, Debug, PartialEq)]

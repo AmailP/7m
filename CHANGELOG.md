@@ -18,9 +18,8 @@
 - Tyres hold more on sand, loam, clay and mud, as rubber was measured to on sandy loam. The cars brake and corner harder there and
   pull away better; deep dry sand still stops most of them. Fewer cars stay on the Scrub Loop's windrows.
 - Dry sand drags more the faster a car goes, as the tyres throw it aside.
-- Beaches are a thin layer of loose sand over firm, damp sand, no longer loose sand without a bottom. Every car pulls away
-  on them, and gets going again after spinning its wheels; before, hardly any did. They roll more freely there; the
-  five cars measured need 3 to 8 m more to stop from 50 km/h. The off-road area's sand is as deep as it was.
+- Beaches are 5 cm of loose sand over firm, damp sand, no longer loose sand without a bottom. Every car pulls away
+  on them, and gets going again after spinning its wheels; before, hardly any did. The off-road area's sand is as deep as it was.
 - The land beside the Scrub Loop is 3 cm of loose earth over a firm bed, 5 cm before.
 - **Four more cars**, eleven in all: **la Lepre**, a small sports saloon of 1972, and **la Codamozza**, a small hatchback of 1989 with a
   cut-off tail, which so far stood parked at the roadside; **la Scatoletta**, a plain box-shaped hatchback of 1980; and **la Zeppa**, a

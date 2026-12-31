@@ -605,16 +605,16 @@ centimetre a second, so use the brakes.
 
 What a car manages follows from its own tyres, weight and drive: narrow tyres under a
 heavy corner sink deepest, wide light ones float; la Gipippa on her big tyres gets
-furthest, then il Camoscio, both with the lever in. On soft dry sand only those two get along, with a light
-foot, up gentle slopes too; with her lever out la Gipippa makes about ten metres, la Piera crawls a few,
-the other cars (la Paciosa too) bog down.
-That is the deep sand of the off-road area's strip and ramps. A beach is easier: about 3 cm of loose
+furthest, then il Camoscio, both with the lever in. On deep soft sand only those two get along well, up gentle slopes too, with a light
+foot; la Piera, la Berta and la Gipippa with her lever out get some way, the other cars bog down after a few metres.
+That is the deep sand of the off-road area's strip and ramps. A beach is easier: about 5 cm of loose
 sand over firm, damp sand. The tyres go through the loose sand and stand on the firm: every car pulls away, gets
-going again after spinning its wheels, and climbs a gentle slope. There, give it gas: with a light foot most cars
-do not get up a 10 % slope. It is still slippery sand: grip in bends is
-low and stops are long, and it drags more the faster you go, as the tyres throw it aside. La Peperina's slicks have no grooves to
-bite with: off the road it is the worst of the cars, and on its road tyres (the drawer's
-**Tyres**) it does about as well as il Camoscio with the lever out. In deep mud every car bogs down and can settle on its floor. With the
+going again after spinning its wheels, and climbs a gentle slope; up a 10 % slope la Scheggia hardly moves. Sand drags,
+and more the faster you go, because the tyres throw it aside: at 60 km/h it slows you by about a third of
+a g, at walking pace by a tenth. Grip in bends is low, about half of what a road tyre holds on tarmac or less, but locked wheels dig in and stop the
+car about as soon as on a hard track. La Peperina's slicks have no grooves to
+bite with: on deep sand she is the worst of the cars, and does better on her road tyres (the drawer's
+**Tyres**). In deep mud every car bogs down and can settle on its floor. With the
 4x4 lever out, a wheel in the mud spins while the one on firm ground stands still: put
 the lever in.
 
