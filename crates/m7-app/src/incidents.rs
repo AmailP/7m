@@ -328,58 +328,158 @@ fn place(e: &Event, roads: Option<&dyn Roads>) -> String {
     }
 }
 
-/// Print where the excursions and impacts of a recording happened. Returns false on error.
+/// A recording in the pieces that were driven in one area of the world each, in their order: the
+/// area's name (empty on the lot; `None` in a recording of before it was written) and the piece's
+/// rows under the header.
+fn parts(text: &str) -> Vec<(Option<&str>, String)> {
+    let Some((head, rows)) = text.split_once('\n') else { return vec![(None, text.to_string())] };
+    let Some(col) = head.split(',').position(|c| c.trim() == "area") else { return vec![(None, text.to_string())] };
+    let columns = head.split(',').count();
+    let mut out: Vec<(Option<&str>, String)> = Vec::new();
+    for row in rows.lines() {
+        // (a last row cut short belongs to the piece it is in)
+        let whole = row.split(',').count() >= columns;
+        let area = row.split(',').nth(col).map(str::trim).filter(|_| whole).or(out.last().and_then(|p| p.0));
+        if out.is_empty() || out.last().is_some_and(|p| p.0 != area) {
+            out.push((area, format!("{head}\n")));
+        }
+        let piece = &mut out.last_mut().unwrap().1;
+        piece.push_str(row);
+        piece.push('\n');
+    }
+    if out.is_empty() {
+        out.push((None, text.to_string()));
+    }
+    out
+}
+
+/// Makes the scene, and in the world the area, of a recording the one `sim` has. Whether it has
+/// roads to look at; the error says why they cannot be had.
+fn there(sim: &mut crate::sim::Sim, rec: &Recording, area: Option<&str>) -> Result<bool, String> {
+    let scene = rec.scene.clone()?.unwrap_or_default();
+    if scene == SceneId::Lot {
+        return Ok(false);
+    }
+    if sim.scene != scene {
+        sim.set_scene(scene)?;
+    }
+    let Some((root, several)) = sim.world.as_ref().map(|w| (w.root.clone(), w.areas.len() > 1)) else { return Ok(true) };
+    let Some(area) = area else {
+        return if several { Err("these bricks hold several areas, and the recording does not say which".into()) } else { Ok(true) };
+    };
+    // An area's name is known within its set of bricks only (the first of every set has the same), so
+    // a road it was by says which it is: the area of that name first, then every other with ground there.
+    let regions = crate::world_bricks::regions(&root)?;
+    let named = regions.iter().filter(|b| b.area == area);
+    let by: Vec<&Row> = rec.rows.iter().filter(|r| r.road.is_some()).collect();
+    if by.is_empty() {
+        return match named.count() {
+            0 => Err(format!("no area {area} in these bricks, and no road to know it by")),
+            _ => open(sim, &root, area).map(|_| true),
+        };
+    }
+    // (eight moments spread over it)
+    let by: Vec<&Row> = by.iter().step_by(by.len().div_ceil(8)).copied().collect();
+    let mut unread = false;
+    for b in named.chain(regions.iter().filter(|b| b.area != area)) {
+        let there: Vec<&Row> = by.iter().filter(|r| b.has_ground(b.frame.cell(r.x, r.z, crate::world_bricks::BRICK_LEVEL))).copied().collect();
+        if there.is_empty() {
+            continue;
+        }
+        match open(sim, &root, &b.area).ok().and_then(|_| on_its_roads(sim, &there)) {
+            Some(true) => return Ok(true),
+            Some(false) => {}
+            None => unread = true,
+        }
+    }
+    Err(match unread {
+        true => "the ground it was driven on could not be read",
+        false => "the roads it was driven on are not in these bricks, or have another number since a newer map",
+    }
+    .into())
+}
+
+/// Opens area `area` of the bricks at `root`, unless it is the one open.
+fn open(sim: &mut crate::sim::Sim, root: &std::path::Path, area: &str) -> Result<(), String> {
+    match sim.world.as_ref().is_some_and(|w| w.area == area) {
+        true => Ok(()),
+        false => sim.set_world_at(root, area),
+    }
+}
+
+/// Whether one of these moments is by the road that it was recorded by, going by the road's number. None:
+/// the ground there could not be read before one was found.
+fn on_its_roads(sim: &mut crate::sim::Sim, by: &[&Row]) -> Option<bool> {
+    let w = sim.world.clone()?;
+    for r in by {
+        if !w.read_round([r.x, r.z], &mut sim.layout) {
+            return None;
+        }
+        let on = sim.roads().and_then(|roads| roads.street_at(r.x, r.z, AROUND, Which::Any));
+        if on.map(|on| on.whole().number()) == r.road {
+            return Some(true);
+        }
+    }
+    Some(false)
+}
+
+/// Print where the excursions and impacts of a recording happened. Returns false when no part of it
+/// could be read.
 pub fn run(path: &str) -> bool {
-    let rec = match std::fs::read_to_string(path)
-        .map_err(|e| e.to_string())
-        .and_then(|t| parse(&t))
-    {
-        Ok(r) => r,
+    let text = match std::fs::read_to_string(path) {
+        Ok(t) => t,
         Err(e) => {
             eprintln!("7m --where {path}: {e}");
             return false;
         }
     };
-    let rows = &rec.rows;
-    let span = rows.last().map_or(0.0, |r| r.t) - rows.first().map_or(0.0, |r| r.t);
-    println!(
-        "{path}: {}, {}, {:.1} s, {} rows",
-        rec.car.label(),
-        rec.scene.as_ref().map_or("another scene", |s| s.unwrap_or_default().label()),
-        span,
-        rows.len()
-    );
-
     // The scene as the game has it; scene bricks are read as the recording comes to them.
     // (Nothing is driven: its controller's figures do not matter.)
     let mut sim = crate::sim::Sim::with_settings(crate::controls::settings::Settings::fixture());
-    let there = match rec.scene.clone().map(Option::unwrap_or_default) {
-        Err(e) => {
+    !look(&mut sim, path, &text).is_empty()
+}
+
+/// Prints the parts of the recording `text`, one after another. What `report` gave for each that could be read.
+fn look(sim: &mut crate::sim::Sim, path: &str, text: &str) -> Vec<Option<usize>> {
+    let mut told = Vec::new();
+    for (area, rows) in parts(text) {
+        // (a part that cannot be read, its first row in a car this run does not have, leaves the others)
+        let rec = match parse(&rows) {
+            Ok(r) => r,
+            Err(e) => {
+                eprintln!("7m --where {path}: {} rows left out: {e}", rows.lines().count().saturating_sub(1));
+                continue;
+            }
+        };
+        let rows = &rec.rows;
+        let span = rows.last().map_or(0.0, |r| r.t) - rows.first().map_or(0.0, |r| r.t);
+        println!(
+            "{}{path}: {}, {}, {:.1} s, {} rows",
+            if told.is_empty() { "" } else { "\n" },
+            rec.car.label(),
+            rec.scene.as_ref().map_or("another scene", |s| s.unwrap_or_default().label()),
+            span,
+            rows.len()
+        );
+        let there = there(sim, &rec, area).unwrap_or_else(|e| {
             println!("(off-road check skipped: {e})");
             false
-        }
-        Ok(SceneId::Lot) => false,
-        // (the pictures' folder: several areas, and the recording does not say which)
-        Ok(SceneId::World) if crate::world_store::world().is_ok_and(|w| w.areas.len() > 1) => {
-            println!("(off-road check skipped: these bricks hold several areas)");
-            false
-        }
-        Ok(scene) => sim.set_scene(scene).map_err(|e| println!("(off-road check skipped: {e})")).is_ok(),
-    };
-    report(&rec, &mut sim, there);
-    true
+        });
+        told.push(report(&rec, sim, there));
+    }
+    told
 }
 
 /// Prints where the recorded car left the asphalt and what it hit. `sim`: in the recording's
-/// scene when `there`; without it nothing is said of the asphalt.
-pub fn report(rec: &Recording, sim: &mut crate::sim::Sim, there: bool) {
+/// scene when `there`; without it nothing is said of the asphalt. How often it left it (None: not looked at).
+pub fn report(rec: &Recording, sim: &mut crate::sim::Sim, there: bool) -> Option<usize> {
     let rows = &rec.rows;
     let layout = std::cell::RefCell::new(std::mem::take(&mut sim.layout));
     let roads = sim.roads().filter(|_| there);
-    // (ground that cannot be had is waited for once: the check ends there)
+    // (at the first ground that cannot be had the check ends: it is not waited for again)
     let lost = std::cell::Cell::new(false);
     let read = |x: f64, z: f64| {
-        if let Some(w) = sim.world.as_ref().filter(|_| !lost.get()) {
+        if let Some(w) = sim.world.as_ref().filter(|_| there && !lost.get()) {
             if !w.read_round([x, z], &mut layout.borrow_mut()) {
                 println!("(the ground round {x:.0}, {z:.0} could not be read: not checked from there on)");
                 lost.set(true);
@@ -391,11 +491,13 @@ pub fn report(rec: &Recording, sim: &mut crate::sim::Sim, there: bool) {
         read(e.x, e.z);
         place(e, roads)
     };
+    let mut left = None;
     if let Some(roads) = roads {
         let ht = half_track(rec.car);
         let ex = excursions(rows, |r| {
             read(r.x, r.z).then(|| off_road(roads, r, ht))?
         });
+        left = Some(ex.len());
         println!(
             "\noff-road excursions: {} (a wheel or the car's centre off the asphalt)",
             ex.len()
@@ -457,6 +559,7 @@ pub fn report(rec: &Recording, sim: &mut crate::sim::Sim, there: bool) {
             e.speed_loss.max(0.0)
         );
     }
+    left
 }
 
 #[cfg(test)]
@@ -679,5 +782,81 @@ mod tests {
             "{:?}",
             im[0]
         );
+    }
+
+    /// A recording that goes from one area of the world to another is looked at on the ground of
+    /// each: a drive off the road in the second is found there, and nothing is said of the first.
+    #[test]
+    fn a_recording_is_judged_on_the_area_it_was_driven_in() {
+        use crate::recorder::{csv_header, recorded};
+        let base = crate::world_bricks::tests::scratch("where-areas");
+        let (root, _) = crate::globe_jump::tests::two_areas(&base);
+        let mut sim = crate::road_bricks_tests::in_world(&root, None);
+        let mut text = csv_header() + "\n";
+        let raw = crate::controls::shaping::RawInput::default();
+        let mut areas = Vec::new();
+        // (standing on the road in one town, then beside it in the other: the road runs from west to east)
+        for (town, off) in [("South Town", 0.0), ("North Town", 25.0)] {
+            sim.set_start(0, town).unwrap();
+            crate::last_drive::ground(&mut sim).unwrap();
+            areas.push(sim.world.as_ref().unwrap().area.clone());
+            if off > 0.0 {
+                let p = sim.cars[0].car.cg_position();
+                sim.teleport(0, [p.x, p.z + off], 0.0);
+                crate::last_drive::ground(&mut sim).unwrap();
+            }
+            for _ in 0..10 {
+                sim.advance(1.0 / 60.0, &raw);
+                text += &(recorded(&sim, &raw, [16.7, 1.0, 17.0]) + "\n");
+            }
+        }
+        assert_ne!(areas[0], areas[1]);
+        let recs = parts(&text);
+        assert_eq!(recs.iter().map(|r| r.0).collect::<Vec<_>>(), areas.iter().map(|a| Some(a.as_str())).collect::<Vec<_>>());
+        let recs: Vec<_> = recs.iter().map(|(area, rows)| (area.unwrap(), parse(rows).unwrap())).collect();
+        let at = |sim: &crate::sim::Sim| sim.world.as_ref().unwrap().area.clone();
+        for (area, rec) in &recs {
+            assert_eq!(rec.rows.len(), 10);
+            assert_eq!((there(&mut sim, rec, Some(area)), at(&sim).as_str()), (Ok(true), *area));
+        }
+        // One of before the area was written.
+        let mut rec = recs.into_iter().next().unwrap().1;
+        assert!(there(&mut sim, &rec, None).unwrap_err().contains("several areas"));
+        // Another set calls the same ground by another name, one that these bricks have not or have for another area.
+        for name in ["elsewhere", &areas[1]] {
+            sim.set_world_area(&areas[1]).unwrap();
+            assert_eq!((there(&mut sim, &rec, Some(name)), at(&sim)), (Ok(true), areas[0].clone()), "{name}");
+        }
+        // Another road on the same metres is not taken for the one it was by.
+        for r in &mut rec.rows {
+            r.road = r.road.map(|n| n + 1);
+        }
+        assert!(there(&mut sim, &rec, Some(&areas[0])).unwrap_err().contains("not in these bricks"));
+        // Never by a road: the area's name alone says where.
+        for r in &mut rec.rows {
+            r.road = None;
+        }
+        assert_eq!(there(&mut sim, &rec, Some(&areas[0])), Ok(true));
+        assert!(there(&mut sim, &rec, Some("elsewhere")).unwrap_err().contains("no area elsewhere"));
+        // The whole command: a part in each area, one on the lot, one in a car that is not there, the first
+        // area again and a last row cut short in the area's name.
+        let (head, rows) = text.split_once('\n').unwrap();
+        let rows: Vec<&str> = rows.lines().collect();
+        let lot = recorded(&crate::sim::Sim::new(), &raw, [16.7, 1.0, 17.0]);
+        let car = sim.cars[0].kind.key();
+        let strange = rows[10].replace(&format!(",{car},"), ",nobody,");
+        assert_ne!(strange, rows[10]);
+        let cut = &rows[0][..rows[0].rfind(&areas[0]).unwrap() + 1];
+        let mixed = [head, rows[0], rows[11], &lot, &strange, rows[1], cut].join("\n");
+        let found: Vec<_> = parts(&mixed).into_iter().map(|(a, r)| (a.map(str::to_string), r.lines().count() - 1)).collect();
+        let of = |a: &str, n| (Some(a.to_string()), n);
+        assert_eq!(found, [of(&areas[0], 1), of(&areas[1], 1), of("", 1), of(&areas[1], 1), of(&areas[0], 2)]);
+        assert_eq!(look(&mut sim, "mixed", &mixed), [Some(0), Some(1), None, Some(0)]);
+        for (text, told) in [([head, &lot].join("\n"), true), ([head, &strange].join("\n"), false), (String::new(), false)] {
+            let file = base.join("one.csv");
+            std::fs::write(&file, text).unwrap();
+            assert_eq!(run(&file.display().to_string()), told);
+        }
+        let _ = std::fs::remove_dir_all(&base);
     }
 }
