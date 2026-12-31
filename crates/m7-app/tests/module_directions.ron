@@ -19,6 +19,7 @@
         // The simulation.
         "autodrive",
         "car_files",
+        "car_grip",
         "cars",
         "challenge_file",
         "challenge_list",

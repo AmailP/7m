@@ -19,6 +19,7 @@ mod brick_pictures;
 mod browser_tests;
 mod camera;
 mod car_files;
+mod car_grip;
 mod car_view;
 mod cars;
 mod challenge_file;
@@ -63,6 +64,7 @@ mod controls;
 mod controls_parity;
 #[cfg(test)]
 mod crash_tests;
+mod devices;
 mod drawer;
 #[cfg(test)]
 mod driver_view_tests;
@@ -126,6 +128,8 @@ mod alloc_count {
 // (No HID on the web or iOS.)
 #[cfg_attr(any(target_arch = "wasm32", target_os = "ios"), allow(dead_code))]
 mod ffb;
+mod gamepad;
+mod gamepad_page;
 mod ghost;
 mod globe;
 mod globe_ahead;
@@ -182,6 +186,8 @@ mod name_prompt;
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))] // (no files in the web build)
 mod notes;
 mod origin;
+#[cfg(test)]
+mod pad_drive_tests;
 #[cfg(test)]
 mod par;
 mod overrides;
@@ -578,8 +584,11 @@ fn run(args: Vec<String>) {
 
     let lamps = arg_value(&args, "--lights").and_then(|v| lamp_switches::Switches::parse(&v));
     let signal = arg_value(&args, "--signal").and_then(|v| lamp_switches::Side::parse(&v));
+    // (A test run of the screenshot key, `snapshot`, stays off screen.)
+    let hidden = std::env::var_os("M7_SNAPSHOT_AT_FRAME").is_some();
+    let devices = devices::Devices::of(hidden, tool_run, args.iter().any(|a| a == "--pad-debug"));
     let mut app = App::new();
-    app.add_plugins(DefaultPlugins.set(WindowPlugin {
+    app.add_plugins(devices::engine().set(WindowPlugin {
         primary_window: Some(Window {
             title: "7m".into(),
             // The Wayland app id and X11 class: the desktop finds the running game's
@@ -599,8 +608,7 @@ fn run(args: Vec<String>) {
             // The web build draws into the page's canvas and follows its size.
             canvas: cfg!(target_arch = "wasm32").then(|| "#m7-canvas".to_string()),
             fit_canvas_to_parent: cfg!(target_arch = "wasm32"),
-            // (A test run of the screenshot key, `snapshot`, stays off screen.)
-            visible: std::env::var_os("M7_SNAPSHOT_AT_FRAME").is_none(),
+            visible: !hidden,
             present_mode: if bench.is_some() && !args.iter().any(|a| a == "--bench-vsync") {
                 PresentMode::AutoNoVsync
             } else {
@@ -620,11 +628,12 @@ fn run(args: Vec<String>) {
             ..default()
         }),
         ..default()
-    }))
+    }));
+    devices.add(&mut app, devices::Sources);
     // A wheel keeps driving the car while another window has the focus: keep the full
     // frame rate then too (Bevy's default drops an unfocused window to at most 60 updates
     // a second, with uneven frames).
-    .insert_resource(bevy::winit::WinitSettings {
+    app.insert_resource(bevy::winit::WinitSettings {
         focused_mode: bevy::winit::UpdateMode::Continuous,
         unfocused_mode: bevy::winit::UpdateMode::Continuous,
     })
@@ -718,8 +727,10 @@ fn run(args: Vec<String>) {
         help::HelpPlugin,
         snapshot::SnapshotPlugin,
         ffb::FfbPlugin {
-            enabled: screenshot.is_none()
-                && bench.is_none()
+            // (Off in every picture and bench run, also one that reads the controllers for
+            // `--pad-debug`.)
+            enabled: devices.read()
+                && !tool_run
                 && !cfg!(any(target_arch = "wasm32", target_os = "ios"))
                 && !args.iter().any(|a| a == "--no-ffb"),
             demo: args.iter().any(|a| a == "--demo-wheel"),
@@ -804,11 +815,6 @@ fn run(args: Vec<String>) {
         PreUpdate,
         keymap::release_cmd_chords.after(bevy::input::InputSystems),
     );
-    // iOS controllers, read through GameController (gilrs has no iOS backend) into Bevy's
-    // gamepad messages.
-    #[cfg(target_os = "ios")]
-    app.add_plugins(ios_pad::IosPadPlugin);
-
     // The screen stays on while the game is played (`awake`; not in tool runs).
     #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
     if !tool_run {

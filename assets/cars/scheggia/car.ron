@@ -566,6 +566,8 @@
         // Driver's eyes in the right-hand seat, inside the helmet.
         camera: (chase_back: 6.0, chase_up: 2.1, chase_look: 0.7, chase_ahead: 2.0, eye: (-0.27, 0.97, 0.24)),
         speedometer: (to: 240, step: 40),
+        // [km/h] In the physics; no published figure is on record for it.
+        top_speed_kmh: 213,
         // The 2.0 l twin-cam on open exhausts: deep, burbling, hard-edged on load.
         voice: (orders: (0.55, 0.30, 0.18, 0.15), edge: 3.0, hiss: 0.25, volume: 0.18, pulse: 0.0),
         // About 1.7 turns lock to lock, the same as the wheel settings' default. An assumed figure: no measured basis is

@@ -58,24 +58,19 @@ pub struct Actions {
     pub raw: RawInput,
     /// What gave those positions.
     pub from: Source,
-    /// Flick steering on the stick (`shaping::Aids::flick`): the player's setting, off
-    /// while a finger steers. (The traction aid, which a key, the dash and the touch menu
-    /// switch, is the sim's, `Sim::aids`.)
-    pub flick: bool,
     /// The live car is driven: the game was not paused (replaying) when the frame's input
     /// was read. Off, a function that would move the car does nothing (`input::act`).
     pub live: bool,
 }
 
 impl Default for Actions {
-    /// Nothing asked for of a live car; flick steering on, as a new player has it.
+    /// Nothing asked for of a live car.
     fn default() -> Self {
         Actions {
             pressed: FunctionSet::default(),
             held: FunctionSet::default(),
             raw: RawInput::default(),
             from: Source::default(),
-            flick: true,
             live: true,
         }
     }
@@ -118,14 +113,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_new_seat_asks_for_nothing_with_flick_steering_on() {
+    fn a_new_seat_asks_for_nothing() {
         let a = Actions::default();
         assert!(a.pressed.is_empty() && a.held.is_empty());
         assert_eq!(a.raw, RawInput::default());
         assert_eq!(a.from.steer, None);
         assert_eq!(a.from.pedals, None);
-        // The sim's default.
-        assert!(a.flick);
-        assert_eq!(a.flick, crate::controls::shaping::Aids::default().flick);
+        assert!(a.live);
     }
 }

@@ -2229,11 +2229,10 @@ Tuning to meet a test changes physical parameters, never adds fudge factors.
   of fixed keys those of the keyboard's file.
 - Input: keyboard and gamepad through an input-shaping layer (speed-sensitive steering
   rate, optional aids); steering wheel and pedals mapped 1:1 with force feedback. The
-  gamepad stick (aids on) is a speed-limited road-wheel angle, centred = wheels straight;
-  when the rear slip angle passes 4-8 deg it blends to caster countersteer (the stick then
-  sets the front slip angle, 9 deg at full stick), and the hands catch the body-slip rate
-  (4 deg per rad/s, in a slide always, otherwise fading in from 90 to 180 km/h); see
-  `controls/shaping/stick.rs` and docs/manual.md, "Gamepad".
+  gamepad's stick is a road-wheel angle, centred = wheels straight: with aids on its end is the angle of the car's
+  best cornering at its speed, with aids off a share of full lock that falls with speed down to the car's top speed, and against a slide it reaches further by the
+  tail's angle. The brake's trigger is the whole pedal; with aids on it stops short of a second
+  locked wheel, in a bend without the one that hangs. See `car_grip.rs`, `controls/shaping/gamepad.rs` and docs/manual.md, "Gamepad".
 - Setup drawer (egui), telemetry plots with a 5-minute replay, the drive recorder
   (`telemetry.csv`; position, scene, road station / offset and contact force appended
   after the physics columns, read by `7m --where`), and the optional control channel for

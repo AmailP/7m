@@ -66,6 +66,7 @@ those cars' tests, first and follow them; "A car's folder" in `docs/developing.m
    (with their flags, help lines and keys in `car.json`), paints of its own (`own_colours`), its built-in setups, the self-test's drives and what
    they are held to. `--car`, the O cycle, the drawer, the touch menu, `--help` and the saved choice come with it.
    Saved keys and flags of the cars there are never change.
+   - Its `top_speed_kmh` is the published figure, or the one its physics test measures where there is none; the gamepad's steering goes by it.
    - Its contact outline is measured from its model file, by the marks `m7_contact` on its nodes
      (`docs/developing.md`, "The contact outline").
    - A new kind of row or option, or a new drive of the self-test, is code for every car: a `Law` or a `Role` in `cars/game.rs`,

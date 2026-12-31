@@ -727,6 +727,8 @@
         camera: (chase_back: 7.0, chase_up: 2.3, chase_look: 0.85, chase_ahead: 2.0, eye: (-0.164874, 1.089188, -0.37)),
         // Top speed about 176 km/h in the physics (the maker's figure 173).
         speedometer: (to: 200, step: 20),
+        // [km/h] The maker's figure (above).
+        top_speed_kmh: 173,
         // A pushrod V6 firing evenly every 120 degrees on a silenced exhaust: three firings a revolution, so the note sits half as
         // high again as a four's at the same speed; smooth (no half order, no separate pulses), soft on load, quiet. The weights are
         // chosen by analogy with the other cars' (a smooth six: no half order, no pulse, less edge than the fours); assumed: no

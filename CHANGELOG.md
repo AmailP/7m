@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- The gamepad steers and brakes by what the car can do, each car by its own. With the driving aids on the whole stick is the car's best
+  cornering at its speed, and the brake lets one wheel lock, not two; the stop is longer in most cars, most of all on loose ground.
+  With the aids off the stick's reach falls from full lock at a standstill to 35 % at the car's top speed, and the triggers are the
+  whole pedals. Against a slide the stick reaches further, by the angle the tail is out; the countersteering is yours now. Flick steering
+  and the gamepad's response curves are gone. The keyboard and the wheel are as they were.
+- With the driving aids on the gamepad's brake slows the car in a bend too: a wheel that hangs, with less than 7 % of the car's weight on
+  it, no longer holds the brake back while you steer. Braked at 80 km/h with 70 % of the stick held, the cars slow by 0.5 to 0.9 g in the first
+  second, before by 0.3 to 0.6 g. A straight stop is as it was.
+- The gamepad has a page of its own in the drawer's Controller tab: the switch of the driving aids, a reset, and thirteen values beside
+  the curves they make, with a dot where your thumb and your fingers are. The values are new and start as the game has them:
+  what an older version saved for the gamepad is not used.
+- A run with a hidden window, and any run for pictures or the bench, no longer reads gamepads, wheels and pedals, nor opens a
+  wheel's force feedback: what somebody holds in their hands does not drive its car. (With `--pad-debug`,
+  for looking at what a device sends, a run whose window shows still reads them.)
 - **Every picture the game saves says where it was taken**: latitude, longitude and compass heading at the bottom edge, clear of
   the dials and cards, ready to paste into a map. The `.txt` beside a screenshot has them for the car, the camera and each
   note, and so has the line copied to the clipboard.
@@ -546,13 +560,13 @@
   in: click it and press Enter to land in the box, facing the way the run goes. The
   course's gates and bands are drawn within 400 m and cast no shadow on `low`.
 - The driver's controls are rebuilt inside, with nothing to notice in the driving: keys,
-  controller, wheel and touch behave as before. One thing shows: the drawer's Controller
+  wheel and bindings behave as before. One thing shows: the drawer's Controller
   tab gives the car's own full lock right after a reset or a change of car, where it said
   24.7 degrees until the car had moved on a step.
-- The gamepad's feel, the wheel's and the driving aids' can be tuned while driving, as the
-  keyboard's can: a slider for each of the gamepad's 39 figures, the wheel's 2 and the aids' 6,
+- The wheel's feel and the driving aids' can be tuned while driving, as the keyboard's can, and the
+  gamepad's on its page: a slider for each of the wheel's 2 figures and the aids' 6,
   with its unit, its range and what it does. They are in the drawer's Controller tab, the
-  driving aids at its top under **Player**, **Gamepad feel** and **Wheel feel** at its end, and
+  driving aids under **Player** and **Wheel feel** at its end, and with the gamepad's
   on the tuning page and in the MCP tools. Each group is saved for the next run in a file of its
   own. The figures have new names, and speeds in km/h: for a `controls/controller.json`,
   `controls/aids.json` or `wheels/wheel.json` you wrote for an earlier build the terminal says so
@@ -566,13 +580,12 @@
   put there yourself is read at the next start.
 - How each device moves the controls is in files of figures. The keyboard's: how fast the
   keys turn the wheel and let it centre, how much lock they give at speed, how fast the
-  throttle and brake follow, and how far the brake key presses. The controller's: the
-  stick's steering angle, its help in a slide, flick steering and how fast the triggers
-  follow. The traction aid has a file too, and each device its own handbrake rates, the
-  wheel included. The game drives as before; the figures are changed in the
+  throttle and brake follow, and how far the brake key presses. The controller's: how far the stick and the triggers
+  reach. The traction aid has a file too, and each device its own handbrake rates, the
+  wheel included. The figures are changed in the
   drawer (above) and saved as your own files, `controls/keyboard.json`,
   `controls/controller.json`, `controls/aids.json` and `wheels/wheel.json` beside
-  `controls.json` (see the manual, "The keyboard's feel" and "The gamepad's feel"). For developers:
+  `controls.json` (see the manual, "The keyboard's feel" and "The gamepad's page"). For developers:
   the self-test and the tests drive on a frozen copy of these files, so tuning the game's
   figures leaves their results alone.
 - For developers: the car models can be written as GLB files, which Blender opens:

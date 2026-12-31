@@ -13,8 +13,7 @@
 //! Wobble (body-mode settling and yaw response, at 80/120/160 km/h): heave and pitch kicks
 //! on level asphalt (overshoot, damping ratio); a steering-wheel pulse, step and lane
 //! change on level asphalt (yaw overshoot, settling, damping ratio, roll overshoot); a
-//! gamepad-stick pulse, a keyboard tap and 8 s held straight on a wide rough pad through
-//! the game's input shaping; and a stick pulse on the straight, westbound at 130 km/h.
+//! keyboard tap and 8 s held straight on a wide rough pad through the game's input shaping.
 //!
 //! Report, search and the knife-edge check (ignored, long):
 //!
@@ -23,7 +22,7 @@
 //!     cargo test --release -p m7-app road_setup_knife_edge -- --ignored --nocapture
 
 use crate::controls::settings::Settings;
-use crate::controls::shaping::{key_rates, RawInput};
+use crate::controls::shaping::RawInput;
 use crate::controls::Controller;
 use crate::layout::Layout;
 use crate::scene::{self, RoadScene};
@@ -1151,9 +1150,7 @@ fn verge(env: &Env, sim: &mut Sim, p: &CarParams) -> Verge {
 // - body: heave, pitch and roll kicks (downwards / nose-down / to the right, so the return
 //   stroke is the rebound one) at 100 km/h on level ground;
 // - yaw: on the pad with road 0's surface (from `YAW_S`) at 80 / 120 / 160 km/h, a
-//   steering pulse then the wheel held straight (fixed hands), the same with a gamepad stick
-//   pulse then the stick centred (the game's stick shaping: the stick sets the front slip
-//   angle, centred = wheel free to trail), a steering step, a lane change, and the yaw-rate
+//   steering pulse then the wheel held straight (fixed hands), a steering step, a lane change, and the yaw-rate
 //   RMS with the wheel held straight.
 
 /// A free decay: first excursion, then the extrema that follow.
@@ -1245,7 +1242,7 @@ fn attitude(car: &Car) -> (f64, f64, f64) {
 }
 
 /// A car with setup `p` rolling straight at `kmh` on level ground, settled.
-fn flat_car(p: &CarParams, kmh: f64) -> Car {
+pub fn flat_car(p: &CarParams, kmh: f64) -> Car {
     let v = kmh * KMH;
     let mut q = p.clone();
     q.start_gear = pick_gear(p, v);
@@ -1307,25 +1304,15 @@ enum Yaw {
     Step,
     /// One sine period of road-wheel angle (1.5 s, 0.3 g kinematic), then held straight.
     Lane,
-    /// Gamepad stick half-sine pulse (0.3 s, 60 % stick) then centred, the game's stick
-    /// shaping (with its default aid on: the stick sets the front slip angle).
-    Stick,
     /// Keyboard: left key 0.3 s, released (the game's keyboard shaping).
     Key,
     /// Wheel held straight throughout (yaw-rate RMS from the surface).
     Hold,
-    /// `Stick` on level ground.
-    StickFlat,
-    /// Stick centred throughout on the rough pad (yaw-rate RMS, compare `Hold`).
-    StickHold,
-    /// Stick step (left; full below 100 km/h, 30 % from 100), held: time to 90 % of the
-    /// steady yaw rate [s] in `step_settle`.
-    StickStep,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct YawResp {
-    /// Yaw-rate decay after the input (pulse, lane change, stick, key).
+    /// Yaw-rate decay after the input (pulse, lane change, key).
     pub decay: Decay,
     /// Step: steady yaw rate [deg/s] and lateral g, yaw-rate overshoot [%], settling time
     /// to +-10 % [s]; roll angle overshoot [%] and settling time to +-10 % [s].
@@ -1361,7 +1348,7 @@ fn step_stats(x: &[f64]) -> (f64, f64, f64) {
 }
 
 /// One yaw test at `kmh`: on level ground for the wheel inputs (clean numbers), on the pad
-/// with road 0's surface for the stick, the keyboard and the held wheel. Speed held with
+/// with road 0's surface for the keyboard and the held wheel. Speed held with
 /// the pedals throughout.
 fn yaw_test(env: &Env, sim: &mut Sim, p: &CarParams, kmh: f64, mode: Yaw) -> YawResp {
     yaw_test_from(env, sim, p, kmh, mode, YAW_S)
@@ -1384,7 +1371,7 @@ fn key_taps(env: &Env, sim: &mut Sim, p: &CarParams, kmh: f64) -> YawResp {
 /// `yaw_test` with the pad's surface from station `s0` of road 0.
 fn yaw_test_from(env: &Env, sim: &mut Sim, p: &CarParams, kmh: f64, mode: Yaw, s0: f64) -> YawResp {
     let v = kmh * KMH;
-    let rough = matches!(mode, Yaw::Stick | Yaw::Key | Yaw::Hold | Yaw::StickHold);
+    let rough = matches!(mode, Yaw::Key | Yaw::Hold);
     let mut q = p.clone();
     q.start_gear = pick_gear(p, v);
     sim.cars[0].car = crate::sim_car::built(q);
@@ -1428,10 +1415,10 @@ fn yaw_test_from(env: &Env, sim: &mut Sim, p: &CarParams, kmh: f64, mode: Yaw, s
     let kin = |g: f64| (p.wheelbase * g * 9.81 / (v * v)).atan() / fl;
     let t_on = 2.0;
     let (len, total) = match mode {
-        Yaw::Pulse | Yaw::Stick | Yaw::Key | Yaw::StickFlat => (0.3, 5.0),
-        Yaw::Step | Yaw::StickStep => (4.0, 4.0),
+        Yaw::Pulse | Yaw::Key => (0.3, 5.0),
+        Yaw::Step => (4.0, 4.0),
         Yaw::Lane => (1.5, 5.0),
-        Yaw::Hold | Yaw::StickHold => (0.0, 8.0),
+        Yaw::Hold => (0.0, 8.0),
     };
     let t0 = sim.cars[0].car.time();
     let mut out = YawResp::default();
@@ -1460,20 +1447,6 @@ fn yaw_test_from(env: &Env, sim: &mut Sim, p: &CarParams, kmh: f64, mode: Yaw, s
             Yaw::Pulse if on => raw.steer = -kin(0.45) * (PI * u / len).sin(),
             Yaw::Step if u >= 0.0 => raw.steer = -kin(0.4) * (u / 0.1).min(1.0),
             Yaw::Lane if on => raw.steer = -kin(0.3) * (2.0 * PI * u / len).sin(),
-            Yaw::Stick | Yaw::StickFlat if u >= 0.0 => {
-                raw.direct_steer = false;
-                raw.analog_steer = true;
-                raw.steer = if on { -0.6 * (PI * u / len).sin() } else { 0.0 };
-            }
-            Yaw::StickHold => {
-                raw.direct_steer = false;
-                raw.analog_steer = true;
-            }
-            Yaw::StickStep if u >= 0.0 => {
-                raw.direct_steer = false;
-                raw.analog_steer = true;
-                raw.steer = if kmh < 100.0 { -1.0 } else { -0.3 };
-            }
             Yaw::Key if u >= 0.0 => {
                 raw.direct_steer = false;
                 raw.steer = if on { -1.0 } else { 0.0 };
@@ -1487,7 +1460,7 @@ fn yaw_test_from(env: &Env, sim: &mut Sim, p: &CarParams, kmh: f64, mode: Yaw, s
         if u < 0.0 {
             roll0 = roll;
         }
-        if matches!(mode, Yaw::Hold | Yaw::StickHold) && t > 1.0 {
+        if mode == Yaw::Hold && t > 1.0 {
             n += 1.0;
             s2 += r * r;
         }
@@ -1498,18 +1471,11 @@ fn yaw_test_from(env: &Env, sim: &mut Sim, p: &CarParams, kmh: f64, mode: Yaw, s
             out.peak = out.peak.max(r.abs());
             v_min = v_min.min(tl.speed);
         }
-        // The stick's response peaks within the pulse (the law turns the wheel at once), so
-        // its decay counts from the pulse on: the first extremum is the response itself.
-        let from = if matches!(mode, Yaw::Stick | Yaw::StickFlat) {
-            0.0
-        } else {
-            len
-        };
-        if u >= from && !matches!(mode, Yaw::Step | Yaw::StickStep) {
+        if u >= len && mode != Yaw::Step {
             after.push(r);
             peak_after = peak_after.max(r.abs());
         }
-        if matches!(mode, Yaw::Step | Yaw::StickStep) && u >= 0.0 {
+        if mode == Yaw::Step && u >= 0.0 {
             step_r.push(r);
             step_roll.push(roll - roll0);
             step_g.push(tl.lat_g);
@@ -1518,13 +1484,9 @@ fn yaw_test_from(env: &Env, sim: &mut Sim, p: &CarParams, kmh: f64, mode: Yaw, s
     sim.terrain = env.road.terrain.clone();
     out.spun = out.peak > 90.0 || v_min < 0.7 * v;
     match mode {
-        Yaw::Pulse | Yaw::Stick | Yaw::Key | Yaw::Lane | Yaw::StickFlat => {
+        Yaw::Pulse | Yaw::Key | Yaw::Lane => {
             out.decay = decay(&after, DT, if rough { 0.4 } else { 0.05 });
             out.residual = peak_after / peak_in.max(1e-9);
-            if matches!(mode, Yaw::Stick | Yaw::StickFlat) {
-                // From the pulse on, "after" includes the pulse: the residual is not defined.
-                out.residual = f64::NAN;
-            }
         }
         Yaw::Step => {
             (out.ss, out.step_over, out.step_settle) = step_stats(&step_r);
@@ -1532,252 +1494,27 @@ fn yaw_test_from(env: &Env, sim: &mut Sim, p: &CarParams, kmh: f64, mode: Yaw, s
             let k = step_g.len();
             out.ss_g = step_g[k - 1000..].iter().sum::<f64>() / 1000.0;
         }
-        Yaw::Hold | Yaw::StickHold => out.rms = (s2 / n.max(1.0)).sqrt(),
-        Yaw::StickStep => {
-            (out.ss, out.step_over, _) = step_stats(&step_r);
-            out.step_settle = step_r
-                .iter()
-                .position(|r| r.abs() >= 0.9 * out.ss.abs())
-                .map_or(f64::NAN, |i| i as f64 * DT);
-        }
+        Yaw::Hold => out.rms = (s2 / n.max(1.0)).sqrt(),
     }
     out
 }
 
-/// Stick and keyboard response of `p` at the speeds the stick law has to cover.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct StickResp {
-    /// Stick pulse on level ground at STICK_KMH: decay, peak yaw rate [deg/s], spun.
-    pub pulse: [Decay; 5],
-    pub pulse_peak: [f64; 5],
-    pub pulse_spun: [bool; 5],
-    /// Stick centred / wheel held straight on the rough pad at 80/120/160: yaw-rate RMS.
-    pub hold_stick: [f64; 3],
-    pub hold_wheel: [f64; 3],
-    /// Stick step at 30/45/60 km/h (full) and 120/160 km/h (30 %): time to 90 % [s],
-    /// overshoot [%].
-    pub step_t90: [f64; 5],
-    pub step_over: [f64; 5],
-    /// Key tap at 50/80 km/h and stick pulse at 50/80 on the rough pad.
-    pub key: [Decay; 2],
-    /// On the road at 130 km/h.
-    pub road: Decay,
-    pub road_spun: bool,
-}
-
-pub const STICK_KMH: [f64; 5] = [40.0, 80.0, 120.0, 160.0, 200.0];
-pub const STEP_KMH: [f64; 5] = [30.0, 45.0, 60.0, 120.0, 160.0];
-
-pub fn stick_resp(env: &Env, p: &CarParams) -> StickResp {
+/// On `road` and `drift` a keyboard tap decays with a damping ratio of 0.45 or more at 40, 60 and
+/// 80 km/h.
+#[test]
+fn a_key_tap_is_damped() {
+    let env = Env::load();
+    let drift =
+        crate::control::setup_from_json("drift", crate::control::builtin_setup("drift").unwrap())
+            .unwrap()
+            .0;
     let mut sim = Sim::new();
-    let mut o = StickResp::default();
-    for (i, k) in STICK_KMH.into_iter().enumerate() {
-        let r = yaw_test(env, &mut sim, p, k, Yaw::StickFlat);
-        (o.pulse[i], o.pulse_peak[i], o.pulse_spun[i]) = (r.decay, r.peak, r.spun);
-    }
-    for (i, k) in [80.0, 120.0, 160.0].into_iter().enumerate() {
-        o.hold_stick[i] = yaw_test(env, &mut sim, p, k, Yaw::StickHold).rms;
-        o.hold_wheel[i] = yaw_test(env, &mut sim, p, k, Yaw::Hold).rms;
-    }
-    for (i, k) in STEP_KMH.into_iter().enumerate() {
-        let r = yaw_test(env, &mut sim, p, k, Yaw::StickStep);
-        (o.step_t90[i], o.step_over[i]) = (r.step_settle, r.step_over);
-    }
-    for (i, k) in [50.0, 80.0].into_iter().enumerate() {
-        o.key[i] = yaw_test(env, &mut sim, p, k, Yaw::Key).decay;
-    }
-    (o.road, o.road_spun) = stick_on_road(env, &mut sim, p);
-    o
-}
-
-pub fn stick_table(names: &[&str], rs: &[StickResp]) -> String {
-    let mut o = format!("{:<52}", "stick / keyboard metric");
-    for n in names {
-        let _ = write!(o, " {:>16}", n);
-    }
-    o.push('\n');
-    let mut row = |label: String, f: &dyn Fn(&StickResp) -> String| {
-        let _ = write!(o, "{label:<52}");
-        for r in rs {
-            let _ = write!(o, " {:>16}", f(r));
-        }
-        o.push('\n');
-    };
-    for (i, k) in STICK_KMH.into_iter().enumerate() {
-        row(
-            format!("stick pulse flat {k:.0}: overshoot / zeta / f"),
-            &|r| {
-                format!(
-                    "{:.2}/{:.2}/{:.2}",
-                    r.pulse[i].overshoot, r.pulse[i].zeta, r.pulse[i].f
-                )
-            },
-        );
-        row(format!("  peak yaw rate [deg/s], spun"), &|r| {
-            format!(
-                "{:.1}{}",
-                r.pulse_peak[i],
-                if r.pulse_spun[i] { " SPUN" } else { "" }
-            )
-        });
-    }
-    row(
-        "stick pulse road 130 W: overshoot / zeta / f".into(),
-        &|r| {
-            format!(
-                "{:.2}/{:.2}/{:.2}{}",
-                r.road.overshoot,
-                r.road.zeta,
-                r.road.f,
-                if r.road_spun { " SPUN" } else { "" }
-            )
-        },
-    );
-    for (i, k) in [80, 120, 160].into_iter().enumerate() {
-        row(
-            format!("held straight {k}: yaw RMS stick / wheel [deg/s]"),
-            &|r| format!("{:.2} / {:.2}", r.hold_stick[i], r.hold_wheel[i]),
-        );
-    }
-    for (i, k) in STEP_KMH.into_iter().enumerate() {
-        row(
-            format!(
-                "stick step {k:.0} ({}): t90 [s] / overshoot [%]",
-                if k < 100.0 { "full" } else { "30 %" }
-            ),
-            &|r| format!("{:.3} / {:.0}", r.step_t90[i], r.step_over[i]),
-        );
-    }
-    for (i, k) in [50, 80].into_iter().enumerate() {
-        row(format!("key tap {k}: overshoot / zeta / f"), &|r| {
-            format!(
-                "{:.2}/{:.2}/{:.2}",
-                r.key[i].overshoot, r.key[i].zeta, r.key[i].f
-            )
-        });
-    }
-    o
-}
-
-/// The gamepad stick law (`shaping::stick::stick_steer`): for `road` and `drift`, a full-stick pulse at 30/80/120/170 km/h
-/// on the straight and on level asphalt, full throttle in 1st after a stick tap,
-/// a 15 deg slide at 35 and 80 km/h with the stick centred and the half-stick steps all
-/// meet `pend_failures` (the full sweep to 200 km/h: `stick_pendulum_report`); the stick
-/// centred on the rough pad is within 20 % of a wheel held straight (yaw-rate RMS); the
-/// keyboard tap stays at a damping ratio of 0.45 or more at 50 and 80.
-#[test]
-fn stick_law_damped() {
-    let env = Env::load();
-    let drift =
-        crate::control::setup_from_json("drift", crate::control::builtin_setup("drift").unwrap())
-            .unwrap()
-            .0;
-    let kmh = [30.0, 80.0, 120.0, 170.0];
-    let ps = [("road", road_setup()), ("drift", drift)];
-    let (rs, holds): (Vec<PendReport>, Vec<[(f64, f64, f64); 3]>) = std::thread::scope(|sc| {
-        let env = &env;
-        let hs: Vec<_> = ps
-            .iter()
-            .map(|(_, p)| sc.spawn(move || pend_report(env, p, &kmh, &[PEND_ROAD[0], Ground::Lot])))
-            .collect();
-        let hh: Vec<_> = ps
-            .iter()
-            .map(|(_, p)| {
-                sc.spawn(move || {
-                    let mut sim = Sim::new();
-                    [80.0, 120.0, 160.0].map(|k| {
-                        (
-                            yaw_test(env, &mut sim, p, k, Yaw::StickHold).rms,
-                            yaw_test(env, &mut sim, p, k, Yaw::Hold).rms,
-                            yaw_test(env, &mut sim, p, k * 0.5, Yaw::Key).decay.zeta,
-                        )
-                    })
-                })
-            })
-            .collect();
-        (
-            hs.into_iter().map(|h| h.join().unwrap()).collect(),
-            hh.into_iter().map(|h| h.join().unwrap()).collect(),
-        )
-    });
-    let mut fail = Vec::new();
-    for (((n, _), r), h) in ps.iter().zip(&rs).zip(&holds) {
-        println!("{}", pend_table(n, r, &kmh));
-        fail.extend(pend_failures(n, r, &kmh));
-        for (k, (stick, wheel, key)) in h.iter().enumerate() {
-            println!("{n}: held straight {}: stick {stick:.2} / wheel {wheel:.2} deg/s; key tap {} km/h zeta {key:.2}", [80, 120, 160][k], [40, 60, 80][k]);
-            if *stick > 1.2 * wheel {
-                fail.push(format!("{n}: stick centred {stick:.2} vs wheel {wheel:.2}"));
-            }
-            if *key < 0.45 {
-                fail.push(format!("{n}: key tap zeta {key:.2}"));
-            }
+    for (n, p) in [("road", road_setup()), ("drift", drift)] {
+        for kmh in [40.0, 60.0, 80.0] {
+            let zeta = yaw_test(&env, &mut sim, &p, kmh, Yaw::Key).decay.zeta;
+            assert!(zeta >= 0.45, "{n}: key tap at {kmh} km/h: zeta {zeta:.2}");
         }
     }
-    assert!(fail.is_empty(), "{fail:#?}");
-}
-
-/// Stick and keyboard response, default and `drift` setups (ignored: the table only).
-#[test]
-#[ignore]
-fn stick_probe() {
-    let env = Env::load();
-    let def = crate::cars::CarKind::Scheggia.params();
-    let drift =
-        crate::control::setup_from_json("drift", crate::control::builtin_setup("drift").unwrap())
-            .unwrap()
-            .0;
-    let ps = [def, drift];
-    let rs: Vec<StickResp> = std::thread::scope(|sc| {
-        let hs: Vec<_> = ps
-            .iter()
-            .map(|p| {
-                let env = &env;
-                sc.spawn(move || stick_resp(env, p))
-            })
-            .collect();
-        hs.into_iter().map(|h| h.join().unwrap()).collect()
-    });
-    println!("{}", stick_table(&["default", "drift"], &rs));
-}
-
-/// Westbound at 130 km/h on the straight (from 500 m), the follower driving; at 360 m a stick pulse as in `Yaw::Stick`, then the stick
-/// centred: yaw-rate decay over the next 1.9 s (the car is still on the road), and whether it spun (past 90 deg/s or below 70 % speed).
-fn stick_on_road(env: &Env, sim: &mut Sim, p: &CarParams) -> (Decay, bool) {
-    let kmh = 130.0;
-    let mut d = start(env, sim, p, 500.0, -1.0, kmh, None, false);
-    sim.cars[0].controller.reset();
-    let mut t_in = None;
-    let mut after = Vec::new();
-    let mut spun = false;
-    loop {
-        let mut raw = d.follow(env, sim, kmh * KMH, 0.0);
-        if d.s <= 360.0 {
-            let ti = *t_in.get_or_insert(sim.cars[0].car.time());
-            let u = sim.cars[0].car.time() - ti;
-            raw.direct_steer = false;
-            raw.analog_steer = true;
-            raw.steer = if u < 0.3 {
-                -0.6 * (PI * u / 0.3).sin()
-            } else {
-                0.0
-            };
-            if u >= 0.3 {
-                after.push(sim.cars[0].car.telemetry().yaw_rate.to_degrees());
-            }
-            let tl = sim.cars[0].car.telemetry();
-            spun |= tl.yaw_rate.to_degrees().abs() > 90.0 || tl.speed < 0.7 * kmh * KMH;
-            // With the stick centred nobody steers: by 2.3 s the car is off the road.
-            if u > 2.2 {
-                break;
-            }
-        }
-        sim.tick(&raw);
-        if sim.cars[0].car.time() > 40.0 {
-            break;
-        }
-    }
-    (decay(&after, DT, 0.4), spun)
 }
 
 pub const WOBBLE_KMH: [f64; 3] = [80.0, 120.0, 160.0];
@@ -1790,11 +1527,8 @@ pub struct Wobble {
     pub pulse: [YawResp; 3],
     pub step: [YawResp; 3],
     pub lane: [YawResp; 3],
-    pub stick: [YawResp; 3],
     pub key: [YawResp; 3],
     pub hold: [YawResp; 3],
-    /// Stick pulse on the road at 130 km/h.
-    pub road_stick: Decay,
 }
 
 pub fn wobble(env: &Env, sim: &mut Sim, p: &CarParams) -> Wobble {
@@ -1806,11 +1540,9 @@ pub fn wobble(env: &Env, sim: &mut Sim, p: &CarParams) -> Wobble {
         w.pulse[i] = yaw_test(env, sim, p, kmh, Yaw::Pulse);
         w.step[i] = yaw_test(env, sim, p, kmh, Yaw::Step);
         w.lane[i] = yaw_test(env, sim, p, kmh, Yaw::Lane);
-        w.stick[i] = yaw_test(env, sim, p, kmh, Yaw::Stick);
         w.key[i] = key_taps(env, sim, p, kmh);
         w.hold[i] = yaw_test(env, sim, p, kmh, Yaw::Hold);
     }
-    w.road_stick = stick_on_road(env, sim, p).0;
     w
 }
 
@@ -1860,19 +1592,6 @@ pub fn wobble_table(names: &[&str], ws: &[Wobble]) -> String {
             &|w| format!("{:.2} / {:.2}", w.lane[i].residual, w.lane[i].decay.zeta),
         );
         row(
-            &format!("(y) {kmh:.0}: stick pulse: overshoot / zeta / f"),
-            &|w| dz(&w.stick[i].decay),
-        );
-        row(
-            &format!("(y) {kmh:.0}: stick pulse: settle [s] / extrema >10 %"),
-            &|w| {
-                format!(
-                    "{:.2} / {}",
-                    w.stick[i].decay.settle, w.stick[i].decay.n_over
-                )
-            },
-        );
-        row(
             &format!("(y) {kmh:.0}: key tap: overshoot / zeta / f"),
             &|w| dz(&w.key[i].decay),
         );
@@ -1881,14 +1600,6 @@ pub fn wobble_table(names: &[&str], ws: &[Wobble]) -> String {
             &|w| format!("{:.2}", w.hold[i].rms),
         );
     }
-    row(
-        "(y) road 130 W: stick pulse: overshoot / zeta / f",
-        &|w| dz(&w.road_stick),
-    );
-    row(
-        "(y) road 130 W: stick pulse: settle [s] / extrema >10 %",
-        &|w| format!("{:.2} / {}", w.road_stick.settle, w.road_stick.n_over),
-    );
     o
 }
 
@@ -2508,13 +2219,6 @@ pub fn road_checks(d: &Metrics, r: &Metrics, wd: &Wobble, wr: &Wobble) -> Vec<St
             k >= 0.45 && k >= kd - 0.05,
             format!("{kmh}: key tap zeta {k:.2} vs {kd:.2}"),
         );
-        // Gamepad stick: no worse than the default. Its absolute damping is set by the
-        // game's stick law (see `stick_law_damped`), not by the setup.
-        let (st, sd) = (wr.stick[i].decay.zeta, wd.stick[i].decay.zeta);
-        check(
-            st >= sd - 0.05,
-            format!("{kmh}: stick pulse zeta {st:.2} vs {sd:.2}"),
-        );
     }
     fail
 }
@@ -2901,869 +2605,4 @@ fn road_eval_debug() {
     }
     let key = Settings::fixture().keys.brake.full_press;
     println!("key: {:?}", brake_run(&env, &mut sim, &p, key, true));
-}
-
-// ---------------------------------------------------------------------------------------
-// Stick pendulum: hands-off stick pulses at 30-200 km/h on the road and on level asphalt, full throttle in
-// 1st with the stick centred and slide recovery with the stick centred.
-
-/// Where a stick manoeuvre runs: road 0 at station `s` (right-hand lane, `dir` +1 along s;
-/// the follower drives the lead-in), or level asphalt (the lot's surface, open space).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Ground {
-    Road(f64, f64),
-    Lot,
-}
-
-/// Hands-off result: yaw-rate extrema after the input (deg/s, alternating sign, above the
-/// noise), the decay, the largest ratio of successive extrema above 10 % of the first (> 1:
-/// growing), spun; the
-/// throttle run's yaw-rate peak-to-peak (and its largest |r| in `settle`); the recovery's swings (yaw-rate half cycles past
-/// 0.05 rad/s after the first) and time until |r| stays under 0.05 rad/s.
-#[derive(Clone, Debug, Default)]
-pub struct Pend {
-    pub ext: Vec<f64>,
-    pub decay: Decay,
-    pub growth: f64,
-    pub spun: bool,
-    pub pp: f64,
-    pub swings: u32,
-    pub settle: f64,
-}
-
-/// Extrema of `x` merged by sign, those above `floor` only.
-fn extrema(x: &[f64], floor: f64) -> Vec<f64> {
-    let mut ext: Vec<f64> = Vec::new();
-    for i in 1..x.len().saturating_sub(1) {
-        let peak = (x[i] >= x[i - 1] && x[i] > x[i + 1]) || (x[i] <= x[i - 1] && x[i] < x[i + 1]);
-        if !peak || x[i].abs() < floor {
-            continue;
-        }
-        match ext.last_mut() {
-            Some(l) if (*l > 0.0) == (x[i] > 0.0) => {
-                if x[i].abs() > l.abs() {
-                    *l = x[i];
-                }
-            }
-            _ => ext.push(x[i]),
-        }
-    }
-    ext
-}
-
-fn pend_of(r: &[f64], floor: f64, spun: bool) -> Pend {
-    let ext = extrema(r, floor);
-    let a0 = ext.first().map_or(0.0, |a| a.abs());
-    let big: Vec<f64> = ext
-        .iter()
-        .cloned()
-        .take_while(|e| e.abs() > 0.1 * a0)
-        .collect();
-    let growth = big
-        .windows(2)
-        .map(|w| (w[1] / w[0]).abs())
-        .fold(0.0, f64::max);
-    Pend {
-        decay: decay(r, DT, floor),
-        growth,
-        spun,
-        ext,
-        ..Default::default()
-    }
-}
-
-/// The car on `g` rolling at `kmh` in `gear` (None: the lowest under 6500 rpm). On the road
-/// the start is `lead` m before the station.
-fn stick_start(
-    env: &Env,
-    sim: &mut Sim,
-    p: &CarParams,
-    g: Ground,
-    kmh: f64,
-    gear: Option<i32>,
-    lead: f64,
-) -> Drv {
-    match g {
-        Ground::Road(s, dir) => {
-            let mut d = start(env, sim, p, s - dir * lead, dir, kmh, gear, false);
-            d.auto_shift = false;
-            d
-        }
-        Ground::Lot => {
-            let v = kmh * KMH;
-            let mut q = p.clone();
-            q.start_gear = gear.unwrap_or_else(|| pick_gear(p, v));
-            sim.cars[0].car = crate::sim_car::built(q);
-            sim.terrain = Arc::new(m7_physics::Flat::default());
-            sim.cars[0].car.set_terrain(sim.terrain.clone());
-            sim.layout = Layout::default();
-            sim.teleport_level(0, [0.0, 0.0], 0.0, 0.0);
-            let hold = RawInput {
-                brake: 1.0,
-                direct_pedals: true,
-                direct_steer: true,
-                ..Default::default()
-            };
-            for _ in 0..400 {
-                sim.tick(&hold);
-            }
-            if v > 0.0 {
-                sim.cars[0]
-                    .car
-                    .set_motion(Vector3::new(v, 0.0, 0.0), Vector3::zeros());
-            }
-            Drv {
-                dir: 1.0,
-                s: 0.0,
-                ie: 0.0,
-                last_shift: -1.0,
-                auto_shift: false,
-                gain: 1.0,
-                wb: p.wheelbase,
-            }
-        }
-    }
-}
-
-/// (i) Stick half-sine pulse (0.3 s, `amp` of full stick, left) at `kmh` on `g`, then the
-/// stick centred for 3 s, speed held with the pedals: the yaw rate from the pulse on (its
-/// first extremum is the response to the pulse, the rest the swing back).
-pub fn stick_pulse(env: &Env, sim: &mut Sim, p: &CarParams, g: Ground, kmh: f64, amp: f64) -> Pend {
-    let v = kmh * KMH;
-    let mut d = stick_start(env, sim, p, g, kmh, None, (2.0 * v).clamp(60.0, 95.0));
-    let mut t_in = None;
-    let (mut after, mut spun) = (Vec::new(), false);
-    loop {
-        let mut raw = match g {
-            Ground::Road(..) => d.follow(env, sim, v, 0.0),
-            Ground::Lot => {
-                let (throttle, brake) = d.pedals(sim, v);
-                RawInput {
-                    throttle,
-                    brake,
-                    direct_steer: true,
-                    direct_pedals: true,
-                    ..Default::default()
-                }
-            }
-        };
-        let go = match g {
-            Ground::Road(s, dir) => (d.s - s) * dir >= 0.0,
-            Ground::Lot => sim.cars[0].car.time() > 1.5,
-        };
-        if go || t_in.is_some() {
-            let ti = *t_in.get_or_insert(sim.cars[0].car.time());
-            let u = sim.cars[0].car.time() - ti;
-            raw.direct_steer = false;
-            raw.analog_steer = true;
-            raw.steer = if u < 0.3 {
-                -amp * (PI * u / 0.3).sin()
-            } else {
-                0.0
-            };
-            after.push(sim.cars[0].car.telemetry().yaw_rate.to_degrees());
-            let tl = sim.cars[0].car.telemetry();
-            spun |= tl.yaw_rate.to_degrees().abs() > 90.0 || tl.speed < 0.7 * v;
-            let off = matches!(g, Ground::Road(..)) && observe(env, sim, &d, 0.0).margin < -1.0;
-            if u > 3.3 || spun || off || sim.cars[0].fault.is_some() {
-                break;
-            }
-        }
-        sim.tick(&raw);
-        if sim.cars[0].car.time() > 60.0 || sim.cars[0].fault.is_some() {
-            spun |= sim.cars[0].fault.is_some();
-            break;
-        }
-    }
-    // (what is left of the way into the lane when the pulse comes turns the other way: not the response)
-    let from = after.iter().position(|r| r * amp > 0.0).unwrap_or(0);
-    pend_of(&after[from..], 0.4, spun)
-}
-
-/// (ii) Full throttle in 1st from 20 km/h, a full stick tap left (0.1 s) then the stick centred, for 3 s or to 7000 rpm: the yaw-rate
-/// extrema and peak-to-peak from 0.5 s after the tap [deg/s].
-pub fn stick_launch(env: &Env, sim: &mut Sim, p: &CarParams, g: Ground) -> Pend {
-    let _ = stick_start(env, sim, p, g, 20.0, Some(1), 0.0);
-    sim.cars[0].controller.reset();
-    let t0 = sim.cars[0].car.time();
-    let mut r = Vec::new();
-    let mut spun = false;
-    while sim.cars[0].car.time() - t0 < 3.0 && sim.cars[0].fault.is_none() {
-        let steer = if sim.cars[0].car.time() - t0 < 0.1 {
-            -1.0
-        } else {
-            0.0
-        };
-        let raw = RawInput {
-            steer,
-            analog_steer: true,
-            throttle: 1.0,
-            analog_pedals: true,
-            ..Default::default()
-        };
-        sim.tick(&raw);
-        let tl = sim.cars[0].car.telemetry();
-        if sim.cars[0].car.time() - t0 > 0.6 {
-            r.push(tl.yaw_rate.to_degrees());
-        }
-        spun |= tl.yaw_rate.to_degrees().abs() > 90.0;
-        if tl.rpm > 7000.0 || spun {
-            break;
-        }
-    }
-    let mut o = pend_of(&r, 0.4, spun);
-    o.settle = r.iter().fold(0.0f64, |a, b| a.max(b.abs()));
-    o.pp = r.iter().cloned().fold(f64::NEG_INFINITY, f64::max)
-        - r.iter().cloned().fold(f64::INFINITY, f64::min);
-    o
-}
-
-/// (iii) Slide recovery on level asphalt: at `kmh` with the body slip at `beta` deg (tail
-/// out to the right in a left turn: the rear slip angle about the same) and the yaw rate
-/// of a 0.8 g turn still rotating into the slide, throttle at 0.2, the stick centred for
-/// 5 s: swings until the yaw rate stays under 0.05 rad/s, spun.
-pub fn stick_recover(env: &Env, sim: &mut Sim, p: &CarParams, kmh: f64, beta: f64) -> Pend {
-    stick_recover_catch(env, sim, p, kmh, beta, 0.0)
-}
-
-/// `stick_recover` with the thumb catching the slide: full stick towards opposite lock for
-/// the first `catch_s` seconds (a flick), then centred.
-pub fn stick_recover_catch(
-    env: &Env,
-    sim: &mut Sim,
-    p: &CarParams,
-    kmh: f64,
-    beta: f64,
-    catch_s: f64,
-) -> Pend {
-    let v = kmh * KMH;
-    let _ = stick_start(env, sim, p, Ground::Lot, 0.0, Some(pick_gear(p, v)), 0.0);
-    let b = beta.to_radians();
-    sim.cars[0].car.set_motion(
-        Vector3::new(v * b.cos(), 0.0, v * b.sin()),
-        Vector3::new(0.0, 0.8 * 9.81 / v, 0.0),
-    );
-    sim.cars[0].controller.reset();
-    let (mut r, mut spun) = (Vec::new(), false);
-    let mut opposite = 0.0;
-    for i in 0..5000 {
-        if i == 1 {
-            // Opposite lock: against the rear slip angle (it has the sign of the turn),
-            // after one step so the telemetry is of the slide.
-            let t = sim.cars[0].car.telemetry();
-            opposite = -(t.wheels[2].alpha + t.wheels[3].alpha).signum();
-        }
-        let raw = RawInput {
-            steer: if (i as f64) * DT < catch_s {
-                opposite
-            } else {
-                0.0
-            },
-            analog_steer: true,
-            throttle: 0.2,
-            analog_pedals: true,
-            ..Default::default()
-        };
-        sim.tick(&raw);
-        let car = &sim.cars[0].car;
-        let vb = car.chassis_pose().rotation.inverse() * car.velocity();
-        let beta = vb.z.atan2(vb.x).to_degrees();
-        spun |= beta.abs() > 90.0;
-        r.push(car.telemetry().yaw_rate.to_degrees());
-        if spun {
-            break;
-        }
-    }
-    let lim = 0.05f64.to_degrees();
-    let mut o = pend_of(&r, lim, spun);
-    o.swings = o.ext.len().saturating_sub(1) as u32;
-    o.settle = r
-        .iter()
-        .rposition(|x| x.abs() > lim)
-        .map_or(0.0, |i| (i + 1) as f64 * DT);
-    o
-}
-
-/// Speeds of the hands-off pulses [km/h].
-pub const PEND_KMH: [f64; 8] = [30.0, 60.0, 80.0, 100.0, 120.0, 140.0, 170.0, 200.0];
-/// Where on the straight the pulses are: westbound and eastbound.
-pub const PEND_ROAD: [Ground; 2] = [Ground::Road(400.0, -1.0), Ground::Road(200.0, 1.0)];
-
-/// All stick pendulum cases for setup `p`.
-#[derive(Clone, Debug, Default)]
-pub struct PendReport {
-    pub grounds: Vec<Ground>,
-    /// Per ground and speed.
-    pub pulse: Vec<Vec<Pend>>,
-    /// Road and lot.
-    pub launch: Vec<Pend>,
-    /// 35 and 80 km/h.
-    pub recover: Vec<Pend>,
-    /// Half-stick step at 50 and 100 km/h on the lot: time to 90 % of the steady lateral g [s].
-    pub t90: Vec<f64>,
-}
-
-/// (v) Half-stick step (left) at `kmh` on level asphalt, speed held: time to 90 % of the
-/// steady lateral acceleration (mean over the last second of 4 s) [s].
-pub fn stick_step_t90(env: &Env, sim: &mut Sim, p: &CarParams, kmh: f64) -> f64 {
-    let v = kmh * KMH;
-    let mut d = stick_start(env, sim, p, Ground::Lot, kmh, None, 0.0);
-    let t0 = sim.cars[0].car.time();
-    let mut g = Vec::new();
-    loop {
-        let t = sim.cars[0].car.time() - t0;
-        if t > 5.0 || sim.cars[0].fault.is_some() {
-            break;
-        }
-        let (throttle, brake) = d.pedals(sim, v);
-        let mut raw = RawInput {
-            throttle,
-            brake,
-            direct_steer: true,
-            direct_pedals: true,
-            ..Default::default()
-        };
-        if t >= 1.0 {
-            raw.direct_steer = false;
-            raw.analog_steer = true;
-            raw.steer = -0.5;
-        }
-        sim.tick(&raw);
-        if t >= 1.0 {
-            g.push(sim.cars[0].car.telemetry().lat_g.abs());
-        }
-    }
-    let k = g.len();
-    if k < 2000 {
-        return f64::NAN;
-    }
-    let ss = g[k - 1000..].iter().sum::<f64>() / 1000.0;
-    g.iter()
-        .position(|x| *x >= 0.9 * ss)
-        .map_or(f64::NAN, |i| i as f64 * DT)
-}
-
-/// All stick pendulum cases for setup `p`: pulses at `kmh` on `grounds` (one thread each),
-/// the launches, recoveries and steps on another.
-pub fn pend_report(env: &Env, p: &CarParams, kmh: &[f64], grounds: &[Ground]) -> PendReport {
-    pend_report_flick(env, p, kmh, grounds, true)
-}
-
-/// `pend_report` with flick steering on or off.
-pub fn pend_report_flick(
-    env: &Env,
-    p: &CarParams,
-    kmh: &[f64],
-    grounds: &[Ground],
-    flick: bool,
-) -> PendReport {
-    let amp: f64 = std::env::var("PEND_AMP")
-        .ok()
-        .and_then(|a| a.parse().ok())
-        .unwrap_or(1.0);
-    std::thread::scope(|sc| {
-        let pulses: Vec<Vec<_>> = grounds
-            .iter()
-            .map(|&g| {
-                sc.spawn(move || {
-                    let mut sim = env.sim();
-                    sim.aids.flick = flick;
-                    kmh.iter()
-                        .map(|&k| stick_pulse(env, &mut sim, p, g, k, amp))
-                        .collect::<Vec<_>>()
-                })
-            })
-            .map(|h| vec![h])
-            .collect();
-        let rest = sc.spawn(move || {
-            let mut sim = env.sim();
-            sim.aids.flick = flick;
-            let launch = vec![
-                stick_launch(env, &mut sim, p, PEND_ROAD[0]),
-                stick_launch(env, &mut sim, p, Ground::Lot),
-            ];
-            let recover = vec![
-                stick_recover(env, &mut sim, p, 35.0, 15.0),
-                stick_recover(env, &mut sim, p, 80.0, 15.0),
-            ];
-            let t90 = vec![
-                stick_step_t90(env, &mut sim, p, 50.0),
-                stick_step_t90(env, &mut sim, p, 100.0),
-            ];
-            (launch, recover, t90)
-        });
-        let pulse = pulses
-            .into_iter()
-            .map(|mut v| v.pop().unwrap().join().unwrap())
-            .collect();
-        let (launch, recover, t90) = rest.join().unwrap();
-        PendReport {
-            grounds: grounds.to_vec(),
-            pulse,
-            launch,
-            recover,
-            t90,
-        }
-    })
-}
-
-pub fn pend_table(name: &str, r: &PendReport, kmh: &[f64]) -> String {
-    let mut o = format!("--- {name}\n");
-    for (gi, row) in r.pulse.iter().enumerate() {
-        let gn = match r.grounds[gi] {
-            Ground::Road(s, d) => format!("road {s:.0} {}", if d > 0.0 { "E" } else { "W" }),
-            Ground::Lot => "lot".to_string(),
-        };
-        for (k, pd) in row.iter().enumerate() {
-            let e: Vec<String> = pd.ext.iter().take(5).map(|x| format!("{x:+.1}")).collect();
-            let _ = writeln!(
-                o,
-                "pulse {gn:<13} {:>4.0} km/h: zeta {:.2} over {:.2} growth {:.2}{} ext [{}]",
-                kmh[k],
-                pd.decay.zeta,
-                pd.decay.overshoot,
-                pd.growth,
-                if pd.spun { " SPUN" } else { "" },
-                e.join(" ")
-            );
-        }
-    }
-    for (i, n) in ["road", "lot"].iter().enumerate() {
-        let l = &r.launch[i];
-        let _ = writeln!(
-            o,
-            "launch 1st full throttle {n:<10}: yaw p-p {:.1} deg/s, max |r| {:.1}{}",
-            l.pp,
-            l.settle,
-            if l.spun { " SPUN" } else { "" }
-        );
-    }
-    for (i, k) in [35, 80].iter().enumerate() {
-        let c = &r.recover[i];
-        let e: Vec<String> = c.ext.iter().take(6).map(|x| format!("{x:+.0}")).collect();
-        let _ = writeln!(
-            o,
-            "recover 15 deg at {k} km/h: swings {} settle {:.2} s{} ext [{}]",
-            c.swings,
-            c.settle,
-            if c.spun { " SPUN" } else { "" },
-            e.join(" ")
-        );
-    }
-    let _ = writeln!(
-        o,
-        "half-stick step t90 lat g: 50 km/h {:.3} s, 100 km/h {:.3} s",
-        r.t90[0], r.t90[1]
-    );
-    o
-}
-
-/// What the stick law has to give (the failures): after a full-stick pulse the yaw rate
-/// decays with a damping ratio of 0.6 or more, or at most one overshoot and that under 25 %
-/// (road noise under 3 deg/s not counted), and never grows; no spin; full throttle in 1st
-/// after a stick tap: |yaw rate| within 0.15 rad/s (8.6 deg/s) from 0.5 s after the tap;
-/// a 15 deg slide caught with the stick centred in at most two swings, no spin; a
-/// half-stick step reaches 90 % of its lateral g no more than 20 % later than the slip law
-/// did (`T90_SLIP_LAW`).
-pub fn pend_failures(name: &str, r: &PendReport, kmh: &[f64]) -> Vec<String> {
-    let mut f = Vec::new();
-    for (gi, row) in r.pulse.iter().enumerate() {
-        for (k, pd) in row.iter().enumerate() {
-            let a0 = pd.ext.first().map_or(0.0, |a| a.abs());
-            let overs = pd
-                .ext
-                .iter()
-                .skip(1)
-                .filter(|e| e.abs() > (0.1 * a0).max(3.0))
-                .count();
-            let ok = !pd.spun
-                && pd.growth < 1.0
-                && (pd.decay.zeta >= 0.6 || (overs <= 1 && pd.decay.overshoot < 0.25));
-            if !ok {
-                f.push(format!("{name}: pulse {:?} {} km/h: zeta {:.2} overshoot {:.2} growth {:.2} spun {} ext {:?}", r.grounds[gi], kmh[k], pd.decay.zeta, pd.decay.overshoot, pd.growth, pd.spun, pd.ext));
-            }
-        }
-    }
-    for l in &r.launch {
-        if l.spun || l.settle > 0.15f64.to_degrees() {
-            f.push(format!("{name}: launch max |r| {:.1} deg/s", l.settle));
-        }
-    }
-    for c in &r.recover {
-        if c.spun || c.swings > 2 {
-            f.push(format!(
-                "{name}: recovery swings {} spun {}",
-                c.swings, c.spun
-            ));
-        }
-    }
-    for (i, t) in r.t90.iter().enumerate() {
-        if !(*t <= 1.2 * T90_SLIP_LAW[i]) {
-            f.push(format!(
-                "{name}: half-stick t90 {t:.3} s vs {:.3}",
-                T90_SLIP_LAW[i]
-            ));
-        }
-    }
-    f
-}
-
-/// Half-stick step at 50 and 100 km/h on the `road` setup with the slip law the stick had
-/// before (stick centred = zero front slip angle): time to 90 % lateral g [s].
-pub const T90_SLIP_LAW: [f64; 2] = [0.353, 0.417];
-
-/// The stick pendulum report for the `road`, default and `drift` setups at every speed
-/// 30-200 km/h, both road straights and level asphalt, with the checks of `pend_failures`
-/// (ignored, about 20 s). `SETUP=road` runs one; `PEND_AMP=0.5` changes the pulse;
-/// `FLICK=0` turns flick steering off (the plain stick).
-#[test]
-#[ignore]
-fn stick_pendulum_report() {
-    let env = Env::load();
-    let drift =
-        crate::control::setup_from_json("drift", crate::control::builtin_setup("drift").unwrap())
-            .unwrap()
-            .0;
-    let only = std::env::var("SETUP").unwrap_or_default();
-    let mut fail = Vec::new();
-    for (n, p) in [
-        ("road", road_setup()),
-        ("default", crate::cars::CarKind::Scheggia.params()),
-        ("drift", drift),
-    ] {
-        if !only.is_empty() && only != n {
-            continue;
-        }
-        let r = pend_report_flick(
-            &env,
-            &p,
-            &PEND_KMH,
-            &[PEND_ROAD[0], PEND_ROAD[1], Ground::Lot],
-            std::env::var("FLICK").map_or(true, |f| f != "0"),
-        );
-        println!("{}", pend_table(n, &r, &PEND_KMH));
-        fail.extend(pend_failures(n, &r, &PEND_KMH));
-    }
-    assert!(fail.is_empty(), "{fail:#?}");
-}
-
-/// How the thumb's input reaches the car in the flick evaluations: the stick with flick
-/// steering off (the plain proportional stick) or on, or the arrow keys.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Thumb {
-    Off,
-    On,
-    Key,
-}
-
-impl Thumb {
-    pub const ALL: [Thumb; 3] = [Thumb::Off, Thumb::On, Thumb::Key];
-    pub fn name(self) -> &'static str {
-        match self {
-            Thumb::Off => "flick off",
-            Thumb::On => "flick on",
-            Thumb::Key => "keyboard",
-        }
-    }
-}
-
-/// On level asphalt at `kmh`, speed held with the pedals: the stick at raw travel
-/// `travel(t)` (−1..1, before the response curve; through the default curve to `steer`) or,
-/// for `Thumb::Key`, the arrow key held while |travel| ≥ 0.5, for `secs` from t = 0 (after
-/// 0.5 s rolling straight with the stick centred). Rows (t [s], road-wheel angle [deg,
-/// positive right], lateral g), one per millisecond.
-pub fn thumb_run(
-    env: &Env,
-    sim: &mut Sim,
-    p: &CarParams,
-    kmh: f64,
-    mode: Thumb,
-    secs: f64,
-    travel: &dyn Fn(f64) -> f64,
-) -> Vec<[f64; 3]> {
-    let v = kmh * KMH;
-    let mut d = stick_start(env, sim, p, Ground::Lot, kmh, None, 0.0);
-    sim.cars[0].controller.reset();
-    sim.aids.flick = mode == Thumb::On;
-    let t0 = sim.cars[0].car.time() + 0.5;
-    let mut rows = Vec::new();
-    loop {
-        let t = sim.cars[0].car.time() - t0;
-        if t > secs || sim.cars[0].fault.is_some() {
-            break;
-        }
-        let (throttle, brake) = d.pedals(sim, v);
-        let x = if t >= 0.0 { travel(t) } else { 0.0 };
-        let raw = match mode {
-            Thumb::Key => RawInput {
-                steer: if x.abs() >= 0.5 { x.signum() } else { 0.0 },
-                throttle,
-                brake,
-                direct_pedals: true,
-                ..Default::default()
-            },
-            _ => RawInput {
-                steer: crate::controls::shaping::curve::Curve::PAD.apply_signed(x),
-                stick_travel: Some(x),
-                analog_steer: true,
-                throttle,
-                brake,
-                direct_pedals: true,
-                ..Default::default()
-            },
-        };
-        sim.tick(&raw);
-        if t >= 0.0 {
-            rows.push([
-                t,
-                sim.cars[0].controller.hands().steer() * sim.cars[0].car.info().full_lock_deg.abs(),
-                sim.cars[0].car.telemetry().lat_g,
-            ]);
-        }
-    }
-    rows
-}
-
-/// Flick taps: `n` full flicks left of `on` s every `period` s.
-pub fn flicks(n: usize, on: f64, period: f64) -> impl Fn(f64) -> f64 {
-    move |t: f64| {
-        let k = (t / period).floor();
-        if k < n as f64 && t - k * period < on {
-            -1.0
-        } else {
-            0.0
-        }
-    }
-}
-
-/// Three 100 ms flicks 150 ms apart at `kmh`: per flick the largest |road-wheel angle| from
-/// its start to the next one's and the angle just before the next [deg]; the peak |lateral
-/// g| over 2 s.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct Taps {
-    pub peak: [f64; 3],
-    pub before_next: [f64; 3],
-    pub peak_g: f64,
-}
-
-pub fn flick_taps(env: &Env, sim: &mut Sim, p: &CarParams, kmh: f64, mode: Thumb) -> Taps {
-    flick_taps_every(env, sim, p, kmh, mode, 0.25)
-}
-
-/// `flick_taps` with the flicks `period` s apart (start to start).
-pub fn flick_taps_every(
-    env: &Env,
-    sim: &mut Sim,
-    p: &CarParams,
-    kmh: f64,
-    mode: Thumb,
-    period: f64,
-) -> Taps {
-    let on = 0.1;
-    let rows = thumb_run(env, sim, p, kmh, mode, 2.0, &flicks(3, on, period));
-    let mut o = Taps::default();
-    for k in 0..3 {
-        let (a, b) = (k as f64 * period, (k + 1) as f64 * period);
-        let w: Vec<&[f64; 3]> = rows.iter().filter(|r| r[0] >= a && r[0] < b).collect();
-        o.peak[k] = w.iter().fold(0.0f64, |m, r| m.max(r[1].abs()));
-        o.before_next[k] = w.last().map_or(f64::NAN, |r| r[1].abs());
-    }
-    o.peak_g = rows.iter().fold(0.0f64, |m, r| m.max(r[2].abs()));
-    o
-}
-
-/// Everything the flick evaluations report, for setup `p`.
-#[derive(Clone, Debug, Default)]
-pub struct FlickReport {
-    /// [speed 60, 100][Thumb::ALL].
-    pub taps: [[Taps; 3]; 2],
-    /// The same with 40 ms between the flicks.
-    pub taps_close: [[Taps; 3]; 2],
-    /// Slow ramp to 50 % travel over 1 s at 60 and 100 km/h: largest |on − off| road-wheel
-    /// angle over 1.5 s [deg], and the angle reached (off) [deg].
-    pub ramp_diff: [f64; 2],
-    pub ramp_angle: [f64; 2],
-    /// Full stick held 3 s at 30 and 50 km/h (a hairpin): final angle (mean of the last
-    /// 0.5 s; at 50 the tail is out by then and the slide mode sets it) off / on [deg] and
-    /// time to 90 % of it off / on [s].
-    pub hairpin: [[f64; 4]; 2],
-    /// `stick_recover` (stick centred) and `stick_recover_catch` (0.15 s full opposite
-    /// lock), 15 deg at 35 and 80 km/h, off / on.
-    pub recover: [[Pend; 2]; 2],
-    pub catch: [[Pend; 2]; 2],
-}
-
-pub const FLICK_TAP_KMH: [f64; 2] = [60.0, 100.0];
-pub const FLICK_HAIRPIN_KMH: [f64; 2] = [30.0, 50.0];
-
-pub fn flick_report(env: &Env, p: &CarParams) -> FlickReport {
-    let mut o = FlickReport::default();
-    let mut sim = env.sim();
-    for (i, k) in FLICK_TAP_KMH.into_iter().enumerate() {
-        for (j, m) in Thumb::ALL.into_iter().enumerate() {
-            o.taps[i][j] = flick_taps(env, &mut sim, p, k, m);
-            o.taps_close[i][j] = flick_taps_every(env, &mut sim, p, k, m, 0.14);
-        }
-        let ramp = |t: f64| -0.5 * t.min(1.0);
-        let off = thumb_run(env, &mut sim, p, k, Thumb::Off, 1.5, &ramp);
-        let on = thumb_run(env, &mut sim, p, k, Thumb::On, 1.5, &ramp);
-        o.ramp_diff[i] = off
-            .iter()
-            .zip(&on)
-            .fold(0.0f64, |m, (a, b)| m.max((a[1] - b[1]).abs()));
-        o.ramp_angle[i] = off.last().map_or(f64::NAN, |r| r[1].abs());
-    }
-    for (i, k) in FLICK_HAIRPIN_KMH.into_iter().enumerate() {
-        for (j, m) in [Thumb::Off, Thumb::On].into_iter().enumerate() {
-            let rows = thumb_run(env, &mut sim, p, k, m, 3.0, &|_| -1.0);
-            let last = &rows[rows.len() - 500..];
-            let fin = last.iter().map(|r| r[1].abs()).sum::<f64>() / last.len() as f64;
-            o.hairpin[i][j] = fin;
-            o.hairpin[i][2 + j] = rows
-                .iter()
-                .find(|r| r[1].abs() >= 0.9 * fin)
-                .map_or(f64::NAN, |r| r[0]);
-        }
-    }
-    for (i, k) in [35.0, 80.0].into_iter().enumerate() {
-        for (j, f) in [false, true].into_iter().enumerate() {
-            sim.aids.flick = f;
-            o.recover[i][j] = stick_recover(env, &mut sim, p, k, 15.0);
-            o.catch[i][j] = stick_recover_catch(env, &mut sim, p, k, 15.0, 0.15);
-        }
-    }
-    o
-}
-
-/// Time for the keyboard's turn rate at `kmh` to turn the road wheels to 90 % of `deg` [s].
-fn key_t90(p: &CarParams, kmh: f64, deg: f64) -> f64 {
-    let lock = crate::sim_car::built(p.clone()).info().full_lock_deg.abs();
-    let base = crate::controls::shaping::BASE_LOCK_DEG;
-    let (_, turn, _) = key_rates(kmh * KMH, lock, base, &Settings::fixture().keys);
-    0.9 * deg / lock / turn
-}
-
-pub fn flick_table(name: &str, r: &FlickReport) -> String {
-    let mut o = format!("--- {name}: flick steering evaluations\n");
-    for (i, k) in FLICK_TAP_KMH.into_iter().enumerate() {
-        for (gap, taps) in [(150, &r.taps[i]), (40, &r.taps_close[i])] {
-            let _ = writeln!(
-            o,
-            "three 100 ms full flicks {gap} ms apart at {k:.0} km/h: peak road-wheel angle per flick / angle before the next [deg], peak lateral g"
-        );
-            for (j, m) in Thumb::ALL.into_iter().enumerate() {
-                let t = &taps[j];
-                let _ = writeln!(
-                    o,
-                    "  {:<10} {:5.2} / {:5.2}   {:5.2} / {:5.2}   {:5.2} / {:5.2}   {:.3} g",
-                    m.name(),
-                    t.peak[0],
-                    t.before_next[0],
-                    t.peak[1],
-                    t.before_next[1],
-                    t.peak[2],
-                    t.before_next[2],
-                    t.peak_g
-                );
-            }
-        }
-        let _ = writeln!(
-            o,
-            "slow ramp to 50 % travel over 1 s at {k:.0} km/h: angle {:.3} deg, largest |on - off| {:.2e} deg",
-            r.ramp_angle[i], r.ramp_diff[i]
-        );
-    }
-    for (i, k) in FLICK_HAIRPIN_KMH.into_iter().enumerate() {
-        let h = r.hairpin[i];
-        let _ = writeln!(
-            o,
-            "full stick held 3 s at {k:.0} km/h: final angle off {:.3} / on {:.3} deg, 90 % at {:.3} / {:.3} s (on {:+.0} ms)",
-            h[0],
-            h[1],
-            h[2],
-            h[3],
-            1000.0 * (h[3] - h[2])
-        );
-    }
-    for (i, k) in [35, 80].into_iter().enumerate() {
-        for (n, c) in [("centred", &r.recover[i]), ("0.15 s catch", &r.catch[i])] {
-            let f = |p: &Pend| {
-                format!(
-                    "swings {} settle {:.2} s{}",
-                    p.swings,
-                    p.settle,
-                    if p.spun { " SPUN" } else { "" }
-                )
-            };
-            let _ = writeln!(
-                o,
-                "recover 15 deg at {k} km/h, stick {n:<12}: off {}; on {}",
-                f(&c[0]),
-                f(&c[1])
-            );
-        }
-    }
-    o
-}
-
-/// Flick steering against the plain stick and the keyboard (`flick_report`), `road` setup:
-/// flicks are small steps where the plain stick jabs; a slow ramp is the same angle history
-/// to 1e-9 deg; full stick held reaches the same angle (within 1 %), as quickly as the
-/// keyboard's turn rate allows (later than the plain stick: that is the point); a slide is
-/// recovered exactly as with the plain stick (the stick centred, and a flicked catch).
-#[test]
-fn flick_steering_evaluated() {
-    let env = Env::load();
-    let r = flick_report(&env, &road_setup());
-    println!("{}", flick_table("road", &r));
-    let mut fail = Vec::new();
-    for (i, k) in FLICK_TAP_KMH.into_iter().enumerate() {
-        let [off, on, key] = r.taps[i];
-        for f in 0..3 {
-            if !(on.peak[f] < 0.5 * off.peak[f]) {
-                fail.push(format!(
-                    "{k}: flick {f} {:.2} vs plain {:.2} deg",
-                    on.peak[f], off.peak[f]
-                ));
-            }
-            if !(on.peak[f] < 1.5 * key.peak[f]) {
-                fail.push(format!(
-                    "{k}: flick {f} {:.2} vs key {:.2} deg",
-                    on.peak[f], key.peak[f]
-                ));
-            }
-        }
-        if !(on.peak_g < off.peak_g) {
-            fail.push(format!(
-                "{k}: peak g {:.3} vs plain {:.3}",
-                on.peak_g, off.peak_g
-            ));
-        }
-        if !(r.ramp_diff[i] < 1e-9) {
-            fail.push(format!("{k}: ramp differs by {:.2e} deg", r.ramp_diff[i]));
-        }
-    }
-    for (i, k) in FLICK_HAIRPIN_KMH.into_iter().enumerate() {
-        let h = r.hairpin[i];
-        if !((h[1] - h[0]).abs() < 1e-2 * h[0] && h[3] < key_t90(&road_setup(), k, h[1]) + 0.01) {
-            fail.push(format!("hairpin {k}: {h:?}"));
-        }
-    }
-    for i in 0..2 {
-        let [off, on] = &r.recover[i];
-        if on.swings != off.swings || on.spun || (on.settle - off.settle).abs() > 1e-9 {
-            fail.push(format!(
-                "recover {i}: {} {:.2} vs {} {:.2}",
-                on.swings, on.settle, off.swings, off.settle
-            ));
-        }
-        let [off, on] = &r.catch[i];
-        if on.swings != off.swings || on.spun || (on.settle - off.settle).abs() > 1e-9 {
-            fail.push(format!(
-                "catch {i}: {} {} vs {} {}",
-                on.swings, on.spun, off.swings, off.spun
-            ));
-        }
-    }
-    assert!(fail.is_empty(), "{fail:#?}");
 }

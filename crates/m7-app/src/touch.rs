@@ -3,7 +3,8 @@
 //!
 //! Positions are logical points (on the iPad 1 pt = 2 px), origin top-left, y down.
 //! Steering goes through the stick law and the pedals through the analogue pedal path
-//! (`shaping`), both linear: no response curve, and no flick steering while a finger steers.
+//! (`shaping`), the finger's travel as a stick's and a
+//! trigger's; its throttle is even.
 
 use crate::controls::shaping::RawInput;
 use crate::hud::HudRoot;
@@ -379,15 +380,14 @@ pub struct TouchFrame {
 }
 
 /// Merges touch into the raw input as the keyboard and pad blocks left it: steering as a
-/// stick (linear, the stick law), only while a finger steers and no steering key is held;
-/// the pedals as a pair of analogue triggers (linear), as the pad block takes them: while a
+/// stick, only while a finger steers and no steering key is held;
+/// the pedals as a pair of analogue triggers, as the pad block takes them: while a
 /// finger holds either pedal and no pedal key is held, both are written, so a lone pedal
 /// finger sets the other pedal to 0. Returns true when touch steered.
 pub fn apply_to_raw(f: &TouchFrame, r: &mut RawInput, keys_steer: bool, keys_pedals: bool) -> bool {
     let mut steered = false;
     if let (Some(s), false) = (f.steer, keys_steer) {
         r.steer = s;
-        r.stick_travel = Some(s);
         r.analog_steer = true;
         r.direct_steer = false;
         steered = true;
@@ -1132,10 +1132,7 @@ mod tests {
         };
         let mut r = RawInput::default();
         assert!(apply_to_raw(&f, &mut r, false, false));
-        assert_eq!(
-            (r.steer, r.stick_travel, r.analog_steer),
-            (0.5, Some(0.5), true)
-        );
+        assert_eq!((r.steer, r.analog_steer), (0.5, true));
         assert_eq!(
             (r.throttle, r.brake, r.analog_pedals, r.handbrake),
             (0.6, 0.0, true, 1.0)
@@ -1159,10 +1156,7 @@ mod tests {
         };
         let mut r = keys;
         assert!(!apply_to_raw(&f, &mut r, true, true));
-        assert_eq!(
-            (r.steer, r.analog_steer, r.stick_travel),
-            (keys.steer, false, None)
-        );
+        assert_eq!((r.steer, r.analog_steer), (keys.steer, false));
         assert_eq!(
             (r.throttle, r.brake, r.analog_pedals),
             (keys.throttle, keys.brake, false)
@@ -1181,7 +1175,6 @@ mod tests {
         // As the pad block leaves it.
         let pad = RawInput {
             steer: 0.3,
-            stick_travel: Some(0.5),
             analog_steer: true,
             throttle: 0.2,
             analog_pedals: true,
@@ -1196,11 +1189,7 @@ mod tests {
             ..Default::default()
         };
         assert!(apply_to_raw(&f, &mut r, false, false));
-        let want = RawInput {
-            steer: -0.4,
-            stick_travel: Some(-0.4),
-            ..pad
-        };
+        let want = RawInput { steer: -0.4, ..pad };
         assert_eq!(r, want);
         // A pedal finger alone takes both pedals, the stick keeps steering.
         let mut r = pad;

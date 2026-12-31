@@ -901,6 +901,8 @@
         // `camera_forward`.
         camera: (chase_back: 7.4, chase_up: 2.4, chase_look: 0.9, chase_ahead: 2.0, eye: (-0.12, 1.165, -0.37)),
         speedometer: (to: 200, step: 20), // the model's dial; she reaches 179, with the stronger engine 187
+        // [km/h] The maker's claim at second hand (above); no road test was found.
+        top_speed_kmh: 174,
         // An evenly firing four, larger and calmer than la Codamozza's, whose weights it takes: assumed, no recording was used and nobody has
         // listened.
         voice: (orders: (0.5, 0.4, 0.24, 0.05), edge: 1.6, hiss: 0.14, volume: 0.15, pulse: 0.0),

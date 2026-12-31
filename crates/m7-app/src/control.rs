@@ -1410,14 +1410,25 @@ mod tests {
         let v = call(&mut s, &dir, json!({"cmd": "set", "changes": {"keyboard.no.such": 1}}));
         assert!(v["error"].as_str().unwrap().contains("unknown"), "{v}");
         // Two that stay in order: not one past the other, both together.
-        let (begins, whole) = ("controller.slide.begins_at", "controller.slide.whole_at");
-        let v = call(&mut s, &dir, json!({"cmd": "set", "changes": {begins: 9}}));
+        let (up_to, from) = ("controller.steering.up_to", "controller.steering.from");
+        let v = call(
+            &mut s,
+            &dir,
+            json!({"cmd": "set", "changes": {up_to: 90, from: 80}}),
+        );
         let e = v["error"].as_str().unwrap();
-        assert!(e.contains(begins) && e.contains(whole) && e.contains("above"), "{e}");
-        assert_eq!(value_of(&mut s, &dir, begins), 4.0);
-        let v = call(&mut s, &dir, json!({"cmd": "set", "changes": {begins: 9, whole: 12}}));
+        assert!(
+            e.contains(up_to) && e.contains(from) && e.contains("above"),
+            "{e}"
+        );
+        assert_eq!(value_of(&mut s, &dir, from), 100.0);
+        let v = call(
+            &mut s,
+            &dir,
+            json!({"cmd": "set", "changes": {from: 110, up_to: 90}}),
+        );
         assert_eq!(v["ok"], true, "{v}");
-        assert_eq!(value_of(&mut s, &dir, begins), 9.0);
+        assert_eq!(value_of(&mut s, &dir, from), 110.0);
         assert_eq!(value_of(&mut s, &dir, arb), 9000.0);
         assert_eq!(call(&mut s, &dir, json!({"cmd": "reset_setup"}))["ok"], true);
         assert_eq!(value_of(&mut s, &dir, reach), 70.0);

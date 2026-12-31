@@ -32,9 +32,9 @@
 
 use crate::cars::CarKind;
 use crate::controls::settings::Settings;
-use crate::controls::shaping::curve::{Control, Curve, Response};
+use crate::controls::shaping::curve::{Control, Response};
 use crate::controls::shaping::{Aids, RawInput};
-use crate::controls::{slip_rate_of, CarSide, Controller, Scripted};
+use crate::controls::{CarSide, Controller, Grip, Scripted};
 use crate::near::{differs, Kept, Near, EXACT_HERE};
 use crate::recorded::CONTROLS;
 use crate::sim::{Sim, DT};
@@ -72,13 +72,11 @@ struct Profile {
     speed: f64,
     /// The larger slip ratio of the watched driven wheels.
     rear_slip: f64,
-    /// Mean slip angles [rad].
+    /// Mean rear slip angle [rad].
     rear_alpha: f64,
-    front_alpha: f64,
-    /// Body-slip rate [rad/s].
-    slip_rate: f64,
     aid: bool,
-    flick: bool,
+    /// What the car can do on its tyres.
+    grip: Grip,
     /// The car is put down anew just before this tick.
     reset: bool,
 }
@@ -119,20 +117,17 @@ fn today(car: &Figures) -> Box<dyn FnMut(&RawInput, &Profile) -> Controls> {
         if p.reset {
             s.reset();
         }
-        let aids = Aids {
-            traction: p.aid,
-            flick: p.flick,
-        };
-        s.set(raw, aids);
+        s.set(raw, Aids { traction: p.aid });
         let side = CarSide {
             wheel_turn_deg: car.wheel_turn_deg,
             full_lock_deg: car.full_lock_deg,
+            // (The end of the frozen stick's speeds at 200 km/h.)
+            top_speed: 55.5556,
             wheelbase_m: car.wheelbase,
             speed: p.speed,
-            front_alpha: p.front_alpha,
             rear_alpha: p.rear_alpha,
             rear_slip: p.rear_slip,
-            slip_rate: p.slip_rate,
+            grip: p.grip,
         };
         s.step(&side, DT)
     })
@@ -144,12 +139,8 @@ fn today(car: &Figures) -> Box<dyn FnMut(&RawInput, &Profile) -> Controls> {
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Hands {
     Keys,
-    /// `Seg::steer` is the stick's travel, through the gamepad's default curve.
+    /// `Seg::steer` is the stick's travel (or a finger's).
     Stick,
-    /// The same without the travel (scripts and recordings).
-    Script,
-    /// A finger: linear, with its travel.
-    Touch,
     /// `Seg::steer` is the wheel's axis, through `wheel_to_steer` and a wheel's curve.
     Wheel,
     /// Both flags set (no device does this): the wheel wins.
@@ -160,7 +151,7 @@ enum Hands {
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Feet {
     Keys,
-    /// Triggers, through the gamepad's default curve.
+    /// Triggers: the throttle asked for and the brake's travel.
     Triggers,
     /// Wheel pedals, through a wheel's brake exponent and curve.
     Pedals,
@@ -171,7 +162,6 @@ enum Feet {
 enum Switch {
     None,
     Aid(bool),
-    Flick(bool),
     Reset,
 }
 
@@ -188,10 +178,8 @@ struct Seg {
     faster: [f64; 2],
     /// Slip ratio of the driven wheels in a case with wheelspin.
     spin: [f64; 2],
-    /// Slip angles [deg] and body-slip rate [rad/s].
+    /// Rear slip angle [deg].
     rear: [f64; 2],
-    front: [f64; 2],
-    slip_rate: [f64; 2],
     /// Another device than the case's, for this segment.
     hands: Option<Hands>,
     feet: Option<Feet>,
@@ -213,8 +201,6 @@ const IDLE: Seg = Seg {
     faster: at(0.0),
     spin: at(0.0),
     rear: at(0.0),
-    front: at(0.0),
-    slip_rate: at(0.0),
     hands: None,
     feet: None,
     switch: Switch::None,
@@ -269,14 +255,10 @@ const KEYS_STEER: &[Seg] = &[
     steer(400, -1.0, -1.0),
     Seg {
         rear: at(10.0),
-        front: at(-3.0),
-        slip_rate: at(0.5),
         ..steer(400, 1.0, 1.0)
     },
     Seg {
         rear: at(-10.0),
-        front: at(3.0),
-        slip_rate: at(-0.5),
         ..steer(200, -1.0, -1.0)
     },
     steer(200, 1.3, 1.3),
@@ -368,162 +350,14 @@ const KEYS_PEDALS: &[Seg] = &[
     },
 ];
 
-/// Stick, the tail in (`rear` 0): steps to 0.2, 0.5 and 1 and back, a reversal, slow and
-/// quick ramps, flicks to the edge, a quick move to the middle, a quick way back from a
-/// held angle; with the car rotating against its path in places (the catch at speed).
-const STICK_STEER: &[Seg] = &[
-    steer(50, 0.0, 0.0),
-    steer(300, 0.2, 0.2),
-    steer(300, 0.0, 0.0),
-    steer(400, -0.5, -0.5),
-    steer(300, 0.0, 0.0),
-    steer(600, 1.0, 1.0),
-    steer(600, -1.0, -1.0),
-    steer(500, 0.0, 0.0),
-    // Slowly to the edge, and just inside it again.
-    steer(1000, 0.0, 1.0),
-    steer(100, 1.0, 0.8),
-    steer(500, 0.8, 0.8),
-    steer(300, 0.8, -0.8),
-    steer(300, -0.8, 0.0),
-    // Flicks.
-    steer(80, 1.0, 1.0),
-    steer(300, 0.0, 0.0),
-    steer(40, -0.9, -0.9),
-    steer(60, 0.0, 0.0),
-    steer(80, -1.0, -1.0),
-    steer(400, 0.0, 0.0),
-    // Quickly to the middle, held, quickly back.
-    steer(500, 0.6, 0.6),
-    steer(400, 0.1, 0.1),
-    Seg {
-        slip_rate: [0.0, 0.6],
-        front: [0.0, 3.0],
-        ..steer(400, 0.3, 0.3)
-    },
-    Seg {
-        slip_rate: [0.6, -0.8],
-        front: [3.0, -3.0],
-        ..steer(400, 0.0, 0.0)
-    },
-    steer(200, 1.4, 1.4),
-    steer(400, 0.0, 0.0),
-];
-
-/// Stick, slides: the tail goes out and comes back each way, the stick into the turn, at
-/// the middle, on opposite lock and held at the edge past the end of the slide; then a spin
-/// (the car sideways and backwards: the forward speed's cosine at 0).
-const STICK_SLIDE: &[Seg] = &[
-    steer(200, 0.4, 0.4),
-    Seg {
-        rear: [0.0, 6.0],
-        front: [1.0, 4.0],
-        slip_rate: [0.0, 0.5],
-        ..steer(300, 0.4, 0.4)
-    },
-    Seg {
-        rear: [6.0, 18.0],
-        front: [4.0, 2.0],
-        slip_rate: [0.5, 0.9],
-        ..steer(300, 0.4, -0.6)
-    },
-    Seg {
-        rear: at(18.0),
-        front: [2.0, -4.0],
-        slip_rate: [0.9, 0.0],
-        ..steer(400, -1.0, -1.0)
-    },
-    Seg {
-        rear: [18.0, 10.0],
-        front: [-4.0, 0.0],
-        slip_rate: [0.0, -0.7],
-        ..steer(300, 0.0, 0.0)
-    },
-    Seg {
-        rear: [10.0, 0.0],
-        front: [0.0, 1.0],
-        slip_rate: [-0.7, -0.2],
-        ..steer(500, -1.0, -1.0)
-    },
-    // Still at the edge from the slide: no flick; let go, and a new one.
-    steer(300, -1.0, -1.0),
-    steer(200, 0.0, 0.0),
-    steer(100, -1.0, -1.0),
-    // A flick the slide ends.
-    Seg {
-        rear: [0.0, -12.0],
-        front: [0.0, -5.0],
-        slip_rate: [0.0, -1.0],
-        ..steer(300, -1.0, -1.0)
-    },
-    Seg {
-        rear: at(-12.0),
-        front: [-5.0, 3.0],
-        slip_rate: [-1.0, 0.3],
-        ..steer(400, 0.7, 0.7)
-    },
-    Seg {
-        rear: [-12.0, 0.0],
-        front: [3.0, 0.0],
-        slip_rate: [0.3, 0.8],
-        ..steer(400, 0.7, 0.0)
-    },
-    steer(300, 0.0, 0.0),
-    Seg {
-        rear: [0.0, 120.0],
-        front: [0.0, 60.0],
-        slip_rate: [0.0, 4.0],
-        ..steer(500, 1.0, 1.0)
-    },
-    Seg {
-        rear: [120.0, -30.0],
-        front: [60.0, -60.0],
-        slip_rate: [4.0, -4.0],
-        ..steer(500, -1.0, 1.0)
-    },
-    steer(400, 0.0, 0.0),
-];
-
-/// Triggers: steps and ramps of both, with the wheels spinning (no cap on this path).
-const TRIGGERS: &[Seg] = &[
-    throttle(200, 0.25),
-    throttle(200, 0.5),
-    throttle(200, 1.0),
-    throttle(200, 0.0),
-    Seg {
-        throttle: [0.0, 1.0],
-        spin: at(0.6),
-        ..throttle(800, 0.0)
-    },
-    Seg {
-        throttle: [1.0, 0.0],
-        ..throttle(100, 0.0)
-    },
-    brake(200, 0.3),
-    brake(200, 1.0),
-    brake(200, 0.0),
-    Seg {
-        brake: [0.0, 1.0],
-        ..brake(500, 0.0)
-    },
-    Seg {
-        throttle: at(0.6),
-        handbrake: 1.0,
-        ..brake(200, 0.6)
-    },
-    IDLE,
-];
-
 /// Any device through all speeds, 0 to 60 m/s and back, then in reverse.
 const SWEEP: &[Seg] = &[
     Seg {
         faster: [0.0, 60.0],
-        slip_rate: at(0.3),
         ..steer(1500, 0.7, 0.7)
     },
     Seg {
         faster: [60.0, 0.0],
-        slip_rate: at(-0.3),
         rear: at(6.0),
         ..steer(1500, -0.7, -0.7)
     },
@@ -554,8 +388,6 @@ const WHEEL: &[Seg] = &[
         throttle: at(1.0),
         spin: at(0.8),
         rear: at(15.0),
-        front: at(5.0),
-        slip_rate: at(1.0),
         ..steer(500, -0.35, -0.3)
     },
     Seg {
@@ -578,7 +410,7 @@ const WHEEL: &[Seg] = &[
 /// The devices handed over in the middle of a movement, the switches thrown and the car
 /// reset while the shaping is busy: what one path leaves behind for the next.
 const HANDOVER: &[Seg] = &[
-    // A flick, taken over by the wheel, and back on the stick, still at the edge.
+    // A quick push, taken over by the wheel, and back on the stick, still at the edge.
     steer(60, 1.0, 1.0),
     Seg {
         hands: Some(Hands::Wheel),
@@ -615,28 +447,18 @@ const HANDOVER: &[Seg] = &[
         throttle: at(1.0),
         ..steer(100, 0.9, 0.9)
     },
-    // Switches while the stick flicks and while a slide is caught.
-    Seg {
-        switch: Switch::Flick(false),
-        ..steer(100, 0.9, 0.9)
-    },
-    Seg {
-        switch: Switch::Flick(true),
-        ..steer(100, 0.9, 0.9)
-    },
+    // The aid switched while the stick is out and while a slide is caught.
     Seg {
         switch: Switch::Aid(false),
         ..steer(200, 0.9, 0.9)
     },
     Seg {
         rear: at(10.0),
-        slip_rate: at(-0.5),
         ..steer(200, -1.0, -1.0)
     },
     Seg {
         switch: Switch::Aid(true),
         rear: at(10.0),
-        slip_rate: at(-0.5),
         ..steer(200, -1.0, -1.0)
     },
     // Reset with everything on, and the aid's cap low.
@@ -673,23 +495,24 @@ const HANDOVER: &[Seg] = &[
         hands: Some(Hands::Keys),
         ..steer(200, 1.0, 1.0)
     },
-    // The game's touch layer turns the flick off while a finger steers.
-    Seg {
-        switch: Switch::Flick(false),
-        hands: Some(Hands::Touch),
-        ..steer(200, 1.0, -1.0)
-    },
+    steer(200, 1.0, -1.0),
 ];
 
 /// The speeds of the cases [m/s].
 const SPEEDS: [f64; 4] = [0.0, 10.0, 25.0, 45.0];
+
+/// The grip of the cases' car (made up).
+const GRIP: Grip = Grip {
+    best_g: 0.9,
+    slip_deg: 2.5,
+    second_lock: 0.4,
+};
 
 struct Case {
     name: String,
     hands: Hands,
     feet: Feet,
     aid: bool,
-    flick: bool,
     spin: bool,
     speed: f64,
     segs: &'static [Seg],
@@ -702,19 +525,14 @@ fn cases() -> Vec<Case> {
             hands,
             feet,
             aid: true,
-            flick: true,
             spin: true,
             speed,
             segs,
         }
     }
-    let named = |mut c: Case, aid: bool, flick: Option<bool>, spin: Option<bool>| {
+    let named = |mut c: Case, aid: bool, spin: Option<bool>| {
         c.aid = aid;
         c.name += if aid { ", aid" } else { ", no aid" };
-        if let Some(f) = flick {
-            c.flick = f;
-            c.name += if f { ", flick" } else { ", no flick" };
-        }
         if let Some(s) = spin {
             c.spin = s;
             c.name += if s { ", wheelspin" } else { ", no wheelspin" };
@@ -725,60 +543,17 @@ fn cases() -> Vec<Case> {
     for v in SPEEDS {
         for aid in [true, false] {
             let c = case("keys: steering", Hands::Keys, Feet::Keys, v, KEYS_STEER);
-            all.push(named(c, aid, None, None));
+            all.push(named(c, aid, None));
             for spin in [true, false] {
                 let c = case("keys: pedals", Hands::Keys, Feet::Keys, v, KEYS_PEDALS);
-                all.push(named(c, aid, None, Some(spin)));
-            }
-            for flick in [true, false] {
-                let c = case(
-                    "stick: steering",
-                    Hands::Stick,
-                    Feet::Triggers,
-                    v,
-                    STICK_STEER,
-                );
-                all.push(named(c, aid, Some(flick), None));
-                let c = case(
-                    "stick: slides",
-                    Hands::Stick,
-                    Feet::Triggers,
-                    v,
-                    STICK_SLIDE,
-                );
-                all.push(named(c, aid, Some(flick), None));
+                all.push(named(c, aid, Some(spin)));
             }
         }
-        all.push(case(
-            "stick: triggers",
-            Hands::Stick,
-            Feet::Triggers,
-            v,
-            TRIGGERS,
-        ));
         all.push(case("wheel", Hands::Wheel, Feet::Pedals, v, WHEEL));
         all.push(case("handover", Hands::Stick, Feet::Triggers, v, HANDOVER));
     }
-    let script = case(
-        "script: stick without travel",
-        Hands::Script,
-        Feet::Triggers,
-        25.0,
-        STICK_STEER,
-    );
-    all.push(script);
-    let mut touch = case(
-        "touch: steering",
-        Hands::Touch,
-        Feet::Triggers,
-        25.0,
-        STICK_STEER,
-    );
-    touch.flick = false;
-    all.push(touch);
     for (what, hands, feet) in [
         ("keys: all speeds from", Hands::Keys, Feet::Keys),
-        ("stick: all speeds from", Hands::Stick, Feet::Triggers),
         ("wheel: all speeds from", Hands::Wheel, Feet::Pedals),
     ] {
         all.push(case(what, hands, feet, 0.0, SWEEP));
@@ -791,14 +566,8 @@ fn raw_input(hands: Hands, feet: Feet, steer: f64, throttle: f64, brake: f64) ->
     let mut r = RawInput::default();
     match hands {
         Hands::Keys => r.steer = steer,
-        Hands::Stick | Hands::Script => {
-            r.steer = Curve::PAD.apply_signed(steer);
-            r.stick_travel = (hands == Hands::Stick).then_some(steer);
-            r.analog_steer = true;
-        }
-        Hands::Touch => {
+        Hands::Stick => {
             r.steer = steer;
-            r.stick_travel = Some(steer);
             r.analog_steer = true;
         }
         Hands::Wheel | Hands::WheelAndStick => {
@@ -811,8 +580,7 @@ fn raw_input(hands: Hands, feet: Feet, steer: f64, throttle: f64, brake: f64) ->
     match feet {
         Feet::Keys => (r.throttle, r.brake) = (throttle, brake),
         Feet::Triggers => {
-            r.throttle = Curve::PAD.apply(throttle);
-            r.brake = Curve::PAD.apply(brake);
+            (r.throttle, r.brake) = (throttle, brake);
             r.analog_pedals = true;
         }
         Feet::Pedals => {
@@ -829,11 +597,10 @@ fn raw_input(hands: Hands, feet: Feet, steer: f64, throttle: f64, brake: f64) ->
 /// Put one case through `step`, one call per tick.
 fn run_case(case: &Case, mut step: impl FnMut(&RawInput, &Profile) -> Controls) -> Trace {
     let mut trace = Trace::new();
-    let (mut aid, mut flick) = (case.aid, case.flick);
+    let mut aid = case.aid;
     for seg in case.segs {
         match seg.switch {
             Switch::Aid(on) => aid = on,
-            Switch::Flick(on) => flick = on,
             Switch::None | Switch::Reset => {}
         }
         for i in 0..seg.ms {
@@ -851,10 +618,8 @@ fn run_case(case: &Case, mut step: impl FnMut(&RawInput, &Profile) -> Controls) 
                 speed: case.speed + x(seg.faster),
                 rear_slip: if case.spin { x(seg.spin) } else { 0.0 },
                 rear_alpha: x(seg.rear).to_radians(),
-                front_alpha: x(seg.front).to_radians(),
-                slip_rate: x(seg.slip_rate),
                 aid,
-                flick,
+                grip: GRIP,
                 reset: i == 0 && seg.switch == Switch::Reset,
             };
             trace.push(&step(&raw, &profile));
@@ -1139,7 +904,8 @@ fn a_locks_last_digits_are_no_change() {
         full_lock_deg: f.full_lock_deg * (1.0 + 1e-6),
         ..*f
     });
-    assert!(wider.len() > 10, "{wider:?}");
+    // (The cases that steer by keys.)
+    assert!(wider.len() > 5, "{wider:?}");
     let longer = moved(&|f| Figures {
         wheelbase: f.wheelbase * 1.001,
         ..*f
@@ -1200,6 +966,7 @@ fn the_sim_fills_the_cars_side_as_the_cases_do() {
             wheelbase: sc.car.params().wheelbase,
         });
         let driven = kind.traction_axle().wheels();
+        let mut grip = crate::car_grip::CarGrip::default();
         for i in 0..2000 {
             let (hands, feet) = match i / 500 {
                 0 | 2 => (Hands::Stick, Feet::Keys),
@@ -1208,6 +975,9 @@ fn the_sim_fills_the_cars_side_as_the_cases_do() {
             };
             let steer = (i as f64 * 0.01).sin();
             let raw = raw_input(hands, feet, steer, 1.0, 0.0);
+            if raw.analog_steer {
+                grip.feel(&sc.car, false, steer != 0.0, DT);
+            }
             let t = sc.car.telemetry();
             let w = &t.wheels;
             let profile = Profile {
@@ -1217,10 +987,8 @@ fn the_sim_fills_the_cars_side_as_the_cases_do() {
                     .map(|i| w[i].kappa)
                     .fold(f64::NEG_INFINITY, f64::max),
                 rear_alpha: 0.5 * (w[2].alpha + w[3].alpha),
-                front_alpha: 0.5 * (w[0].alpha + w[1].alpha),
-                slip_rate: slip_rate_of(t.yaw_rate, t.lat_g, t.speed),
                 aid: true,
-                flick: true,
+                grip: grip.now(),
                 reset: false,
             };
             let game = sc.shape_input(&raw, Aids::default());
