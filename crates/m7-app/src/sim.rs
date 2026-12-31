@@ -376,7 +376,7 @@ impl Sim {
         if let Some(cb) = &mut p.driveline.crash_box {
             cb.assist = sc.shift_assist;
         }
-        let mut car = m7_physics::Car::new(p);
+        let mut car = crate::sim_car::built(p);
         car.set_terrain(self.terrain.clone());
         sc.car = car;
         sc.kind = kind;

@@ -275,7 +275,7 @@ fn start(
     let v = kmh * KMH;
     let mut q = p.clone();
     q.start_gear = gear.unwrap_or_else(|| pick_gear(p, v));
-    sim.cars[0].car = Car::new(q);
+    sim.cars[0].car = crate::sim_car::built(q);
     sim.terrain = env.road.terrain.clone();
     sim.cars[0].car.set_terrain(sim.terrain.clone());
     sim.layout = if rails {
@@ -491,7 +491,7 @@ pub struct RideModel {
 }
 
 pub fn ride_model(p: &CarParams) -> RideModel {
-    let car = Car::new(p.clone());
+    let car = crate::sim_car::built(p.clone());
     let i = car.info();
     let mut m = RideModel::default();
     for a in 0..2 {
@@ -892,7 +892,7 @@ fn step_steer(
     let v = kmh * KMH;
     let mut q = p.clone();
     q.start_gear = pick_gear(p, v);
-    sim.cars[0].car = Car::new(q);
+    sim.cars[0].car = crate::sim_car::built(q);
     sim.terrain = Arc::new(Pad {
         t: env.road.terrain.clone(),
         s0: YAW_S,
@@ -1249,7 +1249,7 @@ fn flat_car(p: &CarParams, kmh: f64) -> Car {
     let v = kmh * KMH;
     let mut q = p.clone();
     q.start_gear = pick_gear(p, v);
-    let mut car = Car::new(q);
+    let mut car = crate::sim_car::built(q);
     car.set_terrain(Arc::new(m7_physics::Flat::default()));
     let c0 = m7_physics::Controls {
         brake: 1.0,
@@ -1387,7 +1387,7 @@ fn yaw_test_from(env: &Env, sim: &mut Sim, p: &CarParams, kmh: f64, mode: Yaw, s
     let rough = matches!(mode, Yaw::Stick | Yaw::Key | Yaw::Hold | Yaw::StickHold);
     let mut q = p.clone();
     q.start_gear = pick_gear(p, v);
-    sim.cars[0].car = Car::new(q);
+    sim.cars[0].car = crate::sim_car::built(q);
     sim.cars[0].controller.reset();
     sim.terrain = if rough {
         Arc::new(Pad {
@@ -2993,7 +2993,7 @@ fn stick_start(
             let v = kmh * KMH;
             let mut q = p.clone();
             q.start_gear = gear.unwrap_or_else(|| pick_gear(p, v));
-            sim.cars[0].car = Car::new(q);
+            sim.cars[0].car = crate::sim_car::built(q);
             sim.terrain = Arc::new(m7_physics::Flat::default());
             sim.cars[0].car.set_terrain(sim.terrain.clone());
             sim.layout = Layout::default();
@@ -3637,7 +3637,7 @@ pub fn flick_report(env: &Env, p: &CarParams) -> FlickReport {
 
 /// Time for the keyboard's turn rate at `kmh` to turn the road wheels to 90 % of `deg` [s].
 fn key_t90(p: &CarParams, kmh: f64, deg: f64) -> f64 {
-    let lock = Car::new(p.clone()).info().full_lock_deg.abs();
+    let lock = crate::sim_car::built(p.clone()).info().full_lock_deg.abs();
     let base = crate::controls::shaping::BASE_LOCK_DEG;
     let (_, turn, _) = key_rates(kmh * KMH, lock, base, &Settings::fixture().keys);
     0.9 * deg / lock / turn

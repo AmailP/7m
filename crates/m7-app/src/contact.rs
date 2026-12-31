@@ -2029,7 +2029,7 @@ mod tests {
     use m7_physics::nalgebra::UnitQuaternion;
 
     fn car_at_origin() -> Car {
-        let mut car = Car::new(crate::cars::CarKind::Scheggia.params());
+        let mut car = crate::sim_car::built(crate::cars::CarKind::Scheggia.params());
         car.reset(Vector3::new(0.0, 0.0, 0.0), 0.0);
         car
     }
@@ -2655,7 +2655,7 @@ mod tests {
         {
             // (`s`: the right front corner, the left one.)
             let shape = kind.shape();
-            let car = Car::new(kind.params());
+            let car = crate::sim_car::built(kind.params());
             let one = if s > 0.0 { 2 } else { 1 };
             let line = |a: [f64; 2], b: [f64; 2]| Layout {
                 obstacles: vec![Obstacle {
@@ -2762,7 +2762,7 @@ mod tests {
     fn a_low_tyre_fades_no_faster_than_the_solver_takes() {
         let mut p = crate::cars::CarKind::ALL[0].params();
         p.rim.bottoming = 0.01;
-        let kin = CarKin::of(&Car::new(p));
+        let kin = CarKin::of(&crate::sim_car::built(p));
         assert!(WHEEL.cap / kin.soft < 1.0 / (1.0 / K_CAR + 1.0 / K_RAIL), "{:.3} m", kin.soft);
     }
 

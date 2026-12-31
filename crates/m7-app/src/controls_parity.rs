@@ -101,12 +101,12 @@ fn cars() -> Vec<(String, Figures)> {
     };
     let mut all: Vec<_> = CarKind::ALL
         .into_iter()
-        .map(|k| (k.key().to_string(), figures(k, &Car::new(k.params()))))
+        .map(|k| (k.key().to_string(), figures(k, &crate::sim_car::built(k.params()))))
         .collect();
     let k = CarKind::Scheggia;
     let mut p = k.params();
     p.steering.rack_travel = 0.09;
-    all.push(("scheggia, long rack".to_string(), figures(k, &Car::new(p))));
+    all.push(("scheggia, long rack".to_string(), figures(k, &crate::sim_car::built(p))));
     all
 }
 

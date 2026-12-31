@@ -451,86 +451,88 @@ fn drawbar_pull_against_slip() {
     }
 }
 
-#[test]
-fn climb_table_soft_sand_and_mud() {
-    // From rest on a slope of each soil, the best of a feathering driver and three fixed
-    // throttle settings in 1st, 10
-    // s: a car "climbs" a grade if it gets more than 3 m up it (a crawl). Beside each row, what
-    // the car's figures say (`gradeability`), which is for wheels dug in as deep as their
-    // slip digs. A car that gets more than a metre up a slope steeper than they allow (one
-    // grade step of slack) has only made its start there: it must have stopped within the
-    // minute (`only_a_start`). The hatchback 4x4 with the lever in climbs the steepest,
-    // and on soil where its figures allow a climb, gets within two grade steps of them.
-    let grades = [0.0, 0.05, 0.10, 0.15, 0.20, 0.25, 0.30];
-    let slopes = [(SoilKind::DrySand, "dry sand"), (SoilKind::WetSand, "wet sand"), (SoilKind::SandyLoam, "sandy loam")];
-    // The flat-ground table: each soil, and mud 15 cm deep on firm ground. The flat runs
-    // on a slope's soil are its table's 0 % runs (the same runs: each is deterministic),
-    // so they are run once.
-    let flats: Vec<(String, Soil, Option<usize>)> = SoilKind::ALL
-        .iter()
-        .map(|&k| (k.name().to_string(), k.soil(), slopes.iter().position(|s| s.0 == k)))
-        .chain([("mud 15 cm on firm ground".to_string(), SoilKind::Mud.soil().with_depth(0.15), None)])
-        .collect();
-    // Every run of both tables, each car on each soil in its own thread (the runs are
-    // independent; one car, built once, serves all of them): each slope's soil, car,
-    // grade and throttle, then each other flat soil's car and throttle on grade 0.
-    let all = cars();
-    let mut jobs: Vec<(Soil, usize, &[f64])> = Vec::new();
-    for (kind, _) in &slopes {
-        jobs.extend((0..all.len()).map(|c| (kind.soil(), c, &grades[..])));
-    }
-    for (_, soil, _) in flats.iter().filter(|f| f.2.is_none()) {
-        jobs.extend((0..all.len()).map(|c| (*soil, c, &[0.0][..])));
-    }
-    let done = par_map(&jobs, |&(soil, c, grades)| {
-        let mut car = Car::new(all[c].params.clone());
-        grades.iter().flat_map(|&g| THROTTLES.map(|thr| climb_once(&mut car, &all[c], soil, g, thr))).collect::<Vec<_>>()
+/// The best climb (`climb_best`) of every car on every grade: `[car][grade]`. Each car has a thread of her own (the
+/// runs are independent; one car, built once, serves all of hers).
+fn climbs(all: &[Entry], soil: Soil, grades: &[f64]) -> Vec<Vec<(f64, f64)>> {
+    par_map(all, |e| {
+        let mut car = Car::new(e.params.clone());
+        grades.iter().map(|&g| climb_best(&THROTTLES.map(|thr| climb_once(&mut car, e, soil, g, thr)))).collect()
     })
-    .concat();
-    let mut climbs = done.chunks(THROTTLES.len()).map(climb_best);
-    let loads = par_map(&all, |e| corner_loads(&mut Car::new(e.params.clone())));
-    // [slope][car][grade]
-    let on_slopes: Vec<Vec<Vec<(f64, f64)>>> = slopes.iter().map(|_| all.iter().map(|_| grades.map(|_| climbs.next().unwrap()).to_vec()).collect()).collect();
+}
 
-    for ((kind, sname), runs) in slopes.into_iter().zip(&on_slopes) {
-        let soil = kind.soil();
-        println!("{sname}: metres climbed in 10 s from rest (largest underbody force, N)");
-        let mut best = Vec::new();
-        for ((e, run), &loads) in all.iter().zip(runs).zip(&loads) {
-            let est = gradeability(e, loads, &soil);
-            let mut row = format!("  {:26}", e.name);
-            let mut top = None;
-            for (&g, &(d, u)) in grades.iter().zip(run) {
-                row += &format!(" {:2.0}%: {:5.1} m ({:5.0})", g * 100.0, d, u);
-                if d > CLIMBED {
-                    top = Some(g);
-                }
+/// From rest on a slope of `kind`, the best of a feathering driver and three fixed
+/// throttle settings in 1st, 10 s: a car "climbs" a grade if it gets more than 3 m up it
+/// (a crawl). Beside each row, what the car's figures say (`gradeability`), which is for
+/// wheels dug in as deep as their slip digs. A car that gets more than a metre up a slope
+/// steeper than they allow (one grade step of slack) has only made its start there: it must
+/// have stopped within the minute (`only_a_start`). The hatchback 4x4 with the lever in
+/// climbs the steepest, and on soil where its figures allow a climb, gets within two grade
+/// steps of them. The grade of 0 % is the flat ground's row for this soil.
+fn climb_table(kind: SoilKind) {
+    let grades = [0.0, 0.05, 0.10, 0.15, 0.20, 0.25, 0.30];
+    let (soil, sname) = (kind.soil(), kind.name());
+    let all = cars();
+    let runs = climbs(&all, soil, &grades);
+    let loads = par_map(&all, |e| corner_loads(&mut Car::new(e.params.clone())));
+    println!("{sname}: metres climbed in 10 s from rest (largest underbody force, N)");
+    let mut best = Vec::new();
+    for ((e, run), &loads) in all.iter().zip(&runs).zip(&loads) {
+        let est = gradeability(e, loads, &soil);
+        let mut row = format!("  {:26}", e.name);
+        let mut top = None;
+        for (&g, &(d, u)) in grades.iter().zip(run) {
+            row += &format!(" {:2.0}%: {:5.1} m ({:5.0})", g * 100.0, d, u);
+            if d > CLIMBED {
+                top = Some(g);
             }
-            println!("{row}   climbs {}, figures say {:.0} %", top.map_or("nothing".into(), |g| format!("{:.0} %", g * 100.0)), est * 100.0);
-            for (&g, _) in grades.iter().zip(run).filter(|&(&g, &(d, _))| d > 1.0 && g > est + 0.05) {
-                let m = minute(e, soil, g);
-                assert!(only_a_start(m), "{} on {sname} goes on climbing {g} against {est}: {m:?} m in the first ten seconds, the minute, the last ten", e.name);
-            }
-            best.push((top, est));
         }
-        for (e, &(h, est)) in all.iter().zip(&best).filter(|(e, _)| e.lever) {
-            let h = h.unwrap_or(-1.0);
-            let steepest = all.iter().zip(&best).filter(|(o, _)| !o.lever).map(|(_, b)| b.0.unwrap_or(-1.0)).fold(-1.0, f64::max);
-            assert!(steepest <= h, "on {sname} a car on two driven wheels climbs steeper than {}", e.name);
-            if est > 0.0 {
-                assert!(h >= est.min(0.30) - 0.10, "{} on {sname} climbs {h}, figures {est}", e.name);
-            }
+        println!("{row}   climbs {}, figures say {:.0} %", top.map_or("nothing".into(), |g| format!("{:.0} %", g * 100.0)), est * 100.0);
+        for (&g, _) in grades.iter().zip(run).filter(|&(&g, &(d, _))| d > 1.0 && g > est + 0.05) {
+            let m = minute(e, soil, g);
+            assert!(only_a_start(m), "{} on {sname} goes on climbing {g} against {est}: {m:?} m in the first ten seconds, the minute, the last ten", e.name);
+        }
+        best.push((top, est));
+    }
+    for (e, &(h, est)) in all.iter().zip(&best).filter(|(e, _)| e.lever) {
+        let h = h.unwrap_or(-1.0);
+        let steepest = all.iter().zip(&best).filter(|(o, _)| !o.lever).map(|(_, b)| b.0.unwrap_or(-1.0)).fold(-1.0, f64::max);
+        assert!(steepest <= h, "on {sname} a car on two driven wheels climbs steeper than {}", e.name);
+        if est > 0.0 {
+            assert!(h >= est.min(0.30) - 0.10, "{} on {sname} climbs {h}, figures {est}", e.name);
         }
     }
+}
 
+// A test for each soil, and not one for all: GitHub shares the tests out over several machines, and all of them in
+// one kept a machine's four cores for six minutes.
+
+#[test]
+fn climb_on_dry_sand() {
+    climb_table(SoilKind::DrySand);
+}
+
+#[test]
+fn climb_on_wet_sand() {
+    climb_table(SoilKind::WetSand);
+}
+
+#[test]
+fn climb_on_sandy_loam() {
+    climb_table(SoilKind::SandyLoam);
+}
+
+/// The table of flat ground, for every other soil and mud 15 cm deep on firm ground: printed, and no car has a fault.
+#[test]
+fn climb_on_the_flat() {
+    // (These have a slope, and a column for the flat, in the tests above.)
+    let slopes = [SoilKind::DrySand, SoilKind::WetSand, SoilKind::SandyLoam];
+    let all = cars();
     println!("flat ground, from rest: metres driven in 10 s (largest underbody force, N)");
-    for (name, _, slope) in flats {
-        let mut row = format!("  {:26}", name);
-        for (c, e) in all.iter().enumerate() {
-            let (d, u) = match slope {
-                Some(s) => on_slopes[s][c][0],
-                None => climbs.next().unwrap(),
-            };
+    let soils = SoilKind::ALL.iter().filter(|k| !slopes.contains(k)).map(|k| (k.name(), k.soil()));
+    for (name, soil) in soils.chain([("mud 15 cm on firm ground", SoilKind::Mud.soil().with_depth(0.15))]) {
+        let mut row = format!("  {name:26}");
+        for (e, run) in all.iter().zip(climbs(&all, soil, &[0.0])) {
+            let (d, u) = run[0];
             row += &format!(" {}: {:5.1} m ({:5.0})", e.name, d, u);
         }
         println!("{row}");

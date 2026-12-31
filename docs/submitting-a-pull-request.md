@@ -112,7 +112,7 @@ When you open the game for somebody to try the change, follow [the rules for dem
 
 | When | What | Who |
 |---|---|---|
-| On every push to the pull request, on the change merged with main | the other tests, the self-test, a check that the web version compiles | GitHub, about half an hour; for docs alone nothing is built or tested |
+| On every push to the pull request, on the change merged with main | the other tests, the self-test, a check that the web version compiles | GitHub, about 20 minutes; for docs alone nothing is built or tested |
 | When main has moved | main merged in, then step 4 again on the result | you |
 | The merge | when GitHub's jobs and the fixed list have passed | a maintainer |
 | Once a day on main, and before a release | the full round | the maintainers |

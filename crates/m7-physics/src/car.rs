@@ -488,6 +488,7 @@ struct Contact {
     through_face: bool,
 }
 
+#[derive(Clone)]
 struct Model {
     p: CarParams,
     terrain: Arc<dyn Terrain>,
@@ -1849,7 +1850,9 @@ impl std::fmt::Display for Fault {
     }
 }
 
-/// The car. `step` is the only mutator of the physical state.
+/// The car. `step` is the only mutator of the physical state. A copy is a car of its own, and goes on exactly as the
+/// one it was copied from (the ground, which no car changes, is shared).
+#[derive(Clone)]
 pub struct Car {
     model: Box<Model>,
     x: State,
