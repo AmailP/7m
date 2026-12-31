@@ -51,7 +51,7 @@ fn replayed(text: &str, mut sim: Sim, aids: bool) -> Result<Replayed, String> {
     let mut lines = text.lines();
     let columns = lines.next().and_then(last_drive::Columns::of);
     let mut last: Option<(f64, last_drive::Pose)> = None;
-    let (mut started, mut t_sim, mut gear) = (None, 0.0f64, 1i32);
+    let (mut started, mut t_sim, mut gear, mut refusals) = (None, 0.0f64, 1i32, 0);
     let mut held = RawInput::default();
     let (mut max_beta, mut spins, mut in_spin, mut max_speed) = (0.0f64, 0, false, 0.0f64);
     for line in lines {
@@ -99,6 +99,12 @@ fn replayed(text: &str, mut sim: Sim, aids: bool) -> Result<Replayed, String> {
             sim.cars[0].car.set_transfer_place(at.lever);
             last = Some((t_row, at));
         }
+        // (Reverse asked for and refused, `reverse_meshes`: the box is in neutral, and the press comes again.)
+        let count = sim.cars[0].car.gearbox().refusals;
+        if gear < 0 && count > refusals {
+            gear = 0;
+        }
+        refusals = count;
         while gear < g {
             sim.cars[0].queue_shift(true);
             gear += 1;

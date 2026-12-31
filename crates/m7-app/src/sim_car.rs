@@ -286,8 +286,9 @@ impl SimCar {
             self.car.shift_neutral();
         }
         // A gearbox without synchromesh makes one change at a time: the lever is busy until
-        // it is done (a second press would start it again from the beginning).
-        if self.shift_busy() {
+        // it is done (a second press would start it again from the beginning). Not so while it goes into
+        // reverse: a press up takes it back to neutral, a press down begins the push anew, as in the other cars.
+        if self.shift_busy() && self.car.gearbox().target != -1 {
             self.pending_up = 0;
             self.pending_down = 0;
         }

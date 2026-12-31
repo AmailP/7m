@@ -1784,8 +1784,30 @@ Out of the tread model's range (both added after a crash recording ended in NaN)
   together by projected Gauss–Seidel. No stiff friction curves, no chatter at zero speed.
 - Automatic clutch (default) with anti-stall and launch slip; a clutch pedal overrides.
   Sequential shifts with a torque cut and an automatic blip on downshifts.
+- **Reverse goes in when the car stands** (`DrivelineParams::reverse_meshes`), one rule for every
+  gearbox. Reverse is taken to have no synchromesh in any of our boxes (assumed for every car; the
+  usual thing in the period): its wheels are pushed into each other, and a tooth must find its gap
+  while they are. So the gearbox's output shaft may turn forwards at most by the gap over the time
+  of the push, as for the dogs below. The gap is half a tooth pitch of a 44-tooth wheel (the mean of
+  the four reverse wheels that the homologation forms of our cars give, 36 to 52 teeth; taken for
+  every car); the 25 ms of the push are la Piera's dogs', an estimate; the input shaft is taken as
+  standing. That is 2.9 rad/s, 0.5 to 1.1 km/h by the car; la Piera's own 14 rad/s are 2.5 km/h
+  shifted by hand, and her assist pushes only within half of it, 1.3 km/h. Locked wheels stop the
+  shaft while the car slides on, so the speed the shaft would have with the driven wheels rolling
+  counts too, whichever is larger. A press is not lost for coming a moment early: the hand pushes
+  the lever for 0.4 s (`DrivelineParams::reverse_push`: an estimate, la Piera's push by hand), in
+  neutral with the clutch open, and reverse goes in as soon as the speed is under the limit (la
+  Piera's assist first lets the gearbox input coast down, about a second from idle). Tried from 15
+  km/h on a quarter and on half of the brake, on the level and up and down 10 %, a press is good in
+  the twelve cars measured from 0.45 to 0.8 s before the car stands (a stop shorter than that: from
+  its first moments); without the push it was 0.05 to 0.3 s. The 0.4 s begin when the lever has left
+  the old gear, 0.08 to 0.2 s after the press (la Piera: at the press). After that the box stays in
+  neutral, and the HUD says why. A shift up or to neutral ends the push, a shift down begins it
+  anew. A press is one event here; a lever held for as long as the button is would be the better
+  picture of a hand, and is left out. A forward gear while the car rolls backwards still goes in,
+  except in la Piera, whose assist refuses it.
 - **Gearbox without synchromesh** (`DrivelineParams::crash_box`; `None` is the
-  synchromesh box above, unchanged). Each gear is engaged by a dog sleeve; nothing
+  synchromesh box above). Each gear is engaged by a dog sleeve; nothing
   matches the speeds but the driver. In neutral the gearbox input side (clutch disc,
   input shaft, layshaft cluster, free gears; 0.006 kg m² for la Piera, assumed) is a
   body of its own (`Gearbox::input_omega`), stepped once per step outside the RK4 stages
@@ -1809,18 +1831,19 @@ Out of the tread model's range (both added after a crash recording ended in NaN)
   throttle on an upshift, a blip on a downshift), clutch out, push only within half the
   tolerance, clutch in. It refuses, as a driver would, a downshift whose input speed
   would pass the limit and a gear against the direction of travel (reverse while
-  rolling forwards, a forward gear while rolling backwards), at the start and at every
-  step of the change (the speed can change meanwhile), and gives up a change that has
+  rolling forwards, once the push of 0.4 s is over; a forward gear while rolling backwards), at the start
+  and at every step of the change (the speed can change meanwhile), and gives up a change that has
   not completed in `change_timeout` (4 s): the old gear kept if it is still in,
   otherwise the lever held in neutral with the clutch released; the reason is in
-  `Telemetry::shift_refusal` (1 over-rev, 2 direction, 3 time). A new lever input
-  cancels a change in any phase (back into the old gear before it is out, otherwise
-  neutral held). La Piera's assisted changes take 1.6-2.1 s up (the engine has to
-  slow by about 2000 rpm on its own friction) and 0.7-0.8 s down. With the assist off, a
-  mismatched push grinds and is refused; selecting first at rest with the clutch
-  pressed, or a hand-made double declutch, engages. Not modelled: the dogs' angular
-  position (a matched push always finds a gap), the sleeve's axial dynamics, the
-  impacts, gear wear.
+  `Telemetry::shift_refusal` (1 over-rev, 2 a forward gear while rolling back, 3 time, 4 reverse
+  while rolling forwards, 5 reverse while only the wheels turn). A new lever input cancels a
+  change in any phase (back into the old gear before it is out, otherwise neutral held).
+  Reverse asked for again is pushed for anew. La Piera's assisted changes take 1.6-2.1 s up
+  (the engine has to slow by about 2000 rpm on its own friction) and 0.7-0.8 s down. With
+  the assist off, a mismatched push grinds and is refused; selecting first at rest with the
+  clutch pressed, or a hand-made double declutch, engages. Not modelled: the dogs' angular
+  position (a matched push always finds a gap), the sleeve's axial dynamics, the impacts,
+  gear wear.
 
 ### 6. Integration (`integrate`, `car`)
 

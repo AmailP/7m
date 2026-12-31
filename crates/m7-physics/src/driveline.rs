@@ -229,8 +229,9 @@ pub struct DrivelineParams {
 /// box. As a driver would, it refuses (and reports, [`ShiftRefusal`]) a change whose
 /// input speed is beyond the engine's limit or of the wrong sense (reverse while rolling
 /// forwards, a forward gear while rolling backwards), and gives up a change that has not
-/// completed within `change_timeout` (lever to neutral, clutch released). A new lever
-/// input cancels a change in progress.
+/// completed within `change_timeout` (lever to neutral, clutch released). For reverse it
+/// waits `DrivelineParams::reverse_push` before it refuses. A new lever input cancels a change in
+/// progress, but for reverse asked for again.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CrashBox {
@@ -259,28 +260,41 @@ pub struct CrashBox {
     pub change_timeout: f64,
 }
 
-/// Why the shift assist of a gearbox without synchromesh refused or gave up a change.
+/// How fast the gearbox's output shaft turns forwards [rad/s], and how fast it would if the driven wheels rolled with the car.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Forward {
+    pub shaft: f64,
+    pub rolling: f64,
+}
+
+/// Why a gearbox refused a change, or the shift assist of one without synchromesh gave it up.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum ShiftRefusal {
     #[default]
     None,
     /// The new gear's input speed would be beyond the engine's limit.
     OverRev,
-    /// The new gear would turn the input backwards (reverse while rolling forwards, or a
-    /// forward gear while rolling backwards).
+    /// The shift assist: a forward gear while rolling backwards.
     WrongDirection,
     /// The change did not complete in time.
     Timeout,
+    /// Reverse while the car rolls forwards (every gearbox, `DrivelineParams::reverse_meshes`).
+    RollingForward,
+    /// Reverse while the car stands and its driven wheels still turn forwards.
+    WheelsTurning,
 }
 
 impl ShiftRefusal {
-    /// Code for telemetry: 0 none, 1 over-rev, 2 wrong direction, 3 timeout.
+    /// Code for telemetry: 0 none, 1 over-rev, 2 wrong direction, 3 timeout, 4 reverse while rolling forwards,
+    /// 5 reverse while the wheels turn.
     pub fn code(self) -> i32 {
         match self {
             ShiftRefusal::None => 0,
             ShiftRefusal::OverRev => 1,
             ShiftRefusal::WrongDirection => 2,
             ShiftRefusal::Timeout => 3,
+            ShiftRefusal::RollingForward => 4,
+            ShiftRefusal::WheelsTurning => 5,
         }
     }
 }
@@ -298,6 +312,30 @@ impl CrashBox {
 }
 
 impl DrivelineParams {
+    /// The fastest the output shaft may turn forwards for reverse to go in [rad/s]: its gears are pushed into each other by their teeth,
+    /// with no synchromesh (assumed for every car). A tooth must find its gap while the wheel is pushed in, so the limit is the gap
+    /// over the time of the push, as `CrashBox::tolerance` has it for the dogs, whose own figure it is where a car has them. Else the gap
+    /// is half a pitch of `REVERSE_TEETH`, the input shaft standing with the clutch down: 2.9 rad/s, 0.5 to 1.1 km/h in the high range.
+    pub fn reverse_tolerance(&self) -> f64 {
+        /// Teeth of reverse's wheel on the output shaft: the mean of the four that the homologation forms of our cars give, 52, 47, 42 and
+        /// 36. Taken for every car.
+        const REVERSE_TEETH: f64 = 44.0;
+        /// How long the wheel takes to go in [s]: assumed, la Piera's dogs' (an estimate too).
+        const TRAVEL_TIME: f64 = 0.025;
+        self.crash_box.as_ref().map_or(std::f64::consts::PI / REVERSE_TEETH / TRAVEL_TIME, CrashBox::tolerance)
+    }
+
+    /// Whether reverse goes in. The car's own speed counts beside the shaft's: locked wheels stop the shaft and not the car.
+    pub fn reverse_meshes(&self, forward: Forward) -> bool {
+        forward.shaft.max(forward.rolling) <= self.reverse_tolerance()
+    }
+
+    /// How long the hand pushes the lever towards reverse before it gives up [s]: a press just before the car stands is not lost. An
+    /// estimate, la Piera's push by hand, whose own figure it is where a car has one.
+    pub fn reverse_push(&self) -> f64 {
+        self.crash_box.as_ref().map_or(0.4, |cb| cb.push_time)
+    }
+
     /// Whether every gear has synchromesh (no [`CrashBox`]).
     pub fn synchromesh(&self) -> bool {
         self.crash_box.is_none()
@@ -438,7 +476,8 @@ impl BrakeParams {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ShiftPhase {
     Engaged,
-    /// Gearbox in neutral while changing; `up` selects torque cut vs blip.
+    /// Gearbox in neutral while changing; `up` selects torque cut vs blip. `left` below zero: the lever is pushed towards reverse, which
+    /// waits for the car to slow down (`DrivelineParams::reverse_push`).
     Neutral { left: f64, up: bool },
     /// Clutch ramping back in over `total`.
     Engaging { t: f64, total: f64 },
@@ -503,13 +542,14 @@ pub struct Gearbox {
     /// Without synchromesh: clutch engagement of an assisted change while still in the old
     /// gear (its pedal going in).
     pub dog_clutch: f64,
-    /// Without synchromesh: dog engagements and refused pushes so far.
+    /// Without synchromesh: dog engagements so far.
     pub engagements: u32,
+    /// Changes refused so far.
     pub refusals: u32,
     /// Without synchromesh: grind intensity, dog-tip impacts per second during the last
     /// step (0 when not grinding).
     pub grind_rate: f64,
-    /// Without synchromesh: the shift assist's last refusal (cleared by the next change).
+    /// The last refusal (cleared by the next change).
     pub refusal: ShiftRefusal,
 }
 
@@ -541,9 +581,14 @@ impl Gearbox {
         let base = self.target;
         let next = if up { (base + 1).min(p.top_gear()) } else { (base - 1).max(-1) };
         if next == base {
+            // (Reverse asked for again while the lever is pushed towards it: a new push.)
+            if let ShiftPhase::Neutral { left, up: false } = &mut self.phase {
+                *left = left.max(0.0);
+            }
             return;
         }
         self.target = next;
+        self.refusal = ShiftRefusal::None;
         self.sync_cut = if up && next > 1 { p.upshift_sync_cut } else { 0.0 };
         let left = if up { p.upshift_cut } else { p.downshift_neutral };
         self.phase = ShiftPhase::Neutral { left, up };
@@ -559,7 +604,24 @@ impl Gearbox {
         self.sync_cut = 0.0;
     }
 
-    pub fn update(&mut self, p: &DrivelineParams, dt: f64) {
+    /// Reverse does not go in: the lever stays in neutral, and it is said why.
+    fn refuse_reverse(&mut self, p: &DrivelineParams, forward: Forward) {
+        self.neutral();
+        self.refusal = Self::why_no_reverse(p.reverse_tolerance(), forward);
+        self.refusals += 1;
+    }
+
+    /// Why reverse did not go in at this `limit` [rad/s]: the car's speed, or its wheels' alone.
+    fn why_no_reverse(limit: f64, forward: Forward) -> ShiftRefusal {
+        if forward.rolling > limit {
+            ShiftRefusal::RollingForward
+        } else {
+            ShiftRefusal::WheelsTurning
+        }
+    }
+
+    /// One step of `dt`.
+    pub fn update(&mut self, p: &DrivelineParams, dt: f64, forward: Forward) {
         if !matches!(self.phase, ShiftPhase::Neutral { .. }) {
             self.sync_cut = (self.sync_cut - dt).max(0.0);
         }
@@ -567,7 +629,13 @@ impl Gearbox {
             ShiftPhase::Engaged => {}
             ShiftPhase::Neutral { left, up } => {
                 let left = left - dt;
-                if left <= 0.0 {
+                if left <= 0.0 && self.target == -1 && !p.reverse_meshes(forward) {
+                    if left > -p.reverse_push() {
+                        self.phase = ShiftPhase::Neutral { left, up };
+                    } else {
+                        self.refuse_reverse(p, forward);
+                    }
+                } else if left <= 0.0 {
                     self.gear = self.target;
                     self.phase = if self.gear == 0 {
                         ShiftPhase::Engaged
@@ -589,8 +657,19 @@ impl Gearbox {
 
     /// Without synchromesh: a change requested by the lever (see [`CrashBox`]). During a
     /// change in progress the lever input cancels it instead: back into the old gear if the
-    /// assist had not yet left it, else the lever held in neutral.
+    /// assist had not yet left it, else the lever held in neutral. Reverse asked for again is
+    /// pushed for anew.
     fn shift_crash(&mut self, p: &DrivelineParams, cb: &CrashBox, up: bool) {
+        if let ShiftPhase::Dog { stage, t, total, .. } = &mut self.phase {
+            // (Reverse asked for again while the lever is pushed towards it: a new push, as in the other boxes.)
+            if self.target == -1 && !up {
+                *total = 0.0;
+                if *stage == DogStage::Push {
+                    *t = 0.0; // (in the other stages it is the clutch pedal's travel)
+                }
+                return;
+            }
+        }
         if let ShiftPhase::Dog { from, .. } = self.phase {
             self.grind_speed = 0.0;
             self.grind_torque = 0.0;
@@ -687,6 +766,7 @@ impl Gearbox {
         pedal: f64,
         idle: f64,
         limit: f64,
+        forward: Forward,
     ) -> DogStep {
         let cb = p.crash_box.as_ref().expect("update_crash needs a crash box");
         let mut out = DogStep { engine_omega, carrier_delta: 0.0 };
@@ -694,6 +774,8 @@ impl Gearbox {
         self.grind_torque = 0.0;
         self.assist_cut = false;
         let tol = cb.tolerance();
+        // (The dogs alone would let reverse in with the driven wheels locked and the car still rolling.)
+        let wrong_way = self.target == -1 && !p.reverse_meshes(forward);
         // Overall ratio and input-shaft target speed of the gear being selected.
         let target_ratio = p.overall_ratio(self.target).unwrap_or(0.0);
         let target_in = target_ratio * carrier;
@@ -711,6 +793,9 @@ impl Gearbox {
             // beyond the engine's limit, or of the wrong sense; and gives up on time.
             let refusal = if !assist {
                 ShiftRefusal::None
+            } else if self.target == -1 && (wrong_way || target_in < -band) {
+                // (As in the other boxes the hand pushes on for a moment, here in neutral with the clutch open.)
+                if total > p.reverse_push() { Self::why_no_reverse(0.5 * tol, forward) } else { ShiftRefusal::None }
             } else if target_in.abs() > limit {
                 ShiftRefusal::OverRev
             } else if target_in < -band {
@@ -760,6 +845,8 @@ impl Gearbox {
                             next = set(DogStage::Wait);
                         }
                     }
+                    // (Nor pushed against reverse's gears while they cannot mesh.)
+                    DogStage::Wait | DogStage::Push if assist && wrong_way => next = set(DogStage::Wait),
                     DogStage::Wait => {
                         if (self.input_omega - target_in).abs() < band {
                             next = set(DogStage::Push);
@@ -773,6 +860,9 @@ impl Gearbox {
                                 set(DogStage::Wait)
                             } else {
                                 self.refusals += 1;
+                                if wrong_way {
+                                    self.refusal = Self::why_no_reverse(tol, forward);
+                                }
                                 self.target = 0;
                                 ShiftPhase::NeutralHeld { from }
                             };
@@ -791,7 +881,7 @@ impl Gearbox {
         if self.gear != 0 {
             // In gear: the input shaft turns with the output.
             self.input_omega = p.overall_ratio(self.gear).map(|r| r * carrier).unwrap_or(0.0);
-            self.update(p, dt);
+            self.update(p, dt, forward);
             return out;
         }
         // ---- Neutral: the input side is a body of its own ----------------------------
@@ -821,7 +911,7 @@ impl Gearbox {
             let d_in = self.input_omega - target_in;
             let d_dog = d_in / gb;
             let r = target_ratio;
-            if d_dog.abs() < tol {
+            if d_dog.abs() < tol && !wrong_way {
                 // Dogs in mesh: the input side (with the engine if the clutch holds it)
                 // and the carrier take one speed, conserving angular momentum referred to
                 // the carrier.
@@ -909,7 +999,8 @@ impl Gearbox {
     /// During a downshift neutral phase: the gear being selected (for the auto-blip).
     pub fn blip_gear(&self) -> Option<i32> {
         match self.phase {
-            ShiftPhase::Neutral { up: false, .. } if self.target != 0 => Some(self.target),
+            // (not while the lever waits to go into reverse)
+            ShiftPhase::Neutral { up: false, left } if self.target != 0 && left > 0.0 => Some(self.target),
             // Without synchromesh, assisted change: hold the engine up to the new gear's
             // input speed while the clutch is in and while it is released again (a blip
             // on a downshift; on an upshift only if the engine has fallen below it).
@@ -1381,7 +1472,7 @@ mod tests {
             let mut g = Gearbox::new(start);
             g.clutch_locked = true;
             g.neutral();
-            g.update(&p, 0.001);
+            g.update(&p, 0.001, Forward::default());
             assert_eq!((g.gear, g.target, g.phase), (0, 0, ShiftPhase::Engaged));
             assert!(!g.clutch_locked);
             // The next shift up from neutral is first gear.
@@ -1392,7 +1483,7 @@ mod tests {
         g.shift(&p, true);
         g.neutral();
         for _ in 0..500 {
-            g.update(&p, 0.001);
+            g.update(&p, 0.001, Forward::default());
         }
         assert_eq!((g.gear, g.target, g.phase), (0, 0, ShiftPhase::Engaged));
     }
@@ -1409,21 +1500,21 @@ mod tests {
         // the new gear's input speed.
         let mut t = 0.0;
         while t < p.upshift_cut + 0.01 {
-            g.update(&p, 0.001);
+            g.update(&p, 0.001, Forward::default());
             g.update_clutch(&p, w(7000.0), w(4200.0), 0.0);
             t += 0.001;
         }
         assert_eq!(g.gear, 2);
         assert_eq!(g.fuel(), 0.0);
         // Synchronised: fuel back.
-        g.update(&p, 0.001);
+        g.update(&p, 0.001, Forward::default());
         g.update_clutch(&p, w(4250.0), w(4200.0), 0.0);
         assert_eq!(g.fuel(), 1.0);
         // Never longer than the limit, even if it never synchronises.
         let mut g = Gearbox::new(1);
         g.shift(&p, true);
         for _ in 0..((p.upshift_cut + p.upshift_sync_cut) / 0.001) as usize + 2 {
-            g.update(&p, 0.001);
+            g.update(&p, 0.001, Forward::default());
             g.update_clutch(&p, w(7000.0), w(4200.0), 0.0);
         }
         assert_eq!(g.fuel(), 1.0);

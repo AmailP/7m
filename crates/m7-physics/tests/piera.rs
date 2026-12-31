@@ -1271,7 +1271,7 @@ fn crash_box_assist_refuses_reverse_while_rolling_forwards() {
     println!("reverse at 10 km/h: settled after {t:.3} s in gear {}, phase {:?}, refusal code {}", car.gear(), car.gearbox().phase, tl.shift_refusal);
     assert_eq!(car.gear(), 0);
     assert!(!in_change(&car));
-    assert_eq!(tl.shift_refusal, 2);
+    assert_eq!(tl.shift_refusal, 4);
     assert_eq!(car.gearbox().clutch_factor(), 0.0);
     // Not stuck: first goes in.
     car.step(DT, &Controls { shift_up: true, ..Default::default() });
