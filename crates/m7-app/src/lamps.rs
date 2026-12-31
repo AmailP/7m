@@ -435,6 +435,9 @@ fn start_lamps(mut start: ResMut<Start>, mut sim: ResMut<SimRes>) {
 }
 
 fn work_the_stalk(time: Res<Time>, mut sim: ResMut<SimRes>) {
+    if sim.0.still {
+        return;
+    }
     for car in &mut sim.0.cars {
         let lock = crate::car_view::lock_deg(car);
         let wheel = car.controls.steer as f32 * lock;

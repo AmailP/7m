@@ -778,7 +778,10 @@ fn run(args: Vec<String>) {
         let at = frames.saturating_sub(30).max(1);
         app.add_systems(
             Update,
-            (move |mut n: Local<u32>, mut touch: ResMut<touch_view::TouchFrameRes>| {
+            (move |mut n: Local<u32>, sim: Res<SimRes>, mut touch: ResMut<touch_view::TouchFrameRes>| {
+                if sim.0.world_place.is_some() || sim.0.still {
+                    return;
+                }
                 *n += 1;
                 if *n == at {
                     touch.0.menu = true;

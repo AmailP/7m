@@ -65,6 +65,9 @@ pub struct Sim {
     /// The world scene: the simulation is holding, the ground round player 1's car not
     /// read yet.
     pub world_hold: bool,
+    /// The cars stand still while the ground is still read and a car is still put where it was asked for
+    /// (`shots`: until a picture's ground is drawn; with `--shots` in every frame but those counted).
+    pub still: bool,
     /// While holding: why, when an object near the car could not be read (for the screen;
     /// `World::hold_note`).
     pub world_note: Option<String>,
@@ -203,6 +206,7 @@ impl Sim {
             scene: SceneId::Lot,
             world: None,
             world_hold: false,
+            still: false,
             world_note: None,
             world_place: None,
             reset_waits: false,
@@ -1281,9 +1285,14 @@ impl Sim {
             self.sync_cones();
             self.stand_hint_cones();
             if !ready {
-                self.accumulator = 0.0;
+                if !self.still {
+                    self.accumulator = 0.0;
+                }
                 return 0;
             }
+        }
+        if self.still {
+            return 0;
         }
         self.accumulator += dt.min(MAX_CATCH_UP);
         let mut n = 0;

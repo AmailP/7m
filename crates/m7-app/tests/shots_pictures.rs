@@ -48,8 +48,8 @@ fn run(home: &Path, options: &[&str]) {
     );
 }
 
-/// The upper middle of the picture, which the HUD leaves free, is the same to a step or two of 255 (the car
-/// settles on its springs by the clock, so not to the bit).
+/// The upper middle of the picture, which the HUD leaves free, is the same to a step or two of 255 (in the
+/// screenshot the car settles by the clock, so not to the bit).
 #[test]
 #[ignore = "needs a graphics card"]
 fn a_picture_from_a_list_is_the_screenshot_without_the_hud() {

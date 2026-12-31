@@ -922,6 +922,10 @@ fn toggle(
     offscreen: Option<Res<OffscreenTarget>>,
     mut exit: MessageWriter<AppExit>,
 ) {
+    // (A picture's map opens where the car was asked for, not where it waits for that ground.)
+    if map.ask.is_some() && !map.open && offscreen.is_some() && sim.0.world_place.is_some() {
+        return;
+    }
     if map.ask.is_some() && !map.open {
         map.waited += time.delta_secs_f64();
         let up = !sim.0.world_hold && sim.0.ticks > 200;
