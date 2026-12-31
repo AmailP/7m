@@ -245,7 +245,7 @@ flowchart TB
         direction LR
         control["control · control_web · qr<br/>MCP lines and the tuning page,<br/>handle() on Sim; the last notes<br/>written (notes, course_map)"]
         tele["telemetry (the plots, the recorder)<br/>drivelog · road_records<br/>(the records of the races on the roads)"]
-        tools["selftest · incidents (--where)<br/>last_drive (--replay)<br/>headless (--headless: a drive<br/>without a picture)<br/>snapshot · notes · picture · bench<br/>results_demo<br/>challenge_watch (--watch-challenges:<br/>the list and the challenges' files read again)<br/>overrides_watch (a changed file of<br/>overrides/ read again)<br/>world_bake (pictures) · world_bricks (bricks)"]
+        tools["selftest · incidents (--where)<br/>last_drive (--replay)<br/>headless (--headless: a drive<br/>without a picture)<br/>snapshot · notes · picture · bench<br/>shots (--screenshot, --shots)<br/>results_demo<br/>challenge_watch (--watch-challenges:<br/>the list and the challenges' files read again)<br/>overrides_watch (a changed file of<br/>overrides/ read again)<br/>world_bake (pictures) · world_bricks (bricks)"]
         store["store · paths · cli<br/>data_file (data files read with<br/>file, line and field in their errors)<br/>clock · numbers · driver_name · blend<br/>(time, numbers, names as text;<br/>how colours are mixed)"]
     end
 

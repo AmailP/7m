@@ -619,10 +619,10 @@ mod tests {
     #[test]
     fn shots_round_trip() {
         let r = rec();
-        let shot = crate::shot_line(&r.shots_line()).expect("parses");
+        let shot = crate::shots::shot_line(&r.shots_line()).expect("parses");
         assert_eq!(shot[0], "shot-20261214-153012-repro.png");
         assert_eq!(shot[2], "look");
-        let (e, t) = crate::shot_look(&shot).expect("look");
+        let (e, t) = crate::shots::shot_look(&shot).expect("look");
         for i in 0..3 {
             assert!((e[i] - r.eye[i]).abs() < 0.006, "eye {e:?}");
             assert!((t[i] - r.target[i]).abs() < 0.006, "target {t:?}");
@@ -631,7 +631,7 @@ mod tests {
         assert!(shot[1].ends_with(",free"));
         assert!((at[0] - r.car[0]).abs() < 0.006 && (at[1] - r.car[2]).abs() < 0.006);
         assert!((at[2] - r.car[3]).abs() < 0.006);
-        let chase = crate::shot_line(&r.chase_line()).expect("parses");
+        let chase = crate::shots::shot_line(&r.chase_line()).expect("parses");
         assert_eq!(chase[2], "chase");
     }
 }
