@@ -1315,6 +1315,7 @@ figures. CHOSEN: ours, within a measured range. ASSUMED: nothing measured was fo
 | rubber on soil | 0.95 of the soil's | MEASURED on sandy loam ("Rubber on soil" below); for the other soils ASSUMED |
 | dry sand: density thrown aside | 1540 kg/m³ | DERIVED: quartz 2648 x (1 - 0.42) = 1536, the pore space measured on another beach of fine sand (Coastal Engineering Manual, Part III-1, pp. 27, 28). A loose top may be lighter: 1320 at the 0.50 that natural sands reach. Loose sands in its table: 1430-1610 (p. 30) |
 | dry sand: factor λ of the throwing law | 1 | the paper's own for wheels, in poppy seeds; for a tyre in sand ASSUMED (its other shapes: 1.1 to 2.8) |
+| earth beside the Loop | sandy loam, 3 cm | the loam MEASURED (Wong, Table 2.3); that it stands for this ground, and the depth, ASSUMED |
 
 Rock (0.7), ballast (0.55) and paint (0.9) have figures without a source. No figure is fitted to a drive.
 
@@ -2447,8 +2448,8 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
 - **The grounds** (`surfaces`). The track (the lap's, the Trial's and the berms' faces):
   rigid, packed gravel (`PACKED_GRAVEL_MU`, see "Loose ground"), as the
   training area's yard. The land and the verges: loose gravel and soil over a firm bed
-  (`infield`: the sandy loam 5 cm deep, `INFIELD_DEPTH`, under the scrub's grip;
-  ESTIMATE, the owner's reading of a photo of such a track; the physics has no tabled
+  (`infield`: the sandy loam 3 cm deep, ASSUMED, `INFIELD_DEPTH`, under the scrub's grip;
+  read off a photo of such a track; the physics has no tabled
   gravel soil, so the loam stands in). The windrows: loose sandy loam 10 cm deep under
   grass grip (`ROW_DEPTH`, ESTIMATE: graded spoil, not compacted). The ford's bed: the
   track's rigid gravel, drawn wet (ASSUMED: wet gravel as dry, no figure found). Thin

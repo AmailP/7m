@@ -793,10 +793,8 @@ two posts. `--at circuit` starts 15 m before the start line, `--at circuit-STATI
 The track is packed gravel, 7 to 9 m wide (the widest on the home straight and in the
 bowl), its edges wandering a little, every bend laid in towards its inside (at most 5 %).
 It runs in shallow cuts and on low fills through the land, which rises and falls round
-it. Off the track the land is loose gravel and soil, 5 cm over a firm bed. A wheel that
-spins there digs in: to pull away on the land, feed in a light throttle (la Scheggia
-moves off on 15 % of the pedal and not on a quarter); on more, the car stands still
-digging.
+it. Off the track the land is loose gravel and soil, 3 cm over a firm bed: a wheel that
+spins there digs in, down to the bed.
 
 1. **Start / finish** on the home straight, running south past the gate, with the
    spectators' bank (1.8 m high) on its left, a wooden rail along its top and a small

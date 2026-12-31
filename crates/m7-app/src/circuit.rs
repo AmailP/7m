@@ -33,7 +33,7 @@
 //!   on the Trial (choices).
 //! - Track: rigid, dry packed gravel (`PACKED_GRAVEL_MU`), as the training area's yard.
 //! - Land and verges: loose gravel and soil over a firm bed (`INFIELD_DEPTH` of the sandy
-//!   loam; ESTIMATE, the owner's reading of a photo of such a track).
+//!   loam; ESTIMATE, read off a photo of such a track).
 //! - Windrows: `ROW_H` high on a `ROW_W` base a verge out from the edge, the height and
 //!   the line varying along (ESTIMATE, see the constants); berms `BERM_H` high.
 //! - Ford: `FORD_D` deep. NOT MODELLED: water (the physics has none: no drag, buoyancy
@@ -121,9 +121,10 @@ pub const BLEND: f64 = 4.0;
 const BANK_GAIN: f64 = 1.6;
 const BANK_MAX: f64 = 0.05;
 /// The land's loose layer [m]. ESTIMATE: graded ground beside a dirt track, loose gravel
-/// and soil a few centimetres deep over the compacted bed (the owner's reading of a
+/// and soil a few centimetres deep over the compacted bed (read off a
 /// photo: gravel and soil). The sandy loam stands in for it (no tabled gravel soil).
-pub const INFIELD_DEPTH: f64 = 0.05;
+/// ASSUMED: 3 cm, no source gives the depth of such a layer.
+pub const INFIELD_DEPTH: f64 = 0.03;
 /// The ford's depth [m] (a choice).
 pub const FORD_D: f64 = 0.15;
 /// The whoops: rollers this high from trough to crest, this far apart [m] (choices: low

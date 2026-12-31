@@ -21,6 +21,7 @@
 - Beaches are a thin layer of loose sand over firm, damp sand, no longer loose sand without a bottom. Every car pulls away
   on them, and gets going again after spinning its wheels; before, hardly any did. They roll more freely there; the
   five cars measured need 3 to 8 m more to stop from 50 km/h. The off-road area's sand is as deep as it was.
+- The land beside the Scrub Loop is 3 cm of loose earth over a firm bed, 5 cm before.
 - **Four more cars**, eleven in all: **la Lepre**, a small sports saloon of 1972, and **la Codamozza**, a small hatchback of 1989 with a
   cut-off tail, which so far stood parked at the roadside; **la Scatoletta**, a plain box-shaped hatchback of 1980; and **la Zeppa**, a
   wedge-shaped V6 saloon of 1987 with her gearbox at the rear axle. Each has two or three engines (L), two sizes of tyre and
