@@ -1038,6 +1038,8 @@ M7_PLACE=21 M7_WORLD=OUT_DIR cargo test --release -p m7-app the_places_to_check 
   the number (`id`) of one place, which it keeps for good.
 - `the_list_has_every_combination_of_the_roads` reads the map's records alone: it fails where the roads have a
   combination that is not on the list, with the line to add, and where a line of the list lies on no such road.
+  Run it after every bake, it takes seconds: a new bake can bring a new combination, and GitHub has no bricks, so there
+  the test passes without looking.
 
 A fault that is found adds a line. One known and not put right yet has `open: true`: it is reported and does not fail.
 The tests over every road of the bricks (`main_roads_are_driven_both_ways_without_contact`,
