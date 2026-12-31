@@ -63,10 +63,14 @@ setups, options, the drawer) updates the docs in the same change, not afterwards
   estimate) and flag what is assumed. Facts and measurements can be used; text, tables,
   drawings and pictures are not copied. The full list of sources, by name, goes to the
   owner with the work.
-- **La Scheggia, the roadster, must not change.** `crates/m7-physics/tests/regression.rs` holds a hashed
-  trace of it and is never re-recorded; `7m --selftest` must print the same lines for
-  every existing car, apart from wall-clock times. Save the output before a change and
-  diff it after.
+- **La Scheggia, the roadster, checks that the physics is sound.** `crates/m7-physics/tests/regression.rs`
+  holds a hashed trace of her drives. A tidying, a new car or a feature leaves the trace the same to the
+  last bit. A correction of the physics goes in for every car alike, with no exception that keeps her
+  trace. The trace is then recorded anew, once, on the final code: after an agent has driven the old game
+  against the new and explained every difference, and, where a difference shows, after the owner has driven
+  it in a demo. The commit says what changed and by how much. `7m --selftest` prints the same lines for
+  every existing car, apart from wall-clock times and from what such a correction explains: save the output
+  before a change and diff it after.
 - **60 frames a second is the floor.** Spend headroom above it on looks, and report the
   frame rate of anything that draws more.
 - **Reference material stays out.** Photos, drawings and other people's models are look
