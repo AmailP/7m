@@ -68,7 +68,7 @@ pub struct Record {
     /// The sky's time [Unix s] (`None` where it is always midday).
     pub sky_time: Option<f64>,
     /// The car's lamps, as switched.
-    pub lamps: crate::lamps::Switches,
+    pub lamps: crate::lamp_switches::Switches,
 }
 
 /// A sky time as Rome date and time: `(YYYY-MM-DD HH:MM, YYYY-MM-DDTHH:MM)`.
@@ -576,8 +576,8 @@ mod tests {
     fn the_lamps_travel() {
         let mut r = rec();
         assert!(r.sidecar().contains("\nlights: off\n") && !r.command().contains("--lights"));
-        r.lamps = crate::lamps::Switches::parse("low").unwrap();
-        r.lamps.push(crate::lamps::Side::Left);
+        r.lamps = crate::lamp_switches::Switches::parse("low").unwrap();
+        r.lamps.push(crate::lamp_switches::Side::Left);
         assert!(r.sidecar().contains("\nlights: low, signalling left\n"));
         assert!(r.command().contains(" --lights low --signal left --shots "));
     }

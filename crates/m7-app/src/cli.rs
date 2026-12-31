@@ -512,11 +512,11 @@ pub static OPTIONS: &[Opt] = &[
         takes: Takes::Value("BEAM"),
         group: Group::Window,
         about: "The car's lamps at the start.",
-        values: || crate::lamps::Switches::NAMES.join(", "),
+        values: || crate::lamp_switches::Switches::NAMES.join(", "),
         default: "off",
         needs: None,
         check: |v| {
-            one_of(v, &crate::lamps::Switches::NAMES.map(String::from), crate::lamps::Switches::parse(v).is_some())
+            one_of(v, &crate::lamp_switches::Switches::NAMES.map(String::from), crate::lamp_switches::Switches::parse(v).is_some())
         },
         example: "--time 23:00 --lights high",
     },
@@ -526,11 +526,11 @@ pub static OPTIONS: &[Opt] = &[
         takes: Takes::Value("SIDE"),
         group: Group::Window,
         about: "The car's turn signal at the start.",
-        values: || crate::lamps::Side::NAMES.join(", "),
+        values: || crate::lamp_switches::Side::NAMES.join(", "),
         default: "none",
         needs: None,
         check: |v| {
-            one_of(v, &crate::lamps::Side::NAMES.map(String::from), crate::lamps::Side::parse(v).is_some())
+            one_of(v, &crate::lamp_switches::Side::NAMES.map(String::from), crate::lamp_switches::Side::parse(v).is_some())
         },
         example: "--lights low --signal left",
     },

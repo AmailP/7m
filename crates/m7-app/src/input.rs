@@ -769,10 +769,10 @@ pub(crate) fn act(
         sim.0.cars[0].lamps.step();
     }
     if pressed(Function::SignalLeft) {
-        sim.0.cars[0].lamps.push(crate::lamps::Side::Left);
+        sim.0.cars[0].lamps.push(crate::lamp_switches::Side::Left);
     }
     if pressed(Function::SignalRight) {
-        sim.0.cars[0].lamps.push(crate::lamps::Side::Right);
+        sim.0.cars[0].lamps.push(crate::lamp_switches::Side::Right);
     }
     if pressed(Function::Engine) {
         next_engine(&mut sim.0);
@@ -1851,9 +1851,9 @@ mod tests {
     /// keeps all of it.
     #[test]
     fn f_comma_and_period_work_the_lamps() {
-        use crate::lamps::{Side, Switches};
+        use crate::lamp_switches::{Side, Switches};
         use bevy::prelude::KeyCode;
-        let of = crate::lamp_file::Flash { hz: 1.5, lit: 0.5 };
+        let of = crate::lamp_switches::Flash { hz: 1.5, lit: 0.5 };
         let lamps = |w: &bevy::prelude::World| w.resource::<crate::SimRes>().0.cars[0].lamps;
         let mut w = world(crate::sim::Sim::new());
         assert_eq!(lamps(&w), Switches::default());

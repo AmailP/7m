@@ -258,7 +258,7 @@ flowchart TB
         auto["autodrive<br/>the scripted driver:<br/>one per drive"]
         replayed["replay · rewind<br/>the recording, the cursor in it<br/>and the car it shows"]
         places["layout · training · circuit<br/>landing (where a car is put down<br/>in the world)<br/>test_yard · field (a place's ground<br/>as one height field)<br/>lot_record (the lot and its places<br/>as one record, read by layout)<br/>lot_brick (a brick's exact ground<br/>and fixed obstacles: the lot at sea)<br/>courses · road_course · laps · results<br/>(timed runs, best times, a visit's laps)<br/>challenge_file (a challenge read from<br/>assets/challenges, put on the scene's roads<br/>or on the lot's ground)<br/>challenge_list (every challenge's start box<br/>and flag, drawn before it is accepted;<br/>read by the globe and the records pane)"]
-        cars["car_files · cars: the folders found<br/>vehicle_kinds · parking (which vehicles<br/>stand parked, and where)<br/>tuning registry · scene"]
+        cars["car_files · cars: the folders found<br/>vehicle_kinds · parking (which vehicles<br/>stand parked, and where)<br/>lamp_switches (a car's lamp switches<br/>and its turn signal's stalk)<br/>tuning registry · scene"]
     end
 
     subgraph views["Views (Bevy plugins, egui)"]

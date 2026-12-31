@@ -156,6 +156,7 @@ mod landmarks_view;
 mod landmark_drive_tests;
 mod lamp_file;
 mod lamp_supply;
+mod lamp_switches;
 mod lamps;
 mod laps;
 mod layout;
@@ -575,8 +576,8 @@ fn run(args: Vec<String>) {
         try_card::TryCard::build(file.as_deref(), arg_value(&args, "--try").as_deref(), show)
     };
 
-    let lamps = arg_value(&args, "--lights").and_then(|v| lamps::Switches::parse(&v));
-    let signal = arg_value(&args, "--signal").and_then(|v| lamps::Side::parse(&v));
+    let lamps = arg_value(&args, "--lights").and_then(|v| lamp_switches::Switches::parse(&v));
+    let signal = arg_value(&args, "--signal").and_then(|v| lamp_switches::Side::parse(&v));
     let mut app = App::new();
     app.add_plugins(DefaultPlugins.set(WindowPlugin {
         primary_window: Some(Window {

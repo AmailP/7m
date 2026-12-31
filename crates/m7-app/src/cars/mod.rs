@@ -18,7 +18,6 @@ pub(crate) mod selftest;
 mod test_views;
 
 use crate::car_files::CarFolder;
-use crate::car_view::DialSource;
 use crate::contact::CarShape;
 use game::Game;
 use m7_physics::engine::EngineParams;
@@ -208,6 +207,15 @@ impl CarCamera {
             1.0
         }
     }
+}
+
+/// What a dial shows (`car_view::DialNeedle`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum DialSource {
+    /// The road speed [km/h].
+    Speed,
+    /// The engine speed [rpm].
+    Revs,
 }
 
 /// The HUD's dials: the rev counter's full scale and red line [rpm], the speedometer's full

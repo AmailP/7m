@@ -7,6 +7,7 @@
 //! what the physics shows (the rods, the frame, the contact shadow).
 
 use crate::camera::{CamState, MainCamera};
+use crate::cars::DialSource;
 use crate::figure::LimbRule;
 use crate::meshes::{unit_rod, MeshBuilder};
 use crate::model_extras::LinkLook;
@@ -308,15 +309,6 @@ pub(crate) struct ArmVis {
     /// How far the hand goes round with the wheel, each way [deg]
     /// (`figure::Figure::hands_fixed_deg`: never less than nought).
     pub(crate) fixed_deg: f32,
-}
-
-/// What a dial shows (`DialNeedle`).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum DialSource {
-    /// The road speed [km/h].
-    Speed,
-    /// The engine speed [rpm].
-    Revs,
 }
 
 /// A dial's needle: it turns about `axis` (the dial's normal, towards the driver) through

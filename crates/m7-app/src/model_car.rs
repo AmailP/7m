@@ -22,10 +22,10 @@
 
 use crate::car_view::{
     self, iso_to_transform, ArmVis, BodyPart, CarRoot, CarVisual, CycleWing, DialNeedle, DialScale,
-    DialSource, DrawnBody, DriversEye, DriversHead, FrameVis, Gate, GearLeverVis, Look, RoofCloth,
+    DrawnBody, DriversEye, DriversHead, FrameVis, Gate, GearLeverVis, Look, RoofCloth,
     ShiftLamp, SkyLit, SteeringWheelVis, Sunroof, WheelVis,
 };
-use crate::cars::{CarCamera, CarKind};
+use crate::cars::{CarCamera, CarKind, DialSource};
 use crate::contact::CarShape;
 use crate::figure::{Figure, Posed};
 use crate::figure_contract::{self as figures, Mark, Side, CONTRACT, DRIVER};

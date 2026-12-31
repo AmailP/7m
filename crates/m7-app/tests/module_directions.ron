@@ -37,6 +37,7 @@
         "laps",
         "last_drive",
         "layout",
+        "lamp_switches",
         "lot_brick",
         "lot_record",
         "pushed",
@@ -78,7 +79,6 @@
     // there when the test was written; the list only gets shorter.
     still_named: {
         "bevy": ["ButtonInput", "DVec3", "Instant", "KeyCode", "Quat", "Resource", "Vec3", "log"],
-        "car_view": ["DialSource"],
         "cli": ["is_the_games", "value"],
         "control": ["engine_code", "valid_setup_name"],
         "glb": ["axes"],
@@ -95,7 +95,6 @@
             "parse_key",
             "text_label",
         ],
-        "lamps": ["Switches"],
         "model_contract": ["Contract", "MaterialIs", "PARTS"],
         "models": ["Material", "ModelFile", "Node", "in_use", "own_car", "read", "srgb"],
         "selftest": [
