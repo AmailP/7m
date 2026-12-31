@@ -1427,6 +1427,32 @@ pub static OPTIONS: &[Opt] = &[
         example: "--ffb-test",
     },
     Opt {
+        name: "--wheel-helper",
+        short: None,
+        takes: Takes::Nothing,
+        group: Group::Tools,
+        about: "Not for you to give: the game starts itself with it, first and alone, as the helper\n\
+                process that leaves a wheel clean when the game crashes or is killed.",
+        values: none,
+        default: "",
+        needs: None,
+        check: any,
+        example: "--wheel-helper",
+    },
+    Opt {
+        name: "--ffb-helper-test",
+        short: None,
+        takes: Takes::Nothing,
+        group: Group::Tools,
+        about: "Hold the wheel open and let the helper process open it too and leave it clean (no\n\
+                force, its whole range, its own spring), as after a crash; exit.",
+        values: none,
+        default: "",
+        needs: None,
+        check: any,
+        example: "--ffb-helper-test",
+    },
+    Opt {
         name: "--invert",
         short: None,
         takes: Takes::Nothing,

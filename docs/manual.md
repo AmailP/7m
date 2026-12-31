@@ -2181,6 +2181,20 @@ steer with. A G29 steers as soon as it is plugged into a Mac or a Linux computer
 wheel, and every wheel on Windows, does once you have bound its steering in the Controller tab. The switch is **force feedback on**, first under **Force feedback** in the Controller
 tab. The status line ends in **FFB on**, or in **FFB off** if you have switched it off.
 
+**Plugging a wheel in or out while you play.** You can do either at any time. A wheel that is plugged in turns its rim by
+itself to find its middle: keep your hands off it. The game says "Wheel found", sends it nothing and does not read it as
+yours until it has stood still for half a second (ten seconds at most). Then it sets the wheel up, says "Wheel ready", and
+whoever was driving drives on until you turn the wheel (some 18 degrees), press a pedal or a button of it. The
+force comes in over a second. Bindings, curves and force settings are the ones the wheel had.
+Unplug the controller that you are driving with and the game pauses, with a message and nothing left pressed or turned. If you were driving with
+something else (the keys count for five seconds after the last one), the game only tells you. After a pause, plug it in again and, once
+it is ready, go on with **P**, or go on at once with the keyboard or another controller. The same holds for a gamepad that you used in the last 30 seconds.
+
+However the game ends, also by a crash or when it is killed, the wheel is left without force, with its whole range and its own
+centring spring. After a crash a second, small process does it, which the game starts with the wheel ("7m" twice in the
+list of processes). If the computer itself goes down, or both processes are ended, the wheel may keep its
+last force: replug it, or start the game again.
+
 If the wheel pulls the wrong way (it turns itself further into a bend instead of back), press **Test direction** there. After
 a moment the wheel pulls left for a second, then right, at 20 % of its force: a free rim turns some
 40 degrees each way, a held one tugs at the hands. When both pulls are over, answer **felt left
@@ -2242,8 +2256,7 @@ earlier version saves only its own keys, so the new settings are mapped afresh f
 and both aid switches return to on.
 
 The force is zeroed while paused, under the help card, during a reset, when the window loses focus and if the
-frames stop. Each time, and at the start or when the wheel is plugged in, it comes back over a second. Quit with Esc, then Enter: if the game is killed, the wheel may keep its last force until
-it is replugged.
+frames stop. Each time, and at the start or when the wheel is plugged in, it comes back over a second.
 
 Where it has been tried: the G29 is driven with force feedback on macOS. A G29 has been
 driven on Linux (which build is not recorded), the force recalled as working and to be

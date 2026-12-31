@@ -17,6 +17,7 @@ use bevy::input::gamepad::{
     GamepadAxis, GamepadButton, GamepadConnection, GamepadConnectionEvent,
     RawGamepadAxisChangedEvent, RawGamepadButtonChangedEvent,
 };
+use crate::arrival::{Arrival, Awaited, News, Stage, Unplugged, UNPLUGGED};
 use crate::controls::function::FunctionSet;
 use crate::controls::Function;
 use crate::gamepad::PadIn;
@@ -84,7 +85,7 @@ impl Source {
         }
     }
 
-    fn is_button(&self) -> bool {
+    pub fn is_button(&self) -> bool {
         matches!(self, Source::Button(_))
     }
 }
@@ -625,11 +626,23 @@ pub struct Device {
     pub values: Vec<(Source, f32)>,
     /// Time of the last deliberate input (button press or clear axis movement) [s].
     pub last_input: f64,
+    /// Between being plugged in and driving (`arrival`).
+    pub arrival: Arrival,
 }
 
 impl Device {
     pub fn value(&self, s: Source) -> Option<f32> {
         self.values.iter().find(|(x, _)| *x == s).map(|(_, v)| *v)
+    }
+
+    /// One of the wheels that may turn by themselves: by its name, or by its USB id.
+    fn is_a_wheel(&self) -> bool {
+        named_like_a_wheel(&self.name) || self.key.as_deref().is_some_and(crate::ffb::knows)
+    }
+
+    /// Plugged in, and what it reports is the driver's hand.
+    fn drives(&self) -> bool {
+        self.connected && self.arrival.stage == Stage::Drives
     }
 }
 
@@ -822,6 +835,20 @@ pub struct WheelState {
     pub ffb_label: String,
     /// Response curves of the bound devices, saved with the bindings.
     pub response: crate::controls::shaping::curve::ResponseSet,
+    /// What came and went, for the player (`arrival::tell`).
+    pub news: Vec<News>,
+    /// The controller that drove was unplugged; back again, it drives once it is ready.
+    pub awaited: Option<Awaited>,
+    /// A key steers, accelerates or brakes (`input::gather_input`), and when one last did [s].
+    pub key_drives: bool,
+    pub keys_drove: f64,
+    /// A controller began to drive in this frame.
+    taken_over: bool,
+    /// Counts the wheels plugged in and out while the game runs: the force's writer opens the
+    /// wheel anew at each (`ffb`).
+    pub arrivals: u32,
+    /// Counts the ranges the wheel was given (`ffb::writer::Ffb::ranges`).
+    pub ranges: u32,
     /// The device the Response section edits (`None`: the one in use).
     pub response_pick: Option<String>,
     /// Bound-device travel before the response curve per control (steering as a fraction of
@@ -855,6 +882,13 @@ impl Default for WheelState {
             active: "keyboard".into(),
             ffb: BTreeMap::new(),
             ffb_label: String::new(),
+            news: Vec::new(),
+            awaited: None,
+            key_drives: false,
+            keys_drove: f64::NEG_INFINITY,
+            taken_over: false,
+            arrivals: 0,
+            ranges: 0,
             response: Default::default(),
             response_pick: None,
             live_wheel: Default::default(),
@@ -1058,7 +1092,8 @@ impl WheelState {
     pub fn pick_pad(&self, candidates: impl Iterator<Item = Entity>) -> Option<Entity> {
         let wheel_like = |e: Entity| self.device(e).is_some_and(|d| named_like_a_wheel(&d.name));
         let last = |e: Entity| self.device(e).map(|d| d.last_input).unwrap_or(-1.0);
-        candidates.filter(|e| !self.is_bound(*e)).max_by(|a, b| {
+        let drives = |e: Entity| self.device(e).is_none_or(Device::drives);
+        candidates.filter(|e| !self.is_bound(*e) && drives(*e)).max_by(|a, b| {
             (!wheel_like(*a), last(*a))
                 .partial_cmp(&(!wheel_like(*b), last(*b)))
                 .unwrap_or(std::cmp::Ordering::Equal)
@@ -1097,6 +1132,7 @@ impl WheelState {
                 connected: true,
                 values: Vec::new(),
                 last_input: -1.0,
+                arrival: Arrival::default(),
             }),
         }
         if !self.profiles.contains_key(name) {
@@ -1131,14 +1167,139 @@ impl WheelState {
         }
     }
 
-    pub fn disconnect(&mut self, e: Entity) {
-        if let Some(d) = self.devices.iter_mut().find(|d| d.entity == e) {
-            d.connected = false;
-            // (A button held as it goes is not held, nor pressed, when it comes back.)
-            d.values.retain(|(s, _)| !s.is_button());
-            if self.debug {
-                info!("pad-debug: disconnected {e}: \"{}\"", d.name);
+    /// A device just connected may be a wheel that turns by itself: nothing it reports counts until
+    /// it is ready. `mid_game`: it was not there as the game started.
+    pub fn arrives(&mut self, e: Entity, now: f64, mid_game: bool) {
+        let drives_next = !mid_game || self.awaited.is_some();
+        if let Some(a) = &mut self.awaited {
+            a.back = Some(e);
+        }
+        let Some(d) = self.devices.iter_mut().find(|d| d.entity == e) else {
+            return;
+        };
+        if !d.is_a_wheel() {
+            if self.awaited.is_some() {
+                self.news.push(News::Ready { drives: true });
             }
+            return;
+        }
+        d.arrival = Arrival::new(now, mid_game, drives_next);
+        if mid_game {
+            self.arrivals = self.arrivals.wrapping_add(1);
+            self.news.push(News::Found);
+        }
+    }
+
+    /// Once a frame: the arrivals under way.
+    pub fn step_arrivals(&mut self, now: f64) {
+        for d in self.devices.iter_mut().filter(|d| d.connected) {
+            if d.arrival.used() {
+                continue;
+            }
+            let profile = self.profiles.get_mut(&d.name).filter(|p| !p.is_empty());
+            let bound = |f: Func| Some(profile.as_ref()?.get(f)?.source);
+            let steer = bound(Func::Steer).unwrap_or(Source::Axis(GamepadAxis::LeftStickX));
+            let axes: Vec<Source> = Func::ALL.into_iter().filter_map(bound).collect();
+            let before = d.arrival.stage;
+            if before == Stage::Drives {
+                d.arrival.note_use(self.ranges, &d.values, steer, &axes);
+                continue;
+            }
+            // (The button that it takes over with, or one that is held, is no press for the game.)
+            let changed = d.arrival.step(now, self.ranges, &d.values, steer, &axes);
+            self.taken_over |= changed && d.arrival.stage == Stage::Drives;
+            if !changed || before != Stage::GettingReady {
+                continue;
+            }
+            // (Its pedals are at rest now, whatever they reported before.)
+            for b in profile.into_iter().flat_map(|p| p.binds.iter_mut().flatten()) {
+                if let Some((_, v)) = d.values.iter().find(|(s, _)| *s == b.source) {
+                    b.learn_rest(*v);
+                }
+            }
+            if d.arrival.mid_game() {
+                let drives = d.arrival.stage == Stage::Drives;
+                self.news.push(News::Ready { drives });
+            }
+        }
+    }
+
+    /// Whether the device `e` drives, as far as it is concerned.
+    pub fn drives(&self, e: Entity) -> bool {
+        self.device(e).is_some_and(Device::drives)
+    }
+
+    /// The player goes on without the controller that was unplugged: back again, it waits to be used.
+    pub fn goes_on_without(&mut self) {
+        self.awaited = None;
+        for d in &mut self.devices {
+            d.arrival.waits_to_be_used();
+        }
+    }
+
+    /// Whether the wheel with the USB id `key` may be set up: it no longer turns by itself. One that
+    /// is not among the devices (`steers_with`) is given the longest time there is, unless it was there
+    /// as the game started; `open_s`: how long the writer has had it.
+    pub fn may_be_set_up(&self, key: &str, from_the_start: bool, open_s: f64) -> bool {
+        let is_it = |d: &&Device| d.connected && d.key.as_deref() == Some(key);
+        match self.devices.iter().find(is_it) {
+            Some(d) => d.arrival.stage != Stage::GettingReady,
+            None => from_the_start || open_s >= crate::arrival::LONGEST_S,
+        }
+    }
+
+    /// Whether the steering has reported where it is. Until then it reads as the middle.
+    pub fn steering_is_known(&self) -> bool {
+        self.bound(Func::Steer).is_some_and(|(d, b)| d.value(b.source).is_some())
+    }
+
+    /// The device is gone, and with it all it reported: nothing is held, pressed or turned by it.
+    #[cfg(test)]
+    pub fn disconnect(&mut self, e: Entity) {
+        self.gone(e, None);
+    }
+
+    /// The same while the game runs, at `now`: the player is told, and the car may have lost its driver.
+    pub fn gone(&mut self, e: Entity, now: Option<f64>) {
+        let bound = self.is_bound(e);
+        let wheel_steers = self.bound(Func::Steer).is_some();
+        let Some(d) = self.devices.iter_mut().find(|d| d.entity == e) else {
+            return;
+        };
+        let was = d.arrival.stage;
+        let last = d.last_input;
+        let used = d.arrival.used();
+        d.connected = false;
+        d.values.clear();
+        d.last_input = -1.0;
+        if self.debug {
+            info!("pad-debug: disconnected {e}: \"{}\"", d.name);
+        }
+        let Some(now) = now else { return };
+        let wheel = d.is_a_wheel();
+        if let Some(a) = self.awaited.as_mut().filter(|a| a.back == Some(e)) {
+            a.back = None;
+        }
+        let profile = self.profiles.get(&d.name);
+        let analog = |f: &Func| profile.is_some_and(|p| p.get(*f).is_some());
+        let drove = was == Stage::Drives
+            && now - self.keys_drove > crate::arrival::KEYS_S
+            && if bound {
+                // (Not one that only lies there while the player drives with the keys.)
+                used && [Func::Steer, Func::Throttle, Func::Brake].iter().any(analog)
+            } else {
+                !wheel_steers && crate::arrival::in_hand(last, now)
+            };
+        if wheel {
+            self.arrivals = self.arrivals.wrapping_add(1);
+        }
+        // (One that goes while it gets ready changes its mode and comes back at once.)
+        if was != Stage::GettingReady {
+            self.news.push(News::Gone);
+        }
+        if drove && UNPLUGGED == Unplugged::Pauses {
+            // (Perhaps the second one in the same pause.)
+            self.awaited = Some(Awaited { back: None, ..self.awaited.unwrap_or_default() });
         }
     }
 
@@ -1148,6 +1309,7 @@ impl WheelState {
             return;
         };
         let first = d.value(s).is_none();
+        let ready = d.arrival.stage != Stage::GettingReady;
         let moved = match d.value(s) {
             _ if s.is_button() => v > 0.5,
             Some(old) => (v - old).abs() > 0.05,
@@ -1183,7 +1345,7 @@ impl WheelState {
                 );
             }
         }
-        if first {
+        if first && ready {
             if let Some(p) = self.profiles.get_mut(&name) {
                 for b in p.binds.iter_mut().flatten() {
                     if b.source == s {
@@ -1192,7 +1354,8 @@ impl WheelState {
                 }
             }
         }
-        if let Some(cap) = self.capture.as_mut() {
+        // (The rim's own turning is not the control the player shows.)
+        if let Some(cap) = self.capture.as_mut().filter(|_| ready) {
             if let Some(CaptureDone::Bound(dev, b)) = cap.feed(e, s, v) {
                 let func = cap.func;
                 self.capture = None;
@@ -1255,11 +1418,11 @@ impl WheelState {
         v
     }
 
-    /// The connected device that `f` is read from, and its binding: the first that the player has
+    /// The connected device that drives and that `f` is read from, and its binding: the first that the player has
     /// bound it on, else the first where it is built in.
     pub fn bound(&self, f: Func) -> Option<(&Device, &Binding)> {
         let on = |chosen: bool| {
-            self.devices.iter().filter(|d| d.connected).find_map(|d| {
+            self.devices.iter().filter(|d| d.drives()).find_map(|d| {
                 let p = self.profile(&d.name).filter(|p| p.chosen(f) == chosen)?;
                 Some((d, p.get(f)?))
             })
@@ -1286,8 +1449,13 @@ impl WheelState {
 
     /// Why the wheel with the USB id `key` gets no force though it is switched on, if so.
     pub fn no_force_because(&self, key: &str) -> Option<&'static str> {
+        let it = self.devices.iter().find(|d| d.connected && d.key.as_deref() == Some(key));
         if self.steers_with(key) {
             None
+        } else if it.is_some_and(|d| d.arrival.stage == Stage::GettingReady) {
+            Some("no force yet: the wheel finds its middle")
+        } else if it.is_some_and(|d| d.arrival.stage == Stage::Ready) {
+            Some("no force yet: turn the wheel or press a pedal to drive with it")
         } else if self.providing(Func::Steer).is_some() {
             Some("no force: another device steers")
         } else {
@@ -1381,6 +1549,10 @@ impl WheelState {
                 out.device = Some(name);
             }
         }
+        if std::mem::take(&mut self.taken_over) {
+            self.prev_held = out.held;
+            self.dpad.0.iter_mut().for_each(|d| d.pressed = false);
+        }
         for i in 0..NFUNC {
             out.pressed[i] = out.held[i] && !self.prev_held[i];
         }
@@ -1396,7 +1568,7 @@ impl WheelState {
         if cfg!(target_arch = "wasm32") {
             return now;
         }
-        for d in self.devices.iter().filter(|d| d.connected) {
+        for d in self.devices.iter().filter(|d| d.drives()) {
             let Some(p) = self.profile(&d.name) else { continue };
             for (i, dir) in now.0.iter_mut().enumerate() {
                 let source = Source::Button(DPAD[i]);
@@ -1464,17 +1636,24 @@ pub fn track_raw(
     mut conn: MessageReader<GamepadConnectionEvent>,
     mut axes: MessageReader<RawGamepadAxisChangedEvent>,
     mut buttons: MessageReader<RawGamepadButtonChangedEvent>,
+    ffb: Option<Res<crate::ffb::FfbRes>>,
     time: Res<Time>,
+    mut running: Local<bool>,
 ) {
     let now = time.elapsed_secs_f64();
+    // (What is there as the game starts is reported before its first frame.)
+    let mid_game = std::mem::replace(&mut *running, true);
     for c in conn.read() {
         match &c.connection {
             GamepadConnection::Connected {
                 name,
                 vendor_id,
                 product_id,
-            } => w.connect(c.gamepad, name, *vendor_id, *product_id),
-            GamepadConnection::Disconnected => w.disconnect(c.gamepad),
+            } => {
+                w.connect(c.gamepad, name, *vendor_id, *product_id);
+                w.arrives(c.gamepad, now, mid_game);
+            }
+            GamepadConnection::Disconnected => w.gone(c.gamepad, Some(now)),
         }
     }
     for a in axes.read() {
@@ -1483,6 +1662,14 @@ pub fn track_raw(
     for b in buttons.read() {
         w.raw(b.gamepad, Source::Button(b.button), b.value, now);
     }
+    // (After the reports: one that is already in a new range's scale then finds that range counted.)
+    if let Some(f) = ffb.as_ref().and_then(|f| f.ffb.as_ref()) {
+        w.ranges = f.ranges();
+    }
+    if w.key_drives {
+        w.keys_drove = now;
+    }
+    w.step_arrivals(now);
     w.housekeeping(now);
 }
 

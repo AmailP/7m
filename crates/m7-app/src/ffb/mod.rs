@@ -5,6 +5,7 @@
 //!   wheel's motor, with the clipping meter. Pure code, the same on every system.
 //! - `writer`: a thread that sends the latest force 500 times a second with a slew limit,
 //!   a ramp and a watchdog, and adds the slide rumble; its step is `WriterCore`.
+//! - `helper`: a second process that leaves the wheel clean when the game cannot.
 //! - `device`: what a wheel offers the writer (`FfbDevice`); `classic_hid` is the raw-HID
 //!   backend for the G29 family, `fake` records what it is sent.
 //! - `trace`: the feel stage's input recorded while driving (`--ffb-record`) and replayed
@@ -17,6 +18,8 @@ mod classic_hid;
 mod device;
 mod fake;
 mod feel;
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+mod helper;
 mod trace;
 mod writer;
 
@@ -27,6 +30,8 @@ pub use feel::{
     rear_slip, FfbInput, FfbSettings, CENTRING_MAX, CLIP_WINDOW_S, DAMPING_MAX, HARD_CAP,
     LIMIT_MAX, LIMIT_MIN, MIN_FORCE_MAX, REAR_SLIDE_DEG, RUMBLE_MAX, SOFT_KNEE, STRENGTH_MAX,
 };
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+pub use helper::OPTION as HELPER_OPTION;
 pub use writer::{test_words, Ffb, Status, SLEW, TEST_TOTAL_S};
 
 /// Clipping share above which the meter and the telemetry mark turn to the warning
@@ -257,8 +262,13 @@ fn ffb_system(
         return;
     };
     let status = ffb.status();
+    let arrivals = wheel.arrivals;
     let Some((key, _)) = status.device.clone() else {
-        ffb.send(|c| c.active = false);
+        ffb.send(|c| {
+            c.active = false;
+            c.ready = false;
+            c.arrivals = arrivals;
+        });
         res.status = status;
         res.clip_shown = false;
         if !wheel.ffb_label.is_empty() {
@@ -302,10 +312,15 @@ fn ffb_system(
         && !flags.help
         && !flags.autodrive
         && seat.frame().from.steer == Some(DeviceKind::Wheel)
+        && wheel.steering_is_known()
         && wheel.capture.is_none()
         && now >= res.hold_until;
     let range = wheel.settings.range_deg.round().clamp(40.0, 900.0) as u16;
+    let open_s = status.opened.map_or(0.0, |t| t.elapsed().as_secs_f64());
+    let ready = wheel.may_be_set_up(&key, status.from_the_start, open_s);
     ffb.send(|c| {
+        c.ready = ready;
+        c.arrivals = arrivals;
         c.target = target;
         c.rumble_amp = rumble_amp;
         c.rumble_hz = rumble_hz;
@@ -337,6 +352,62 @@ fn ffb_on_exit(
         // (Dropping the recorder flushes it.)
         res.recorder = None;
     }
+}
+
+/// Whether the USB id `key` ("046d:c24f") is a wheel's that is given force here.
+pub fn knows(key: &str) -> bool {
+    #[cfg(any(target_arch = "wasm32", target_os = "ios"))]
+    return { let _ = key; false };
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+    {
+        let id = |s: &str| u16::from_str_radix(s, 16).ok();
+        let ids = key.split_once(':').and_then(|(v, p)| Some((id(v)?, id(p)?)));
+        ids.is_some_and(|(v, p)| classic_hid::supported(v, p).is_some())
+    }
+}
+
+/// The program as the wheel's helper (`helper::OPTION`), started by the game alone.
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+pub fn wheel_helper() {
+    helper::run(std::io::stdin(), open_once, |line| eprintln!("{line}"));
+}
+
+/// The wheel that is plugged in now.
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+fn open_once() -> Result<classic_hid::ClassicHid, String> {
+    use classic_hid::FindError::{NoHid, NotFound};
+    classic_hid::Finder::default().open().map_err(|(NoHid(e) | NotFound(e))| e)
+}
+
+/// `--ffb-helper-test`: holds the wheel open, sends it nothing, and stops answering the
+/// helper, which then opens the same wheel and leaves it clean. Returns whether the wheel was opened here;
+/// what the helper could do, it says itself.
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+pub fn helper_test() -> bool {
+    use std::time::Duration;
+    let started = open_once().and_then(|dev| {
+        let h = helper::command().and_then(helper::Helper::start);
+        h.map(|h| (dev, h)).map_err(|e| format!("no helper process: {e}"))
+    });
+    let (dev, helper) = match started {
+        Ok(x) => x,
+        Err(e) => {
+            println!("ffb-helper-test: {e}");
+            return false;
+        }
+    };
+    println!("ffb-helper-test: {} is open here; now the helper opens it too", device::FfbDevice::caps(&dev).description);
+    helper.alive(true);
+    std::thread::sleep(Duration::from_secs(5));
+    helper.done(true);
+    drop(dev);
+    println!("ffb-helper-test: done");
+    true
+}
+
+#[cfg(any(target_arch = "wasm32", target_os = "ios"))]
+pub fn helper_test() -> bool {
+    false
 }
 
 /// `--ffb-trace FILE`: replay a recorded trace through the feel stage and the writer, into
@@ -479,7 +550,7 @@ fn real_replay(path: &str, rows: &[trace::Row], strength: Option<f32>) -> bool {
     }));
     // At the end, on Ctrl-C, on an error and after a panic alike: no force, and the
     // wheel's own spring back.
-    writer::WriterCore::quit(&mut dev);
+    _ = writer::leave(&mut dev);
     match r {
         Ok(r) => report(r),
         Err(_) => {
@@ -527,6 +598,9 @@ fn real_replay(_path: &str, _rows: &[trace::Row], _strength: Option<f32>) -> boo
     println!("ffb-trace: no wheel access in this build");
     false
 }
+
+#[cfg(all(test, unix))]
+mod leaving_tests;
 
 #[cfg(test)]
 mod tests {

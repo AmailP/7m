@@ -20,11 +20,6 @@ const NEVER_REACHED: &[(&str, &str, &str)] = &[
     ("m7-app/control.rs", "start_server_on", CONTROL),
     ("m7-app/control_web.rs", "new_key", CONTROL),
     ("m7-app/control_web.rs", "serve", CONTROL),
-    (
-        "m7-app/ffb/writer.rs",
-        "start",
-        "only with the force feedback on, which `main` leaves off there (`FfbPlugin::enabled`)",
-    ),
     ("m7-app/brick_pictures.rs", "read_now", WORLD),
     ("m7-app/brick_pictures.rs", "renew", WORLD),
     ("m7-app/brick_pictures.rs", "tend", WORLD),
@@ -160,7 +155,7 @@ fn sources(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// The files (or folders) of the modules a crate's root keeps out of the browser build.
+/// The files (or folders) of the modules that a crate's root, or a folder's `mod.rs`, keeps out of the browser build.
 fn kept_out(root: &str) -> Vec<String> {
     let has: Vec<usize> = browser_lines(root).iter().map(|l| l.0).collect();
     let name = |l: &str| {
@@ -204,6 +199,17 @@ fn nothing_the_browser_refuses_is_reached_there() {
             let top = rel.split('/').next().unwrap().trim_end_matches(".rs");
             // (`..._tests.rs`: brought in under `cfg(test)`, from other files than the root too)
             if out.iter().any(|m| m == top) || rel.ends_with("_tests.rs") {
+                continue;
+            }
+            // (A module kept out by the `mod.rs` of its folder, as `ffb/helper.rs` is.)
+            let parts: Vec<&str> = rel.split('/').collect();
+            let in_its_folder = (1..parts.len()).any(|i| {
+                let folder = src.join(parts[..i].join("/")).join("mod.rs");
+                let part = parts[i].trim_end_matches(".rs");
+                std::fs::read_to_string(folder)
+                    .is_ok_and(|m| kept_out(&m).iter().any(|k| k == part))
+            });
+            if in_its_folder {
                 continue;
             }
             let rel = format!("{name}/{rel}");

@@ -7,6 +7,7 @@
 
 mod about;
 mod area_look;
+mod arrival;
 mod aside;
 mod audio;
 mod autodrive;
@@ -325,6 +326,11 @@ fn main() {
 
 /// The game with these command-line arguments (the first is the program name).
 fn run(args: Vec<String>) {
+    // (Before anything else: this process is the wheel's helper, no game.)
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+    if args.get(1).is_some_and(|a| a == ffb::HELPER_OPTION) {
+        return ffb::wheel_helper();
+    }
     // (macOS may hand a bundled app a `-psn_...` process serial number on a Finder launch:
     // not an option of ours, and not a reason to refuse to start)
     let args: Vec<String> = args
@@ -410,6 +416,9 @@ fn run(args: Vec<String>) {
         // Headless force-feedback check: open the wheel, play the left / right pulses.
         let ok = ffb::cli_test(args.iter().any(|a| a == "--invert"));
         std::process::exit(if ok { 0 } else { 1 });
+    }
+    if args.iter().any(|a| a == "--ffb-helper-test") {
+        std::process::exit(if ffb::helper_test() { 0 } else { 1 });
     }
     if let Some(path) = arg_value(&args, "--ffb-trace") {
         // Headless replay of a recorded torque trace through the force-feedback path.
