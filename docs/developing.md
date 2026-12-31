@@ -95,12 +95,20 @@ Packages:
   at the end of the job. A tag without them fails; a hand run without them warns and
   signs ad hoc. Notarising adds about 3 to 13 macOS minutes to the run ($0.25 to $1), and
   the macOS job stops at 70 minutes.
-- Pull requests into main get two Linux ARM jobs side by side,
-  `.github/workflows/ci.yml`, so that the answer comes in about half an hour. The `game`
-  job builds the game with warnings as errors, runs its tests and the self-test (its
-  last line must be `SELFTEST PASSED`). The `crates` job runs the tests of the physics,
-  the scene crate and the MCP server, with warnings as errors too, and checks that the
-  web build compiles. A pull request that changes documents alone has neither: a first small job reads the
+- Pull requests into main are checked by `.github/workflows/ci.yml` on Linux ARM machines. Two of them build side by
+  side, with warnings as errors: `game` the game and its tests, `crates` the tests of the physics, the scene crates
+  and the MCP server; `crates` checks too that the web build compiles. Then four machines share the tests: each runs every
+  fourth test, in the order of their names, so a new test or car finds its place by itself. `scripts/test-parts.py`
+  does the building and the sharing, and `tools/test-test-parts.py` tests it. The self-test is one of the tests
+  (`the_self_test_prints_the_saved_lines`; its last line must be `SELFTEST PASSED`). A test that
+  failed there is run here by its name. To try the sharing itself:
+
+  ```sh
+  scripts/slot.py small scripts/test-parts.py build target/game.json --release -p m7-app
+  scripts/slot.py small scripts/test-parts.py run target/game.json --part 2/4
+  ```
+
+  A pull request that changes documents alone has none of this: a first small job reads the
   list of its files, and the last job then passes in a minute or so ($0.01). A document is a `.md` file in the
   top folder or under `docs/`, or a picture under `docs/`; not `docs/manual.md`, `SCENE-LICENCE.md` and the ones
   beside the models, which tests read. The rule is `scripts/docs-only.py`, and `tools/test-docs-only.py` tests it; GitHub
@@ -131,7 +139,7 @@ Packages:
     ("Records and maths libraries" below); its hashes, to the last bit, need a Mac with
     Apple silicon;
   - the game's four longest tests, skipped by name in the workflow's Tests step. Together
-    they are 45% of the working time of the game's tests on GitHub's four cores (24
+    they were 45% of the working time of the game's tests on GitHub's four cores (24
     December 2026; working time is all cores added up), each of them many drives over the
     same ground. They are plain tests, so the full round on the Mac runs them, and so
     does the fixed list before a push
@@ -161,12 +169,18 @@ Packages:
   - anything drawn: runners have no graphics device, so no screenshots and no frame rate;
   - macOS, Windows and iOS, which stay in `release.yml`.
 
-  Cost at list price ($0.005 a minute, the jobs' minutes added up): about 45 min, $0.23 a
-  run, estimated from the runs of 24 December 2026 (game about 29 min, crates 15, the last
-  job 1), and one more since for the job that reads what changed. Without main's cache the game's build takes about 5.5 min more, $0.03.
-  The last job, of a few seconds, is `build, test, self-test, web check`. It passes when both
-  passed, or when both were skipped for documents alone. Main's rule (the repository's settings, Rules)
-  has to require it, and it alone: GitHub counts a skipped job as passed, and the two jobs can then
+  Time and cost, at list price ($0.005 a minute, each job's minutes rounded up and added). GitHub's machines come in
+  two speeds, and it does not say which one a job got. Measured on 31 December 2026, with eleven and twelve cars:
+
+  | | Start to end | Cost |
+  |---|---|---|
+  | Before, in two jobs | 38 to 49 min | $0.32 to $0.37 |
+  | Now, the first run | 22 min | $0.28 |
+
+  Without main's cache the game's build should take about 5.5 min more, $0.03 (an estimate).
+  The last job, of a few seconds, is `build, test, self-test, web check`. It passes when all the others
+  passed, or when they were skipped for documents alone. Main's rule (the repository's settings, Rules)
+  requires it, and it alone: GitHub counts a skipped job as passed, and the other jobs can
   be split or renamed without touching the rule. It is billed as one more minute.
 - The app icon is a drawing, `packaging/icon/icon.svg` (and `icon-fullbleed.svg`, the
   same without the rounded corners), exported to `assets/`: `icon-1024.png` and
@@ -908,8 +922,8 @@ For a targeted test of the game use `--profile quick` with `--bin 7m` (`cargo te
 a test with `--release`, but not for one that measures time. The profile (`Cargo.toml`)
 is release without optimising across crates, with `m7-app` lightly optimised and
 compiled incrementally; like release it has no debug assertions and no overflow checks.
-A test that passes with it has not passed on the build that ships: GitHub's jobs and the
-full round, in release, say that.
+A test that passes with it has not passed on the build that ships: the full round, in release, says that. (GitHub
+runs the tests in release too, with `m7-app` compiled in 16 units and not one, as in the third row below.)
 
 It builds into `target/quick` (about 4 GB; the first build there compiles Bevy once
 more, about 3 minutes). A changed dependency or profile builds beside the old one, which
