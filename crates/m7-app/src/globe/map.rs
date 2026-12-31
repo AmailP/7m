@@ -490,6 +490,10 @@ pub(super) fn stream(
         }
     }
     COMING.store(globe.open && !globe.loaded, Ordering::Relaxed);
+    if map.home.is_none() {
+        // (what still comes of the map before, pictures of some megabytes, would wait here until the globe is opened again)
+        while map.take.lock().unwrap().try_recv().is_ok() {}
+    }
     let (true, Some((size, pixels))) = (map.home.is_some(), *size) else { return };
     let now = time.elapsed_secs_f64();
     let laid = || (Transform::default(), RenderLayers::layer(LAYER), bevy::light::NotShadowCaster, bevy::light::NotShadowReceiver);
@@ -970,6 +974,28 @@ mod tests {
         assert!(set.lines(brick).is_err(), "lines");
         assert!(set.draw(brick, 256, false).is_err(), "a picture");
         assert!(set.fars.lock().unwrap().is_empty() && set.maps.lock().unwrap().is_empty());
+        std::fs::remove_dir_all(root).ok();
+    }
+
+    /// What a job sends after the globe is closed is let go of at once; what it sends to an open one that has no view for a
+    /// frame waits for the next.
+    #[test]
+    fn what_comes_to_a_closed_globe_is_not_kept() {
+        let (root, _) = town("map-late");
+        let mut w = at_rest(&root);
+        let c = Cell::of_latlon(AT[0], AT[1], 11);
+        let (give, turn) = (w.resource::<Drawn>().give.clone(), w.resource::<Drawn>().turn.clone());
+        let send = || give.send((turn.clone(), Done::Lines(c, Ok(Lines::default())))).unwrap();
+        send();
+        frame(&mut w, None);
+        assert!(!w.resource::<Drawn>().lines.contains_key(&c));
+        step(&mut w);
+        assert!(w.resource::<Drawn>().lines.contains_key(&c), "lost while there was no view");
+        w.resource_mut::<Globe>().open = false;
+        step(&mut w);
+        send();
+        step(&mut w);
+        assert!(w.resource::<Drawn>().take.lock().unwrap().try_recv().is_err(), "kept while the globe is closed");
         std::fs::remove_dir_all(root).ok();
     }
 }
