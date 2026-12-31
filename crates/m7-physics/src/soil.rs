@@ -95,10 +95,10 @@
 //!   pressure σ even over it: a share f of the contact (the tread factor of the tyre,
 //!   `TyreParams::tread_soil`) shears soil on soil in the grooves and between the
 //!   blocks, up to τ_s = c + σ tan φ; the rest is rubber on soil, an interface of
-//!   friction angle δ_i = 2/3 φ and no adhesion (the usual estimate for a smooth
-//!   interface against granular soil; estimate), whose strength τ_i = σ tan δ_i is less
-//!   than the soil's. Under the rubber the shear goes through the weaker of the two
-//!   surfaces: the rubber holds to the soil while the soil beneath deforms along its own
+//!   friction angle δ_i and no adhesion, whose strength τ_i = σ tan δ_i is less than the
+//!   soil's: tan δ_i = 0.95 tan φ, measured with rubber on sandy loam (`RUBBER_ON_LOAM`).
+//!   Under the rubber the shear goes through the weaker of the two surfaces: the rubber
+//!   holds to the soil while the soil beneath deforms along its own
 //!   curve, τ_s (1 − e^(−j/K)), until that reaches τ_i, at j = −K ln(1 − τ_i / τ_s), and
 //!   slides at τ_i beyond (the rubber's own shear compliance is the carcass's, in series;
 //!   assumption: no slip at the interface below τ_i). Integrated along the contact at
@@ -108,9 +108,9 @@
 //!   both directions, where the book allows a separate lateral one: simplification):
 //!   soil on soil H_s (1 − K / (s L) (1 − e^(−s L / K))), H_s = τ_s A, and the rubber in
 //!   closed form (`SoilShear::force`); both rise smoothly, with the slope H_s L / (2 K)
-//!   at zero slip. On the dry sand the rubber reaches its strength at 1.0 K of
-//!   displacement (τ_i / τ_s = 0.64), where a curve scaled to τ_i would need three. Each wheel builds its shear from nothing: a soil element sheared, unloaded and
-//!   loaded again needs fresh shear displacement, as in its virgin state (Wong p. 150,
+//!   at zero slip. Without cohesion the rubber reaches its strength at 3.0 K of
+//!   displacement (τ_i / τ_s = 0.95). Each wheel builds its shear from nothing: a soil
+//!   element sheared, unloaded and loaded again needs fresh shear displacement, as in its virgin state (Wong p. 150,
 //!   Fig. 2.50, dry sand), so a rear wheel in the front one's track carries no shear over.
 
 //! What is left out (limits, see docs/design.md): soils whose shear curve has a hump
@@ -174,6 +174,15 @@ pub fn shear_fraction(s: f64, l: f64, k: f64) -> f64 {
         1.0 - (1.0 - (-u).exp()) / u
     }
 }
+
+/// tan δ_i over tan φ of rubber sliding on soil, δ_i the interface's friction angle. Measured on
+/// sandy loam: T. Yu's thesis (University of Pretoria, 2006), chapter 6, a smooth rubber track
+/// element and a steel shear grouser pulled over the same three fields, at 7.8, 13.3 and 21 %
+/// water. Rubber on soil (Table 6.4) δ = 33, 36 and 32°; the soil itself (Table 6.3) φ = 38.5, 37
+/// and 30°. The ratios of the tangents are 0.82, 0.96 and 1.08; this is their mean, rounded.
+/// ASSUMED for the sands, the clay and the mud. The adhesion measured with it, 1.9 to 3.0 kPa, is
+/// left out: 3 to 4 % of the interface's strength at 100 kPa, 6 to 8 % at 50 kPa.
+pub const RUBBER_ON_LOAM: f64 = 0.95;
 
 /// What the contact can carry in shear (see the module notes on shear): the tread
 /// factor's share shears soil on soil, the rest is rubber on soil.
@@ -450,7 +459,7 @@ pub fn wheel_on_soil_near(soil: &Soil, t: &SoilTyre, pen: f64, rut: f64, dug: f6
     let zt = z + dug.max(0.0);
     let compaction = b * law.k * zt.powf(n + 1.0) / (n + 1.0);
     let tp = soil.phi.tan();
-    let ti = (2.0 / 3.0 * soil.phi).tan();
+    let ti = RUBBER_ON_LOAM * tp;
     SoilWheel {
         fz,
         deflection: d,
@@ -613,12 +622,12 @@ mod tests {
         // The contact's shear against slip: rises with slip, slope H_s L / (2 K) at zero
         // slip for any tread share, continuous where the rubber starts to slide, and
         // tends to f H_s + (1 − f) F_z tan δ_i. A slick (f = 0) on the dry sand: the
-        // rubber's full strength at j = −K ln(1 − τ_i / τ_s), about one K.
+        // rubber's full strength at j = −K ln(1 − τ_i / τ_s), three K without cohesion.
         for kind in SoilKind::ALL {
             let s = kind.soil();
             for tread in [0.0, 0.3, 1.0] {
                 let sh =
-                    SoilShear { cohesion: s.c * 0.2 * 0.25, tan_phi: s.phi.tan(), tan_delta: (2.0 / 3.0 * s.phi).tan(), tread, length: 0.25, k: s.k_shear };
+                    SoilShear { cohesion: s.c * 0.2 * 0.25, tan_phi: s.phi.tan(), tan_delta: RUBBER_ON_LOAM * s.phi.tan(), tread, length: 0.25, k: s.k_shear };
                 let fz = 3000.0;
                 let hs = sh.cohesion + fz * sh.tan_phi;
                 let slope = sh.secant(fz, 0.0);
@@ -637,10 +646,15 @@ mod tests {
                 assert!((sh.force(fz, 1e3) / top - 1.0).abs() < 1e-3, "{}: limit", kind.name());
             }
         }
-        let s = SoilKind::DrySand.soil();
-        let (tp, ti) = (s.phi.tan(), (2.0 / 3.0 * s.phi).tan());
-        let j = -s.k_shear * (1.0 - ti / tp).ln();
-        assert!((j / s.k_shear - 1.0).abs() < 0.05, "{}", j / s.k_shear);
+        assert!((-(1.0 - RUBBER_ON_LOAM).ln() - 3.0).abs() < 0.05);
+    }
+
+    #[test]
+    fn rubber_holds_what_was_measured() {
+        // The mean of the three fields' tan δ / tan φ (`RUBBER_ON_LOAM`).
+        let fields = [(33.0f64, 38.5f64), (36.0, 37.0), (32.0, 30.0)];
+        let mean = fields.iter().map(|(d, phi)| d.to_radians().tan() / phi.to_radians().tan()).sum::<f64>() / 3.0;
+        assert!((mean - RUBBER_ON_LOAM).abs() < 0.005, "{mean}");
     }
 
     #[test]

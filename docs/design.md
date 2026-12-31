@@ -1236,31 +1236,29 @@ Per wheel, with the undeformed tyre circle `pen` below the soil's undisturbed su
   2.56, where K is a third of the displacement at 95 % of the strength; the book gives
   this no-peak form as the one seen in loose sand, saturated clay and most disturbed
   soils). A share f of the contact (the tyre's `tread_soil`) shears soil on soil, up to
-  τ_s = c + σ tan φ; the rest is rubber on soil, an interface at 2/3 φ with no adhesion
-  (estimate), weaker than the soil (τ_i = σ tan(2φ/3)). Under the rubber the shear goes
+  τ_s = c + σ tan φ; the rest is rubber on soil, an interface without adhesion that holds
+  0.95 of the soil's own friction, τ_i = 0.95 σ tan φ (`soil::RUBBER_ON_LOAM`; "Rubber on
+  soil" below). Under the rubber the shear goes
   through the weaker surface: the rubber holds to the soil while the soil beneath
-  deforms along its own curve, until that carries τ_i (at j = −K ln(1 − τ_i / τ_s), about
-  one K on the dry sand), and slides at τ_i beyond (assumption: no slip at the interface
+  deforms along its own curve, until that carries τ_i (at j = −K ln(1 − τ_i / τ_s), three K
+  without cohesion), and slides at τ_i beyond (assumption: no slip at the interface
   below its strength; the rubber's own compliance is the carcass's, in series). Over
   the contact (the flat and the entry arc to the undisturbed surface, length L, the
   pressure even over it) at slip s (the slip velocity over the larger of travel and rim
   speed, so a spinning wheel's is the book's (ωr − v) / ωr; one K both ways) the shear
   displacement is j = s x (the linear form used by Baek et al. 2020; Wong's arc form
   reduces to it for a shallow arc): soil on soil H_s (1 − K / (s L) (1 − e^(−s L / K))),
-  the rubber in closed form, slope H_s L / (2 K) at zero slip for both. (Until this
-  change the rubber share followed the soil's curve scaled down to τ_i, reaching its
-  strength three K of displacement in, not one: the drawbar pull peaked near 30 %
-  slip.) Each wheel builds its shear from nothing: a sheared
+  the rubber in closed form, slope H_s L / (2 K) at zero slip for both. Each wheel builds its shear from nothing: a sheared
   soil element unloaded and loaded again needs fresh displacement (Wong p. 150, Fig.
   2.50, dry sand), so a rear wheel in the front one's track carries no shear over. This
   replaces the Magic Formula under the same transient carcass
   (`TyreParams::transient_soil`). Tread factors (racing slick 0, no grooves by design;
   semi-slick 0.10, road radial 0.30, mud-and-snow 0.60) are estimates; on the dry sand they set the largest shear at
-  0.34, 0.36, 0.40 and 0.45 of the load. For scale only (snow, not soil): groove width and
+  0.51, 0.51, 0.51 and 0.52 of the load (its cohesion left out). For scale only (snow, not soil): groove width and
   angle moved a treaded tyre's traction by 3-11 % (Wong, Tables 2.8 and 2.9, after its
   reference 2.71), and on sand lug and block treads out-pulled smooth and rib ones from
-  about 18 % slip (Shinone et al. 2010); the 15-32 % spread here is at the upper end and
-  is flagged.
+  about 18 % slip (Shinone et al. 2010); the spread here, 3 %, is at the
+  lower end.
 - *Floor.* The body's contact points meet the soil's undisturbed surface and slide on it
   with steel's friction on that soil (sand 0.29, sandy loam 0.51, wet soils 0.20-0.25).
 
@@ -1335,6 +1333,7 @@ figures. CHOSEN: ours, within a measured range. ASSUMED: nothing measured was fo
 |---|---|---|
 | dry sand: strength and sinkage | n 1.1, k_c 0.99, k_phi 1528, c 1.04 kPa, 28° | MEASURED (Wong, Table 2.3), another sand than the beach's |
 | dry sand: shear modulus K | 2.5 cm | MEASURED (Wong, p. 148, and Fig. 2.44 by eye) |
+| rubber on soil | 0.95 of the soil's | MEASURED on sandy loam ("Rubber on soil" below); for the other soils ASSUMED |
 | dry sand: density thrown aside | 1540 kg/m³ | DERIVED: quartz 2648 x (1 - 0.42) = 1536, the pore space measured on another beach of fine sand (Coastal Engineering Manual, Part III-1, pp. 27, 28). A loose top may be lighter: 1320 at the 0.50 that natural sands reach. Loose sands in its table: 1430-1610 (p. 30) |
 | dry sand: factor λ of the throwing law | 1 | the paper's own for wheels, in poppy seeds; for a tyre in sand ASSUMED (its other shapes: 1.1 to 2.8) |
 
@@ -1410,33 +1409,30 @@ lateral bulldozing of a wheel sliding sideways, the rut's side walls, and the
 strength's dependence on speed. Sandy loam 0.05-0.06 and clayey soil similar, against 0.08 for
 medium-hard soil.
 
-Drawbar pull of one driven wheel, against slip (gross traction over load in brackets;
-before this change the rubber share's shear followed the soil's curve scaled down):
+Drawbar pull of one driven front wheel over its load, against slip:
 
 | slip | 2.5 % | 5 % | 7.5 % | 10 % | 15 % | 20 % | 30 % | 50 % |
 |---|---|---|---|---|---|---|---|---|
-| la Scheggia, sandy loam, before | +0.02 | +0.07 | +0.11 | +0.14 | +0.18 | +0.20 | +0.22 | +0.22 |
-| la Scheggia, sandy loam, now | +0.06 | +0.13 | +0.19 | +0.22 | +0.24 | +0.26 | +0.26 | +0.24 |
-| la Scheggia, dry sand, before | −0.09 | −0.06 | −0.04 | −0.03 | −0.01 | −0.00 | −0.02 | −0.16 |
-| la Scheggia, dry sand, now | −0.07 | −0.02 | +0.01 | +0.04 | +0.07 | +0.07 | +0.04 | −0.12 |
-| il Camoscio front, dry sand, before | −0.08 | −0.04 | −0.00 | +0.02 | +0.05 | +0.06 | +0.04 | −0.14 |
-| il Camoscio front, dry sand, now | −0.07 | −0.02 | +0.03 | +0.05 | +0.08 | +0.09 | +0.06 | −0.12 |
+| la Scheggia, sandy loam | +0.06 | +0.13 | +0.20 | +0.24 | +0.31 | +0.35 | +0.38 | +0.37 |
+| il Camoscio, sandy loam | +0.08 | +0.18 | +0.25 | +0.29 | +0.34 | +0.37 | +0.39 | +0.36 |
+| la Gipippa, sandy loam | +0.11 | +0.22 | +0.28 | +0.33 | +0.38 | +0.40 | +0.42 | +0.41 |
+| la Scheggia, dry sand | −0.07 | −0.02 | +0.01 | +0.04 | +0.08 | +0.11 | +0.12 | −0.01 |
+| il Camoscio, dry sand | −0.07 | −0.02 | +0.03 | +0.06 | +0.10 | +0.12 | +0.10 | −0.07 |
+| la Gipippa, dry sand | −0.03 | +0.03 | +0.08 | +0.12 | +0.17 | +0.19 | +0.19 | +0.06 |
 
-On the sandy loam the best pull, 0.22-0.33 of the load, sits within the 0.11-0.33
+On the sandy loam the best pull is 0.34-0.42 of the load, above the 0.11-0.33
 measured for a car tyre on a loamy sand (He, Sandu and Osorio 2019, as cited by
-Shokanbi et al. 2026); the measured pull peaks near 7.5 % slip, the model's levels off
-from about 10 % and peaks at 20-30 %: still a miss, a smaller one. Against two
-empirical fits to many tyre tests, the model's gross traction builds up as they do:
-on the dry sand it reaches 0.44, 0.56 and 0.79 of its largest at 7.5, 10 and 20 %
-slip, Brixius's 1 − e^(−7.5 i) (1987, as given by Mason et al. 2018) 0.43, 0.53 and
-0.78; in the dry-sand records of wheeled vehicles collected by Mason et al. (2018) gross
-traction is largest beyond 10 % slip (Brixius fitted bias-ply tyres on agricultural
-soils rated by cone index, not sand: a check of the shape only, his +0.04 offset left
-out). On the firmer soils the model's rises faster than
-Brixius's (sandy loam: 0.66 of its largest at 7.5 %). On the dry sand the drawbar pull
-of one driven wheel peaks at +0.07 to +0.09 near 15-20 % slip, too little to pull a
-2WD car's undriven wheels (0.12-0.14 each): 2WD cars on the dry sand hardly move on the
-flat, the car's own figures agreeing (−4 to +1 %).
+Shokanbi et al. 2026): a miss. The measured pull peaks near 7.5 % slip, the model's levels off
+from about 15 % and peaks near 30 %: a miss too. Against an
+empirical fit to many tyre tests, Brixius's 1 − e^(−7.5 i) (1987, as given by Mason et al. 2018;
+bias-ply tyres on agricultural soils rated by cone index, not sand: a check of the shape only), gross
+traction builds up a little slower on the dry sand (la Scheggia, the slowest, 0.32, 0.41 and 0.66 of its value at 80 % slip
+at 7.5, 10 and 20 %; the fit 0.43, 0.53 and 0.78) and faster on the sandy loam (0.48-0.62 at 7.5 %). In the
+dry-sand records of wheeled vehicles collected by Mason et al. (2018) gross
+traction is largest beyond 10 % slip. On the dry sand the pull
+of one driven wheel is largest near 20-30 % slip, little more than what a
+2WD car's undriven wheels need (0.11-0.16 each): most 2WD cars on the deep dry sand get 3 to 16
+metres in ten seconds on the flat, the car's own figures agreeing (−2 to +5 %).
 
 Climbing from rest (best of a driver feathering the throttle against wheelspin and
 three fixed throttles, 1st gear, 3 m in 10 s counts):
@@ -1469,6 +1465,17 @@ loams and better on wet sand, and bogs down on the dry sand. An open differentia
 ground standing; on soft sand it spins the lighter side's wheels, which dig in, unless
 the driver feathers the throttle.
 
+**Rubber on soil** (`soil::RUBBER_ON_LOAM`). T. Yu's thesis (University of Pretoria, 2006,
+chapter 6) measured a smooth rubber track element on three fields of sandy loam, and the soil's own strength
+beside it. The rubber's friction angle was 33, 36 and 32 degrees where the soil's was 38.5, 37 and 30, so
+tan δ over tan φ is 0.82, 0.96 and 1.08 (our working). The rubber holds the mean of the three,
+0.95 tan φ, on every soil: for sand, clay and mud that is ASSUMED. The adhesion measured beside it (1.9 to
+3.0 kPa, 3 to 4 % of the rubber's hold at 100 kPa under the tyre, 6 to 8 % at 50 kPa) is
+left out.
+
+With its wheels locked on deep sandy loam a car stops at 0.54 to 0.58 g (`locked_wheels_on_loose_loam`),
+against the 0.60-0.65 Noon's table lists for loose moist dirt: a miss.
+
 Limits: soils whose shear curve peaks and falls to a residual (firm undisturbed soils,
 and organic terrain, Wong pp. 145-150) are given the no-peak curve; the ground has no
 memory (a second pass finds fresh soil, the rear wheels do
@@ -1476,12 +1483,14 @@ not follow the front ones' ruts); the unloading values are the LETE sand's for e
 soil (only published values found; unverified beyond a search snippet); the rate at
 which a wheel digs and climbs out is one contact length of slip or travel (assumption),
 the digging held to a 5 mm layer dragged out at half the slip speed (estimate, the same
-for every soil); the rubber holds to the soil below the interface's strength
+for every soil), so in its first metres from rest a car pulls more on deep soil than it does once
+dug in (la Gipippa, lever in, gets 4.3 m up 25 % of dry sand in 10 s, 7.4 m in a minute, and has
+stopped by then; her steady figures say 19 %); the rubber holds to the soil below the interface's strength
 (assumption);
 no side walls of the rut and no lateral bulldozing; no lug thrust, no tread clogging,
 no camber thrust on soil; no speed dependence of the soil's strength; the aligning moment keeps
-the tarmac pneumatic trail; the tread factors and the 2/3 φ interface angle are
-estimates; the dry-sand motion resistance is about half the published car-tyre figure.
+the tarmac pneumatic trail; the tread factors are estimates, and the rubber's 0.95 is measured on one soil; the dry-sand motion resistance is about half the published car-tyre figure;
+on sandy loam a driven wheel pulls up to 0.42 of its load, 0.11-0.33 measured on a loamy sand.
 A held car creeps (no static stick in the rut; the static hold is taken equal to the
 rolling compaction resistance). The floor rests on the undisturbed surface: it neither
 sinks into the soil nor ploughs it. Cost: the off-road step costs 1.0-1.25 times the

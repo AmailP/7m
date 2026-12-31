@@ -8,6 +8,8 @@
 - **The globe is a map close in.** Under some 400 km the coloured squares go over into the country itself: mountains, whole lakes,
   the coast and the main roads, and lower down the streets, tracks, fields and houses. A line shows where you can drive, green on this machine
   and orange online. The plate **light | dark** at the top left changes its colours; it starts dark.
+- Tyres hold more on sand, loam, clay and mud, as rubber was measured to on sandy loam. The cars brake and corner harder there and
+  pull away better; deep dry sand still stops most of them. Fewer cars stay on the Scrub Loop's windrows.
 - Dry sand drags more the faster a car goes, as the tyres throw it aside.
 - Beaches are a thin layer of loose sand over firm, damp sand, no longer loose sand without a bottom. Every car pulls away
   on them, and gets going again after spinning its wheels; before, hardly any did. They roll more freely there; the
