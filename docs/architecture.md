@@ -236,7 +236,7 @@ do about it. The list only gets shorter.
 ```mermaid
 flowchart TB
     subgraph input["Input (Bevy)"]
-        i1["input · keymap · wheel bindings<br/>touch · touch_menu · ios_pad"]
+        i1["input · keymap · gamepad · wheel bindings<br/>touch · touch_menu · ios_pad"]
         seat["controls::Seat: a player's Actions<br/>(functions pressed and held, positions,<br/>what gave them), once a frame"]
         i1 --> seat
     end
@@ -333,7 +333,9 @@ Points that hold the design together:
   layouts are merged into one reading, of which the game takes seat 1's; the functions for the
   whole game come from every player's. The seat's `Actions` hold the functions pressed and held
   (rows of the table in `controls/function.rs`), the positions before shaping (`RawInput`) and
-  which kind of device gave them. `input::act`, right after, does what was pressed and
+  which kind of device gave them. Each kind is read in a file of its own, and `gather_input` puts them
+  together: the keyboard in `controls/driver.rs`, the gamepad in `gamepad.rs`, a wheel in `wheel.rs`, a
+  finger in `touch.rs`. `input::act`, right after, does what was pressed and
   reads no device, so a press counts once however many physics steps the frame has, none
   included. Once a physics step each car's own `Controller` (`Scripted`, told the positions
   and the player's aids by `Sim::tick`) turns them into the car's `Controls`, reading the

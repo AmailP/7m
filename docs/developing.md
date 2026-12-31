@@ -386,7 +386,7 @@ map" says what a player sees.
   (`course_run::look_at`); they are taken in again on leaving.
 - Its keys are functions of the table that act in the map's own mode (`When::map`), bound
   in `assets/controls/keyboard.json` under `fixed`; `course_map` itself is a key of the
-  layouts and can be changed in the drawer. The gamepad's are `input::MAP_PAD`, beside the
+  layouts and can be changed in the drawer. The gamepad's are `gamepad::MAP_PAD`, beside the
   driving map `PAD_MAP`, and listed under it in the Controller tab. A hidden run takes no
   keys or mouse while the map is open: the scripted notes and the option are how it is
   driven there.
@@ -1108,7 +1108,7 @@ Four files built into the game hold every figure of the input shaping, one to a 
 | File | Holds | Read into |
 | --- | --- | --- |
 | `assets/controls/keyboard.json` | the steering keys' rates and limit, the pedals' rates, how far the brake key presses, the handbrake's rates; and the game's keys (below) | `KeySettings`, `keyboard.rs`; `Bindings`, `bindings.rs` |
-| `assets/controls/controller.json` | the values of the gamepad's page | `ControllerSettings`, `gamepad.rs` |
+| `assets/controls/controller.json` | the values of the gamepad's page | `ControllerSettings`, `controls/shaping/gamepad.rs` |
 | `assets/wheels/wheel.json` | the handbrake's rates | `WheelFeel`, `wheel.rs` |
 | `assets/controls/aids.json` | the traction aid | `AidSettings`, `traction.rs` |
 
@@ -1124,7 +1124,7 @@ four files are of the second form (`"format": 2`); one of the first is refused w
 says so.
 
 The controller's file holds the values of the gamepad's page (`gamepad_page.rs`). What else the law goes by is a
-constant in `gamepad.rs`, or in `car_grip.rs`, with its basis beside it: the hands' speed, the pedals' and the handbrake's, the least slip, and
+constant in `controls/shaping/gamepad.rs`, or in `car_grip.rs`, with its basis beside it: the hands' speed, the pedals' and the handbrake's, the least slip, and
 how near the brake goes to the second lock.
 
 What the stick and the brake need of the car is its `Grip` (in `CarSide`): the cornering of its weaker axle, the front
@@ -1306,7 +1306,7 @@ the command that writes them.
 ### The controls parity record
 
 `controls_parity` (`crates/m7-app/src/controls_parity.rs`) holds what the input shaping
-makes of scripted keys, wheel and pedals, and of a change from one device to another (the gamepad's laws have their tests beside them in `gamepad.rs`): per car and case, a hash of every
+makes of scripted keys, wheel and pedals, and of a change from one device to another (the gamepad's laws have their tests beside them in `controls/shaping/gamepad.rs`): per car and case, a hash of every
 tick's `Controls` (their bits), with a few values beside it to read when one differs. It has
 no physics in it, so it changes only with the shaping. The record, each car's
 `controls_parity.json`, is compared on a macOS build on Apple silicon, where it was made; every

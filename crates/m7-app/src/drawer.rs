@@ -2815,10 +2815,10 @@ fn pad_shown(w: &WheelState) -> bool {
     shown.is_some_and(|d| w.shows_the_pad_map(&d.name))
 }
 
-/// The built-in map of a plain gamepad (`input::PAD_MAP`), a row for each function with its
+/// The built-in map of a plain gamepad (`gamepad::PAD_MAP`), a row for each function with its
 /// inputs and whether one of them is on; then the wheel's functions it has no input for.
 fn pad_map_rows(ui: &mut egui::Ui, d: &crate::wheel::Device) {
-    use crate::input::{PadIn, MAP_PAD, PAD_GLOBE, PAD_MAP};
+    use crate::gamepad::{PadIn, MAP_PAD, PAD_GLOBE, PAD_MAP};
     let small = |t: String| egui::RichText::new(t).size(12.0);
     let row = |ui: &mut egui::Ui, title: &str, inputs: String, live: &str| {
         ui.horizontal(|ui| {

@@ -19,7 +19,7 @@ use bevy::input::gamepad::{
 };
 use crate::controls::function::FunctionSet;
 use crate::controls::Function;
-use crate::input::PadIn;
+use crate::gamepad::PadIn;
 use bevy::prelude::*;
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
@@ -748,7 +748,7 @@ const DPAD: [GamepadButton; 4] = [
 ];
 
 /// The D-pad of the bound devices in a frame. It does what a gamepad's does, by the gamepad's own
-/// tables (`input::PAD_MAP`, `input::MAP_PAD`, `input::PAD_GLOBE`, the name prompt's picks). A
+/// tables (`gamepad::PAD_MAP`, `gamepad::MAP_PAD`, `gamepad::PAD_GLOBE`, the name prompt's picks). A
 /// direction the player has bound gives its binding alone, where that binding acts.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Dpad([Direction; 4]);
@@ -1045,7 +1045,7 @@ impl WheelState {
     }
 
     /// Whether a device is a gamepad to the reader, driven by its built-in map
-    /// (`input::PAD_MAP`) and shown with it: no bindings of its own, and not named like a
+    /// (`gamepad::PAD_MAP`) and shown with it: no bindings of its own, and not named like a
     /// wheel. (A wheel without bindings is read by that map only while no gamepad is
     /// there, `pick_pad`; it is shown with its rows to bind, the way to make it a wheel.)
     pub fn shows_the_pad_map(&self, name: &str) -> bool {
@@ -2307,7 +2307,7 @@ mod tests {
     /// gives its binding alone, and only where that acts.
     #[test]
     fn a_wheels_d_pad_is_a_gamepads() {
-        use crate::input::{MAP_PAD, PAD_GLOBE, PAD_MAP};
+        use crate::gamepad::{MAP_PAD, PAD_GLOBE, PAD_MAP};
         let mut w = WheelState::default();
         let e = dev(&mut w, 9, "W");
         let hat = |w: &mut WheelState, b, v| w.raw(e, Source::Button(b), v, 0.0);
