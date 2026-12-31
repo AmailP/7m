@@ -412,7 +412,7 @@ mod tests {
             let v = m7_physics::nalgebra::Vector3::new(8.0, 0.0, 0.0);
             sim.cars[0].car.set_motion(v, Default::default());
             for _ in 0..3000 {
-                sim.tick(&crate::RawInput { clutch: 1.0, ..Default::default() });
+                sim.tick(&crate::controls::shaping::RawInput { clutch: 1.0, ..Default::default() });
             }
         };
         into(&mut app.world_mut().resource_mut::<crate::SimRes>().0);

@@ -32,7 +32,7 @@ pub struct Drive {
 
 impl Drive {
     fn row(&mut self, sim: &Sim, raw: &RawInput, cost: [f64; 3]) {
-        self.rows += &crate::recorded(sim, raw, cost);
+        self.rows += &crate::recorder::recorded(sim, raw, cost);
         self.rows.push('\n');
     }
 }
@@ -40,7 +40,7 @@ impl Drive {
 /// Drives `sim` for `seconds`, telling each printed line to `say`. The ground is waited for, so a
 /// fast drive finds the same road as a slow one.
 pub fn drive(sim: &mut Sim, driver: &mut Autodrive, seconds: f64, mut say: impl FnMut(String)) -> Drive {
-    let mut out = Drive { rows: crate::csv_header() + "\n", metres: 0.0, seconds: 0.0, stood: 0.0, ended: None };
+    let mut out = Drive { rows: crate::recorder::csv_header() + "\n", metres: 0.0, seconds: 0.0, stood: 0.0, ended: None };
     // (a place asked for that has no ground or no road: the car would drive from elsewhere)
     sim.world_said = None;
     let put = there(sim).and_then(|()| sim.world_said.take().map_or(Ok(()), |(e, _)| Err(e)));
@@ -181,7 +181,7 @@ mod tests {
         assert!(rec.rows.iter().all(|r| r.road.is_some()));
         assert!(crate::incidents::impacts(&rec).is_empty());
         let (again, told) = once();
-        let head = crate::csv_header();
+        let head = crate::recorder::csv_header();
         let cost = ["frame_ms", "phys_ms", "phys_ticks"].map(|c| head.split(',').position(|h| h.trim() == c).unwrap());
         let figures = |d: &Drive| -> Vec<String> {
             let row = |l: &str| l.split(',').enumerate().filter(|(i, _)| !cost.contains(i)).map(|(_, v)| v).collect::<Vec<_>>().join(",");

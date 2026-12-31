@@ -252,8 +252,8 @@ mod tests {
         for _ in 0..2500 {
             sim.tick(&raw);
         }
-        let header = crate::csv_header();
-        let row = crate::recorded(&sim, &raw, [16.7, 1.0, 17.0]);
+        let header = crate::recorder::csv_header();
+        let row = crate::recorder::recorded(&sim, &raw, [16.7, 1.0, 17.0]);
         assert_eq!(header.split(',').count(), row.split(',').count());
         let at = Columns::of(&header).unwrap().pose(&row).unwrap();
         let car = &sim.cars[0].car;
@@ -263,7 +263,7 @@ mod tests {
         assert!((at.rot * at.v - car.velocity()).norm() < 0.01 && at.v.x > 3.0, "{at:?}");
         // Driven on from there, or put where it stands.
         let row = |sim: &Sim| {
-            let row = crate::recorded(sim, &raw, [16.7, 1.0, 17.0]);
+            let row = crate::recorder::recorded(sim, &raw, [16.7, 1.0, 17.0]);
             Columns::of(&header).unwrap().pose(&row).unwrap()
         };
         sim.tick(&raw);

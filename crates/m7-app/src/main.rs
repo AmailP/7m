@@ -201,7 +201,9 @@ mod rail_tests;
 mod rails_view;
 mod esc;
 mod ground_mark;
+mod recorder;
 mod records_pane;
+mod redrive;
 mod region_ground;
 mod region_trees;
 mod replay;
@@ -291,7 +293,6 @@ mod world_view;
 
 use bevy::prelude::*;
 use bevy::window::{MonitorSelection, PresentMode, WindowMode, WindowResolution};
-use controls::shaping::RawInput;
 use sim::Sim;
 // (Named everywhere, so they are known at the root as `crate::SimRes`.)
 pub use shared::{PhysRate, SimRes, Stage, UiCapture, UiFlags};
@@ -389,7 +390,10 @@ fn run(args: Vec<String>) {
             eprintln!("7m: {e}");
             std::process::exit(1);
         }
-        replay(&path, !args.iter().any(|a| a == "--raw"));
+        // (On the game's own figures: the player's files are not read here, and a recording does
+        // not say which it was driven on.)
+        let sim = Sim::with_settings(controls::settings::Settings::built_in());
+        redrive::run(&path, sim, !args.iter().any(|a| a == "--raw"));
         return;
     }
     if args.iter().any(|a| a == "--ffb-test") {
@@ -672,7 +676,7 @@ fn run(args: Vec<String>) {
     // The arrows at the screen's edge to the challenges' starts.
     .add_plugins(start_arrow::StartArrowPlugin)
     .init_resource::<PhysRate>()
-    .init_resource::<Recorder>()
+    .init_resource::<recorder::Recorder>()
     .init_resource::<control::ControlUi>()
     .insert_resource(try_card)
     .init_resource::<UiCapture>()
@@ -1050,7 +1054,7 @@ fn step_physics(
     rewind: Res<replay::Rewind>,
     mut rate: ResMut<PhysRate>,
     mut log_timer: Local<f64>,
-    mut recorder: ResMut<Recorder>,
+    mut recorder: ResMut<recorder::Recorder>,
 ) {
     let _t = bench::timer(bench::Slot::Physics);
     // Note mode: nothing runs, nothing is recorded, the accumulator keeps its time.
@@ -1061,7 +1065,7 @@ fn step_physics(
     // The drive recorder only logs live driving (not while paused / replaying).
     if !flags.paused {
         let cost = [dt * 1e3, recorder.phys_ms, recorder.phys_ticks as f64];
-        record_row(&mut recorder, &sim.0, &seat.frame().raw, cost);
+        recorder::record_row(&mut recorder, &sim.0, &seat.frame().raw, cost);
     }
     *log_timer += dt;
     if *log_timer >= 5.0 {
@@ -1090,220 +1094,6 @@ fn step_physics(
         rate.fps += (1.0 / dt - rate.fps) * k;
         rate.hz += (ticks as f64 / dt - rate.hz) * k;
     }
-}
-
-/// Drive recorder state: `telemetry.csv` in the per-user data folder, overwritten on
-/// every launch; the position columns (`incidents::HEADER`) are appended at the end so
-/// readers of the older columns keep working. One row per rendered frame while anything is happening; while the car stands
-/// still with no pedal or steering input only a heartbeat row every
-/// [`IDLE_HEARTBEAT_S`] is kept (and the last idle row before activity resumes, so a
-/// replay holds the idle input until then).
-#[derive(Resource, Default)]
-pub struct Recorder {
-    out: Option<std::io::BufWriter<std::fs::File>>,
-    /// Sim time and raw steering of the last row written.
-    last_t: Option<f64>,
-    last_steer: f64,
-    /// Wall time and tick count of the last physics advance (the frame the next row
-    /// describes).
-    phys_ms: f64,
-    phys_ticks: u32,
-    /// Most recent idle row not written.
-    pending: Option<(f64, String)>,
-    /// The rows of the last minute, for a note.
-    kept: last_drive::Kept,
-}
-
-impl Recorder {
-    /// The last minute driven as a recording, and how long it is [s] (`None`: nothing driven).
-    pub fn last_minute(&self) -> Option<(String, f64)> {
-        Some((self.kept.text(&csv_header())?, self.kept.seconds()))
-    }
-}
-
-/// Sim seconds between rows while idle.
-const IDLE_HEARTBEAT_S: f64 = 1.0;
-
-/// Idle: the car is at rest and the driver touches nothing (pedals released, steering
-/// where it was at the last row written).
-fn recorder_idle(
-    speed: f64,
-    yaw_rate: f64,
-    max_wheel_spin: f64,
-    raw: &RawInput,
-    last_steer: f64,
-) -> bool {
-    speed < 0.05
-        && yaw_rate.abs() < 0.01
-        && max_wheel_spin < 0.5
-        && raw.throttle < 0.01
-        && raw.brake < 0.01
-        && raw.handbrake < 0.01
-        && raw.clutch < 0.01
-        && (raw.steer - last_steer).abs() < 0.01
-}
-
-/// Whether to write the row at sim time `t`: always when not idle, else as a heartbeat.
-/// Rows whose time has not advanced (paused) are never written twice.
-fn recorder_keep(idle: bool, t: f64, last_t: Option<f64>) -> bool {
-    match last_t {
-        None => true,
-        Some(l) if t <= l => false,
-        Some(l) => !idle || t - l >= IDLE_HEARTBEAT_S - 1e-9,
-    }
-}
-
-/// Frame cost columns, appended after the position's: the frame's wall time, and the wall time and tick
-/// count of the physics advance in it (empty in rows built without a frame).
-const FRAME_COST_HEADER: &str = "frame_ms,phys_ms,phys_ticks";
-
-/// The recorder's header line (the position columns, the frame cost and the pose are appended
-/// after the first ones, each after those before it).
-fn csv_header() -> String {
-    format!(
-        "t,raw_steer,raw_thr,raw_brk,raw_hb,analog,steer,thr,brk,hb,gear,rpm,speed_kmh,vx,vz,yaw_rate,\
-         long_g,lat_g,thr_actual,eng_torque,clutch_slip,clutch_torque,rack,\
-         fz_fl,fz_fr,fz_rl,fz_rr,k_fl,k_fr,k_rl,k_rr,a_fl,a_fr,a_rl,a_rr,s_fl,s_fr,s_rl,s_rr,\
-         fx_rl,fx_rr,fy_fl,fy_fr,fy_rl,fy_rr,w_rl,w_rr,{},{FRAME_COST_HEADER},{}",
-        incidents::HEADER,
-        last_drive::HEADER
-    )
-}
-
-/// One recorder row for the current state.
-fn csv_row(sim: &Sim, raw: &RawInput) -> String {
-    use std::fmt::Write as _;
-    let t = sim.cars[0].car.telemetry();
-    let time = sim.ticks as f64 * sim::DT;
-    let wh = &t.wheels;
-    let c = &sim.cars[0].controls;
-    // Velocity of the sprung CG in chassis axes (x forward, z right).
-    let v = sim.cars[0].car.chassis_pose().rotation.inverse() * sim.cars[0].car.velocity();
-    let mut row = String::with_capacity(460);
-    let _ = write!(
-        row,
-        "{:.3},{:.3},{:.3},{:.3},{:.3},{},{:.3},{:.3},{:.3},{:.3},{},{:.0},{:.2},{:.3},{:.3},{:.4},{:.3},{:.3},{:.3},{:.1},{:.0},{:.1},{:.4}",
-        time, raw.steer, raw.throttle, raw.brake, raw.handbrake,
-        if raw.direct_steer || raw.direct_pedals { 2 } else { raw.analog_pedals as u8 }, c.steer, c.throttle, c.brake, c.handbrake, t.gear, t.rpm,
-        t.speed * 3.6, v.x, v.z, t.yaw_rate, t.long_g, t.lat_g, t.throttle_actual,
-        t.engine_torque, t.clutch_slip, t.clutch_torque, t.rack
-    );
-    for i in 0..4 {
-        let _ = write!(row, ",{:.0}", wh[i].fz);
-    }
-    for i in 0..4 {
-        let _ = write!(row, ",{:.4}", wh[i].kappa);
-    }
-    for i in 0..4 {
-        let _ = write!(row, ",{:.4}", wh[i].alpha);
-    }
-    for i in 0..4 {
-        let _ = write!(row, ",{:.2}", wh[i].sliding);
-    }
-    let _ = write!(row, ",{:.0},{:.0}", wh[2].fx, wh[3].fx);
-    for i in 0..4 {
-        let _ = write!(row, ",{:.0}", wh[i].fy);
-    }
-    let _ = write!(row, ",{:.2},{:.2}", wh[2].spin_speed, wh[3].spin_speed);
-    let p = sim.cars[0].car.cg_position();
-    let _ = write!(
-        row,
-        ",{}",
-        incidents::fields(
-            [p.x, p.y, p.z],
-            sim.scene,
-            sim.road_position(0),
-            sim.cars[0].stats.frame_peak,
-            sim.cars[0].kind
-        )
-    );
-    row
-}
-
-/// The whole row, the frame's cost and the car's pose with it.
-fn recorded(sim: &Sim, raw: &RawInput, cost: [f64; 3]) -> String {
-    let (row, pose) = (csv_row(sim, raw), last_drive::fields(sim));
-    format!("{row},{:.2},{:.2},{:.0},{pose}", cost[0], cost[1], cost[2])
-}
-
-fn record_row(rec: &mut Recorder, sim: &Sim, raw: &RawInput, cost: [f64; 3]) {
-    use std::io::Write;
-    if rec.out.is_none() {
-        let path = paths::telemetry_file();
-        if let Some(dir) = path.parent() {
-            let _ = std::fs::create_dir_all(dir);
-        }
-        let Ok(f) = std::fs::File::create(&path) else {
-            return;
-        };
-        let mut w = std::io::BufWriter::new(f);
-        let _ = writeln!(w, "{}", csv_header());
-        rec.out = Some(w);
-    }
-    let t = sim.cars[0].car.telemetry();
-    let time = sim.ticks as f64 * sim::DT;
-    let spin = t
-        .wheels
-        .iter()
-        .map(|w| w.spin_speed.abs())
-        .fold(0.0, f64::max);
-    let idle = recorder_idle(
-        sim.cars[0].car.velocity().norm(),
-        t.yaw_rate,
-        spin,
-        raw,
-        rec.last_steer,
-    );
-    // (Nor while the car waits for the ground of the place it is put in: it has the old place's
-    // metres still.)
-    if rec.last_t == Some(time) || sim.world_place.is_some() {
-        return;
-    }
-    let row = recorded(sim, raw, cost);
-    if !recorder_keep(idle, time, rec.last_t) {
-        rec.pending = Some((time, row));
-        return;
-    }
-    let Some(w) = rec.out.as_mut() else { return };
-    if !idle {
-        if let Some((t, p)) = rec.pending.take() {
-            let _ = writeln!(w, "{p}");
-            rec.kept.push(t, &p);
-        }
-    }
-    rec.pending = None;
-    let _ = writeln!(w, "{row}");
-    rec.kept.push(time, &row);
-    rec.last_t = Some(time);
-    rec.last_steer = raw.steer;
-    if sim.ticks % 500 < 10 {
-        let _ = w.flush();
-    }
-}
-
-/// One recorded row's time, raw inputs and gear (the first 11 columns; later columns,
-/// text included, are ignored).
-fn replay_row(line: &str) -> Option<(f64, RawInput, i32)> {
-    let c: Vec<f64> = line
-        .split(',')
-        .take(11)
-        .map(|x| x.trim().parse().unwrap_or(0.0))
-        .collect();
-    if c.len() < 11 {
-        return None;
-    }
-    let raw = RawInput {
-        steer: c[1],
-        analog_steer: c[5] > 0.5,
-        throttle: c[2],
-        brake: c[3],
-        handbrake: c[4],
-        analog_pedals: c[5] > 0.5,
-        direct_steer: c[5] > 1.5,
-        direct_pedals: c[5] > 1.5,
-        ..Default::default()
-    };
-    Some((c[0], raw, c[10] as i32))
 }
 
 /// `--scene NAME` (a known name: `cli::check`); a road scene that cannot be loaded stops the
@@ -1354,344 +1144,4 @@ fn start_setup(sim: &mut Sim, args: &[String]) -> Option<(String, Option<String>
     }
     let what = format!("loaded {name} ({})", r["source"].as_str().unwrap_or(""));
     Some((what, r["transfer_not_moved"].as_str().map(str::to_string)))
-}
-
-fn replay(path: &str, aids: bool) {
-    let text = std::fs::read_to_string(path).expect("cannot read recording");
-    let r = replayed(&text, aids).unwrap_or_else(|e| {
-        eprintln!("7m: {path}: {e}");
-        std::process::exit(1);
-    });
-    println!(
-        "replay {path}: aids {}, {:.1} s, max speed {:.0} km/h, max sideslip {:.0} deg, spins {}",
-        if aids { "on" } else { "off" },
-        r.seconds,
-        r.max_speed * 3.6,
-        r.max_beta,
-        r.spins
-    );
-    if let Some(m) = r.apart {
-        println!("  ended {m:.1} m from where the recording ends");
-    }
-}
-
-/// What came of a replay.
-struct Replayed {
-    seconds: f64,
-    max_speed: f64,
-    max_beta: f64,
-    spins: u32,
-    /// The car at the end from where the recording has it [m] (recordings with the pose).
-    apart: Option<f64>,
-}
-
-/// A recording's inputs driven again (open loop). One with the car's pose starts at its first
-/// row's, wherever in a drive that is, and again wherever the car was put elsewhere; an older
-/// one starts with the first car at the start of the scene.
-fn replayed(text: &str, aids: bool) -> Result<Replayed, String> {
-    // (On the game's own figures: the player's files are not read here, and a recording does
-    // not say which it was driven on.)
-    let mut sim = Sim::with_settings(controls::settings::Settings::built_in());
-    sim.aids.traction = aids;
-    // Same world as the recording (older recordings: the lot).
-    let scene = incidents::scene_of(text)?;
-    if let Some(id) = scene.filter(|id| *id != scene::SceneId::Lot) {
-        sim.set_scene(id)
-            .map_err(|e| format!("driven in {}, which cannot be opened here: {e}", id.label()))?;
-    }
-    let trace = std::env::var_os("M7_TRACE").is_some();
-    let mut lines = text.lines();
-    let columns = lines.next().and_then(last_drive::Columns::of);
-    let mut last: Option<(f64, last_drive::Pose)> = None;
-    let (mut started, mut t_sim, mut gear) = (None, 0.0f64, 1i32);
-    let mut held = RawInput::default();
-    let (mut max_beta, mut spins, mut in_spin, mut max_speed) = (0.0f64, 0, false, 0.0f64);
-    for line in lines {
-        let Some((t_row, raw, g)) = replay_row(line) else {
-            continue;
-        };
-        // (A row's inputs hold from its time on: it is written before the frame's ticks.)
-        while t_sim < t_row && (columns.is_none() || started.is_some()) {
-            if columns.is_some() && ((t_sim * 1000.0).round() as i64) % 50 == 0 {
-                last_drive::ground(&mut sim)?;
-            }
-            sim.tick(&held);
-            t_sim += sim::DT;
-            let v = sim.cars[0].car.chassis_pose().rotation.inverse() * sim.cars[0].car.velocity();
-            let speed = (v.x * v.x + v.z * v.z).sqrt();
-            max_speed = max_speed.max(speed);
-            if trace && ((t_sim * 1000.0).round() as i64) % 100 == 0 {
-                let t = sim.cars[0].car.telemetry();
-                let deg = |a: f64, b: f64| (0.5 * (a + b)).to_degrees();
-                println!("{:6.1} stick {:+.2} steer {:+.2} thr {:.2} {:3.0} km/h beta {:+5.0} aF {:+4.0} aR {:+4.0} kR {:+.2}",
-                    t_sim, held.steer, sim.cars[0].controller.hands().steer(), sim.cars[0].controller.hands().throttle(), speed * 3.6,
-                    v.z.atan2(v.x).to_degrees(), deg(t.wheels[0].alpha, t.wheels[1].alpha),
-                    deg(t.wheels[2].alpha, t.wheels[3].alpha), t.wheels[2].kappa.max(t.wheels[3].kappa));
-                println!("        steer torque {:+.1} Nm", sim.cars[0].steer_torque);
-            }
-            if speed > 3.0 {
-                let beta = v.z.atan2(v.x.abs()).to_degrees().abs();
-                let beta = if v.x < 0.0 { 180.0 - beta } else { beta };
-                max_beta = max_beta.max(beta);
-                if beta > 45.0 && !in_spin {
-                    spins += 1;
-                    in_spin = true;
-                }
-                if beta < 10.0 {
-                    in_spin = false;
-                }
-            }
-        }
-        held = raw;
-        if let Some(at) = columns.as_ref().and_then(|c| c.pose(line)) {
-            if last.as_ref().is_none_or(|(_, before)| at.is_put(before)) {
-                gear = last_drive::put(&mut sim, &at, g, &raw)?;
-                (t_sim, started) = (t_row, started.or(Some(t_row)));
-            }
-            sim.cars[0].car.set_transfer_place(at.lever);
-            last = Some((t_row, at));
-        }
-        while gear < g {
-            sim.cars[0].queue_shift(true);
-            gear += 1;
-        }
-        while gear > g {
-            sim.cars[0].queue_shift(false);
-            gear -= 1;
-        }
-    }
-    if columns.is_some() && started.is_none() {
-        return Err("no row says where a car this game has was".into());
-    }
-    let end = sim.cars[0].car.cg_position().coords;
-    Ok(Replayed {
-        seconds: t_sim - started.unwrap_or(0.0),
-        max_speed,
-        max_beta,
-        spins,
-        apart: last.map(|(_, at)| (at.cg - end).norm()),
-    })
-}
-
-#[cfg(test)]
-mod recorder_tests {
-    use super::*;
-
-    #[test]
-    fn parked_idle_costs_one_row_per_second() {
-        let raw = RawInput {
-            steer: 0.09,
-            ..Default::default()
-        };
-        // 10 minutes parked at 60 frames/s, sim at 1 kHz.
-        let mut last = None;
-        let mut rows = 0;
-        for f in 0..36_000 {
-            let t = f as f64 / 60.0;
-            let idle = recorder_idle(0.0, 0.0, 0.0, &raw, 0.09);
-            assert!(idle);
-            if recorder_keep(idle, t, last) {
-                rows += 1;
-                last = Some(t);
-            }
-        }
-        assert!((595..=605).contains(&rows), "{rows} rows");
-    }
-
-    #[test]
-    fn any_input_or_motion_is_recorded_every_frame() {
-        let base = RawInput {
-            steer: 0.09,
-            ..Default::default()
-        };
-        assert!(!recorder_idle(
-            0.0,
-            0.0,
-            0.0,
-            &RawInput {
-                throttle: 0.2,
-                ..base
-            },
-            0.09
-        ));
-        assert!(!recorder_idle(
-            0.0,
-            0.0,
-            0.0,
-            &RawInput { brake: 0.2, ..base },
-            0.09
-        ));
-        assert!(!recorder_idle(
-            0.0,
-            0.0,
-            0.0,
-            &RawInput { steer: 0.2, ..base },
-            0.09
-        ));
-        assert!(!recorder_idle(0.3, 0.0, 0.0, &base, 0.09));
-        assert!(!recorder_idle(0.0, 0.0, 5.0, &base, 0.09));
-        assert!(recorder_keep(false, 1.017, Some(1.0)));
-        // Paused: time does not advance, no duplicate rows.
-        assert!(!recorder_keep(false, 1.0, Some(1.0)));
-    }
-
-    #[test]
-    fn replay_reads_old_and_new_rows() {
-        let old = "1.500,0.250,0.800,0.000,0.000,1,0.2,0.8,0,0,3,4000,60";
-        let new = format!(
-            "{old},1.0,0.5,{}",
-            incidents::fields(
-                [1.0, 2.0, 3.0],
-                scene::SceneId::World,
-                None,
-                0.0,
-                cars::CarKind::Scheggia
-            )
-        );
-        for line in [old, new.as_str()] {
-            let (t, raw, gear) = replay_row(line).unwrap();
-            assert_eq!((t, raw.steer, raw.throttle, gear), (1.5, 0.25, 0.8, 3));
-            assert!(raw.analog_pedals && !raw.direct_pedals);
-        }
-        assert!(replay_row("t,raw_steer").is_none());
-    }
-
-    /// The last seconds of a drive that began long before, driven again from their first row:
-    /// the car is where it was, not at the scene's start, and keeps to the recorded way. (From a
-    /// moment with the clutch closed: `last_drive::put` has the engine at its wheels' speed. La
-    /// Piera's clutch slips until 7.7 s here.)
-    #[test]
-    fn a_drive_is_replayed_from_its_middle() {
-        for kind in [cars::CarKind::Scheggia, cars::CarKind::Piera] {
-            let mut sim = Sim::new();
-            sim.aids.traction = false;
-            sim.set_car(0, kind);
-            let mut kept = last_drive::Kept::default();
-            let (mut driven, mut hit) = (0.0f64, 0.0f64);
-            for f in 0..60 * 17 {
-                let t = f as f64 / 60.0;
-                if f == 60 {
-                    sim.cars[0].queue_shift(true);
-                }
-                let raw = RawInput {
-                    throttle: if t < 15.0 { 0.25 } else { 0.0 },
-                    brake: if t < 15.0 { 0.0 } else { 0.3 },
-                    steer: 0.5,
-                    direct_steer: true,
-                    direct_pedals: true,
-                    ..Default::default()
-                };
-                // (as the game: the row, then the frame's ticks)
-                if t >= 9.0 {
-                    driven += sim.cars[0].car.velocity().norm() / 60.0;
-                    kept.push(t, &recorded(&sim, &raw, [16.7, 1.0, 17.0]));
-                }
-                sim.advance(1.0 / 60.0, &raw);
-                hit = hit.max(sim.cars[0].stats.force);
-            }
-            assert_eq!(hit, 0.0, "{kind:?} hit something at {:?}", sim.cars[0].car.cg_position());
-            let text = kept.text(&csv_header()).unwrap();
-            let r = replayed(&text, false).unwrap();
-            let apart = r.apart.unwrap();
-            println!("{kind:?}: {driven:.1} m driven in {:.1} s, {} bytes, ends {apart:.2} m apart", r.seconds, text.len());
-            assert!((r.seconds - 8.0).abs() < 0.1 && driven > 20.0, "{driven} {}", r.seconds);
-            assert!(apart < 1.0, "{kind:?}: {apart:.2} m apart after {driven:.0} m");
-        }
-    }
-
-    /// The 4x4 lever is where it was, moved in the drive too: in the low range the same inputs
-    /// go less than half as far.
-    #[test]
-    fn the_transfer_lever_is_replayed() {
-        use m7_physics::TransferPlace::{High4, Low4};
-        let mut sim = transfer_lever::tests::low_range_sim();
-        let mut text = csv_header() + "\n";
-        sim.cars[0].car.set_transfer_place(Low4);
-        let mut in_low = 0.0;
-        for f in 0..360 {
-            if f == 180 {
-                in_low = sim.cars[0].car.velocity().norm();
-                sim.cars[0].car.set_transfer_place(High4);
-            }
-            let raw = RawInput { throttle: 0.4, direct_pedals: true, ..Default::default() };
-            text += &(recorded(&sim, &raw, [16.7, 1.0, 17.0]) + "\n");
-            sim.advance(1.0 / 60.0, &raw);
-        }
-        assert!(in_low > 1.0, "{in_low} m/s in the low range");
-        let apart = replayed(&text, false).unwrap().apart.unwrap();
-        // (Without the lever's column, as a recording of before it.)
-        let cut = |l: &str| l.rsplit_once(',').unwrap().0.to_string();
-        let without: String = text.lines().map(|l| cut(l) + "\n").collect();
-        let out = replayed(&without, false).unwrap().apart.unwrap();
-        println!("{apart:.2} m apart, {out:.2} m with the lever out");
-        assert!(apart < 1.0 && out > 3.0 * apart.max(0.5), "{apart} m apart, {out} m with the lever out");
-    }
-
-    /// The car reset where it stands, or put elsewhere, in the recorded minute is put there in
-    /// the replay too: it stops where the drive's did.
-    #[test]
-    fn a_reset_in_the_drive_is_one_in_the_replay() {
-        let mut sim = Sim::new();
-        let mut text = csv_header() + "\n";
-        for f in 0..360 {
-            if f == 180 {
-                assert!(sim.cars[0].car.velocity().norm() > 4.0);
-                sim.reset_in_place(0);
-            }
-            if f == 300 {
-                sim.teleport(0, [30.0, -20.0], 1.0);
-            }
-            if f == 290 {
-                let apart = replayed(&text, false).unwrap().apart.unwrap();
-                assert!(apart < 0.3, "{apart} after the reset in place");
-            }
-            let raw = RawInput {
-                throttle: if f < 180 { 0.5 } else { 0.0 },
-                direct_pedals: true,
-                ..Default::default()
-            };
-            text += &(recorded(&sim, &raw, [16.7, 1.0, 17.0]) + "\n");
-            sim.advance(1.0 / 60.0, &raw);
-        }
-        let apart = replayed(&text, false).unwrap().apart.unwrap();
-        assert!(apart < 0.2, "{apart}");
-    }
-
-    /// The whole path on a road of a world: drive off it into whatever is there, write the
-    /// recorder's CSV, find the excursion with `--where`'s code.
-    #[test]
-    fn road_off_road_found_in_the_recording() {
-        let mut sim = road_bricks_tests::in_world(world_folders::country(), None);
-        // (where the ground beside the road is level, on the right of the way east)
-        let m = made::middle(made::cell());
-        sim.teleport(0, [m[0] - 450.0, m[1] + 1.75], 0.0);
-        lot_brick::settle(&mut sim);
-        let mut text = csv_header() + "\n";
-        for f in 0..60 * 12 {
-            let t = f as f64 / 60.0;
-            let steer = if t > 3.0 { -0.08 } else { 0.0 };
-            let raw = RawInput {
-                throttle: 0.5,
-                steer,
-                direct_steer: true,
-                direct_pedals: true,
-                ..Default::default()
-            };
-            sim.advance(1.0 / 60.0, &raw);
-            text += &csv_row(&sim, &raw);
-            text += "\n";
-        }
-        let path = std::env::temp_dir().join(format!("m7-where-{}.csv", std::process::id()));
-        std::fs::write(&path, &text).unwrap();
-        assert!(incidents::run(&path.display().to_string()));
-        let rec = incidents::parse(&text).unwrap();
-        let _ = std::fs::remove_file(&path);
-        assert_eq!(rec.scene, Ok(Some(scene::SceneId::World)));
-        assert!(rec.rows.iter().all(|r| r.road.is_some() && r.s.is_finite()));
-        // From the right-hand lane over the edge.
-        let roads = sim.roads().unwrap();
-        let off = incidents::excursions(&rec.rows, |r| incidents::off_road(roads, r, incidents::half_track(rec.car)));
-        assert!(!off.is_empty() && off[0].t > 3.0, "{off:?}");
-        assert!(incidents::impacts(&rec).iter().all(|e| e.force > 100.0));
-    }
 }
