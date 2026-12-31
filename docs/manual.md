@@ -2282,6 +2282,15 @@ with the location line instead. Notes can be taken over the records pane too (I 
 not while typing in its driver field) and over "Who's driving?" (F12 only: there I is a
 letter of the name); the card stays in the picture and takes no click until note mode ends.
 
+Every picture the game saves has its place written at the bottom edge: latitude and longitude as a map's search field takes them,
+then the compass heading (`38.00031, 14.27817  349°`). It is the car's place while the camera goes with the car, the camera's own
+in the orbit view, and the middle of the picture on the course map and the globe. Where the map says "too far: fly closer" the
+place of the middle is a rough one, and when it looks at the sky or nearly level the place is the camera's own. With several views
+it is the first one's. The parking lot has a place too, where its platform stands in the sea. The words keep clear of the dials,
+the cards and the touch buttons, and are in the saved picture alone, not on the screen. The `.txt` has the car's place, its
+heading and the camera's place in lines of their own (`car lat lng`, `car heading`, `camera lat lng`), and the ground under each
+note (`note 1 lat lng`; over the globe, the spot on it), to a tenth of a metre; the line copied to the clipboard has the car's.
+
 ### The course map
 
 Cmd-F (Ctrl-F on Windows and Linux), or the **Course map** entry of the [setup drawer](#setup-drawer), opens the course map: the game holds still and the view becomes a camera that flies free
@@ -2373,7 +2382,7 @@ is.
 What cannot be written is said on the screen, and as a `problem:` line in the text. For
 each note the text holds the ground point, the course and the kilometres along it, the
 metres off it, the way it is nearest to (`main`, a way in by its name, or `none` beyond
-the off-route limit), the street, the latitude and longitude, and a `--shots` line that
+the off-route limit), the street, the latitude and longitude (in a line of their own too, `note 5 lat lng`), and a `--shots` line that
 draws the same view again. The ground point is where the ray through the pointer meets the
 terrain: a click on a roof gives the ground behind the house, and the note then carries a
 line saying the ray passed through a building. Where the fine ground is still being read

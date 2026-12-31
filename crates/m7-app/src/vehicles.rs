@@ -467,11 +467,20 @@ pub fn obstacle(kind: VehicleKind, c: [f64; 2], yaw: f64) -> Obstacle {
 // ---- `--show-vehicle KIND[,COLOUR]` ----------------------------------------------------
 
 #[derive(Resource, Clone, Copy)]
-struct ShowSpec {
+pub struct ShowSpec {
     kind: VehicleKind,
     colour: usize,
     /// The body alone, its wheels left out (`build_body`).
     bare: bool,
+}
+
+#[cfg(test)]
+impl ShowSpec {
+    /// Some vehicle, by itself.
+    pub fn any() -> ShowSpec {
+        let kind = VehicleKind::all().next().unwrap();
+        ShowSpec { kind, colour: 0, bare: false }
+    }
 }
 
 /// `KIND[,COLOUR]` with KIND a parked kind's name and COLOUR an index or a name of its colours (a third

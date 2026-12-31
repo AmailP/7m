@@ -91,7 +91,8 @@ The owner comments on the game by taking a screenshot with notes in it (I or F12
 click and type). Each set lands in `7m-notes` on their Desktop (`$M7_HOME/7m-notes` when
 `M7_HOME` is set): `shot-DATE-TIME.png`, the same picture with numbered pins
 (`-pins.png`) and a `.txt` with the version, scene, car position, camera, and one line per
-note with its pixel and the ground point under it.
+note with its pixel and the ground point under it. The car, the camera and each note's
+ground have their latitude and longitude on lines of their own.
 
 When asked to look for comments or notes, list that folder newest first, read the `.txt`
 and look at the `-pins.png` of every set newer than the last one handled. A note is
@@ -182,6 +183,8 @@ M7_WORLD=<bricks> VILLAGE_NEAR=<place> scripts/check.sh    # the street drives t
   still open a window unless `M7_SNAPSHOT_AT_FRAME` is set: set it to a frame the run
   never reaches (`M7_SNAPSHOT_AT_FRAME=999999`) to keep the window hidden. `--bench`
   always opens a visible window: run it only when asked.
+- Every picture carries its latitude and longitude: the game writes them in all it saves (`picture::save`, the one
+  way a picture is saved), and a picture put together from others keeps them readable.
 - Look at every picture you produce before describing it. A look change is shown to the
   owner before it is called done; la Piera is held to a higher bar than the rest and
   its accepted exterior and cabin are not changed without asking.

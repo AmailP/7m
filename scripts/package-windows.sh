@@ -55,6 +55,9 @@ cp -R assets/world/v12 "$STAGE/assets/world/"
 
 # The cars, read by the game from assets/cars/ beside it.
 cp -R assets/cars "$STAGE/assets/"
+# Where the parking lot stands, for its pictures without a set of bricks, read by the game from assets/metadata/ beside it.
+mkdir -p "$STAGE/assets/metadata/"
+cp -R assets/metadata/grounds "$STAGE/assets/metadata/"
 cp README.md CHANGELOG.md LICENSE-MIT LICENSE-APACHE SCENE-LICENCE.md "$STAGE/"
 # The launchers and the how-to for people who just want to play (packaging/windows/, kept
 # with LF in the repository; Windows line endings in the package).

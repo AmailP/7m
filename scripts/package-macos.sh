@@ -48,6 +48,9 @@ cp -R assets/world/v12 "$APP/Contents/Resources/world/"
 
 # The cars (assets/cars), read by the game from Resources/cars/.
 cp -R assets/cars "$APP/Contents/Resources/"
+# Where the parking lot stands, for its pictures without a set of bricks, read by the game from Resources/metadata/.
+mkdir -p "$APP/Contents/Resources/metadata/"
+cp -R assets/metadata/grounds "$APP/Contents/Resources/metadata/"
 cat > "$APP/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

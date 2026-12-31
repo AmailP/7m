@@ -75,6 +75,9 @@ mkdir -p "$APP/assets/world"
 cp -R assets/world/v12 "$APP/assets/world/"
 # The cars (assets/cars), found the same way.
 cp -R assets/cars "$APP/assets/"
+# Where the parking lot stands, for its pictures without a set of bricks, found the same way.
+mkdir -p "$APP/assets/metadata/"
+cp -R assets/metadata/grounds "$APP/assets/metadata/"
 
 cat > "$APP/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>

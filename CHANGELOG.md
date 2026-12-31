@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Every picture the game saves says where it was taken**: latitude, longitude and compass heading at the bottom edge, clear of
+  the dials and cards, ready to paste into a map. The `.txt` beside a screenshot has them for the car, the camera and each
+  note, and so has the line copied to the clipboard.
 - **The globe is a map close in.** Under some 400 km the coloured squares go over into the country itself: mountains, whole lakes,
   the coast and the main roads, and lower down the streets, tracks, fields and houses. A line shows where you can drive, green on this machine
   and orange online. The plate **light | dark** at the top left changes its colours; it starts dark.

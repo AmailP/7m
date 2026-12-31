@@ -277,6 +277,8 @@ pub enum Ground {
     Sky([f64; 3]),
     /// The pixel is not on the 3D view (a panel).
     OffView,
+    /// The picture is the globe's: the place on the earth (latitude, longitude), None beside it.
+    Globe(Option<[f64; 2]>),
 }
 
 /// The ground under picture pixel `px`: the terrain (`h`) along the view's ray.
@@ -305,6 +307,8 @@ pub fn note_line(k: usize, pin: &Pin, size: [u32; 2], g: &Ground) -> String {
             r[0], r[1], r[2]
         ),
         Ground::OffView => "ground none (not on the 3D view)".to_string(),
+        Ground::Globe(Some(_)) => "ground on the globe".to_string(),
+        Ground::Globe(None) => "ground none (beside the earth)".to_string(),
     };
     format!(
         "note {k}: pixel {},{} of {}x{}; {ground}; {}",
@@ -314,6 +318,11 @@ pub fn note_line(k: usize, pin: &Pin, size: [u32; 2], g: &Ground) -> String {
         size[1],
         one_line(&pin.text)
     )
+}
+
+/// `note K lat lng: LAT, LNG`: where note `k`'s ground is on the earth.
+pub fn lat_lng_line(k: usize, at: [f64; 2]) -> String {
+    format!("note {k} lat lng: {}", crate::picture::lat_lng(at))
 }
 
 /// The notes' `.txt`: the screenshot's sidecar, `notes: N`, one line per note, and what
@@ -367,6 +376,8 @@ pub enum Phase {
 pub struct Shot {
     pub rec: Record,
     pub view: View,
+    /// The globe's view when the picture is of the globe.
+    pub globe: Option<crate::globe::View>,
     pub terrain: Arc<dyn m7_physics::Terrain>,
     /// The clean picture's file (native).
     pub clean: Option<PathBuf>,
@@ -472,7 +483,6 @@ fn notes_update(
     mut flags: ResMut<crate::UiFlags>,
     mut vt: ResMut<Time<Virtual>>,
     sim: Res<crate::SimRes>,
-    offscreen: Option<Res<crate::camera::OffscreenTarget>>,
     clipboard: Option<ResMut<bevy::clipboard::Clipboard>>,
     mut ui: ResMut<crate::control::ControlUi>,
     recorder: Res<crate::Recorder>,
@@ -526,17 +536,28 @@ fn notes_update(
             // Where each pixel meets the ground, as the car feels it.
             let terrain = shot.terrain.clone();
             let h = |x: f64, z: f64, y: f64| terrain.height_near(x, z, y);
+            // (Two lines a note, the second where that is on the earth.)
             let lines: Vec<String> = nm
                 .pins
                 .0
                 .iter()
                 .enumerate()
                 .map(|(i, p)| {
-                    let g = ground(&shot.view, [p.px[0] as f64, p.px[1] as f64], h);
-                    note_line(i + 1, p, shot.view.size, &g)
+                    let px = [p.px[0] as f64, p.px[1] as f64];
+                    let g = match shot.globe {
+                        Some(v) => Ground::Globe(v.at(px, shot.view.size)),
+                        None => ground(&shot.view, px, h),
+                    };
+                    let at = match &g {
+                        Ground::Hit(p, _) => crate::picture::on_earth(&sim.0, [p[0], p[2]]),
+                        Ground::Globe(at) => *at,
+                        _ => None,
+                    };
+                    let line = note_line(i + 1, p, shot.view.size, &g);
+                    at.map_or(line.clone(), |at| format!("{line}\n{}", lat_lng_line(i + 1, at)))
                 })
                 .collect();
-            for l in &lines {
+            for l in lines.iter().flat_map(|l| l.lines()) {
                 info!("{l}");
             }
             if cfg!(target_arch = "wasm32") {
@@ -562,7 +583,7 @@ fn notes_update(
             out.note = serde_json::json!({
                 "folder": out.dir.display().to_string(),
                 "files": set_files(&out.base, recorded),
-                "notes": lines,
+                "notes": lines.iter().flat_map(|l| l.lines()).collect::<Vec<_>>(),
                 "car": crate::control::status(&sim.0),
             });
             nm.out = Some(out);
@@ -574,7 +595,7 @@ fn notes_update(
             // (The frame before this one already drew the pins alone.)
             if nm.frames == 1 {
                 if let Some(out) = nm.out.as_ref() {
-                    spawn_pins_capture(&mut commands, out, offscreen.as_deref(), &nm.pins_captured);
+                    spawn_pins_capture(&mut commands, out, &nm.pins_captured);
                 }
             }
             let done = nm.pins_captured.load(Ordering::SeqCst);
@@ -736,27 +757,17 @@ fn write_text(_: &Shot, _: &[String], _: Option<(String, f64)>, _: bool) -> Out 
 fn spawn_pins_capture(
     commands: &mut Commands,
     out: &Out,
-    offscreen: Option<&crate::camera::OffscreenTarget>,
     flag: &Arc<AtomicBool>,
 ) {
-    use bevy::render::view::screenshot::{save_to_disk, Screenshot, ScreenshotCaptured};
     let path = out.dir.join(format!("{}-pins.png", out.base));
-    let shot = match offscreen {
-        Some(o) => o.screenshot(),
-        None => Screenshot::primary_window(),
-    };
     let flag = flag.clone();
-    commands
-        .spawn(shot)
-        .observe(save_to_disk(path))
-        .observe(move |_: On<ScreenshotCaptured>| flag.store(true, Ordering::SeqCst));
+    crate::picture::save(commands, path, move || flag.store(true, Ordering::SeqCst));
 }
 
 #[cfg(target_arch = "wasm32")]
 fn spawn_pins_capture(
     _: &mut Commands,
     _: &Out,
-    _: Option<&crate::camera::OffscreenTarget>,
     flag: &Arc<AtomicBool>,
 ) {
     flag.store(true, Ordering::SeqCst);
@@ -1188,6 +1199,7 @@ mod tests {
         assert_eq!(rest[1], l1);
         assert!(rest[4].starts_with("note: ground points are where the camera ray"));
         assert!(rest[4].contains("not ray-tested"));
+        assert_eq!(lat_lng_line(2, [38.000_31, 14.278_17]), "note 2 lat lng: 38.000310, 14.278170");
         assert_eq!(rest.len(), 5);
         // Still one `key: value` per line.
         assert!(t.lines().all(|l| l.split_once(": ").is_some()));
