@@ -741,7 +741,6 @@ mod tests {
                 ],
             ),
         ];
-        let _script = crate::input::the_script();
         let area = crate::training::Area::new();
         let mut wrong = Vec::new();
         for ((kind, wants), values) in WANT.into_iter().zip(VALUES) {
@@ -752,11 +751,12 @@ mod tests {
                 sim.teleport(0, p, yaw);
                 sim.ticks = 0;
                 let mut wheels = Vec::new();
+                let mut auto = crate::autodrive::Autodrive::default();
                 let mut got = (0xcbf2_9ce4_8422_2325u64, 0, 0);
                 let mut near = Near::default();
                 for f in 0..720 {
                     for _ in 0..16 {
-                        let mut raw = crate::input::autodrive(&mut sim);
+                        let mut raw = auto.drive(&mut sim).unwrap();
                         if f % 240 > 150 {
                             raw = crate::rail_tests::none();
                             (raw.throttle, raw.steer) = (1.0, 0.8);
@@ -928,8 +928,6 @@ mod tests {
     /// own 20 % ramp of sand on `--autodrive` (no grade given): on its triangles.
     #[test]
     fn prints_on_each_material() {
-        // (the last case drives on the shared script)
-        let _script = crate::input::the_script();
         for (key, grade, feel) in [
             ("asphalt", Some(0.0), Feel::Rubber),
             ("gravel", Some(0.0), Feel::Gravel),
@@ -947,6 +945,7 @@ mod tests {
                 sim.ticks = 0;
             }
             let mut driver = crate::test_ground::SoftDriver::default();
+            let mut auto = crate::autodrive::Autodrive::default();
             let mut wheels = Vec::new();
             let max = 400;
             let mut slid = 0usize;
@@ -954,7 +953,7 @@ mod tests {
                 for _ in 0..((1.0 / 60.0 / crate::sim::DT).round() as usize) {
                     let raw = match grade {
                         Some(_) => driver.input(&mut sim),
-                        None => crate::input::autodrive(&mut sim),
+                        None => auto.drive(&mut sim).unwrap(),
                     };
                     sim.tick(&raw);
                 }

@@ -1184,9 +1184,10 @@ mod tests {
                 [p.x, p.y, p.z]
             };
             let (from, faults, mut worst, start) = (here(&sim), sim.cars[0].faults, f64::NEG_INFINITY, std::time::Instant::now());
+            let mut driver = crate::autodrive::Autodrive::default();
             // (a minute and a half at the 50 km/h the autodriver keeps)
             for tick in 0..(90.0 / DT) as usize {
-                let raw = crate::input::autodrive(&mut sim);
+                let raw = driver.drive(&mut sim).unwrap();
                 sim.advance(DT, &raw);
                 if tick % 100 == 0 {
                     let p = here(&sim);

@@ -155,7 +155,7 @@ impl Cruise {
 }
 
 /// A driver's foot on soft ground: the throttle eased while the driven wheels spin
-/// (any wheel's slip ratio over 0.25), given back slowly (as `input::soft_ground` does).
+/// (any wheel's slip ratio over 0.25), given back slowly (as `autodrive::soft_ground` does).
 struct Feather(f64);
 
 impl Feather {

@@ -9,6 +9,7 @@ mod about;
 mod area_look;
 mod aside;
 mod audio;
+mod autodrive;
 #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
 mod awake;
 mod bench;
@@ -666,12 +667,6 @@ fn run(args: Vec<String>) {
     // no force feedback, a fixed quality)
     let screenshot = arg_value(&args, "--screenshot").or_else(|| arg_value(&args, "--shots"));
     let bench = bench::BenchCfg::from_args(&args);
-    if let Some(kmh) = arg_value(&args, "--bench-speed").and_then(|v| v.parse::<f64>().ok()) {
-        input::set_autodrive_kmh(kmh);
-    }
-    if let Some(name) = arg_value(&args, "--bench-road") {
-        input::set_autodrive_road(&name);
-    }
     if let Some(spec) = arg_value(&args, "--keys") {
         if let Err(e) = input::set_keys(&spec) {
             eprintln!("7m: --keys {e}");
@@ -682,7 +677,11 @@ fn run(args: Vec<String>) {
         .and_then(|v| v.parse().ok())
         .unwrap_or(240);
     let reverse_drive = args.iter().any(|a| a == "--autodrive-reverse");
-    input::set_autodrive_reverse(reverse_drive);
+    let driver = autodrive::Autodrive::new(
+        arg_value(&args, "--bench-road"),
+        arg_value(&args, "--bench-speed").and_then(|v| v.parse().ok()),
+        reverse_drive,
+    );
     let autodrive = args.iter().any(|a| a == "--autodrive") || reverse_drive || bench.is_some();
     let (width, height) = arg_value(&args, "--size")
         .and_then(|v| cli::size_from(&v))
@@ -992,6 +991,10 @@ fn run(args: Vec<String>) {
     #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
     if !tool_run {
         app.add_plugins(awake::AwakePlugin);
+    }
+
+    if autodrive {
+        app.insert_resource(input::AtTheWheel(driver));
     }
 
     // Live-tuning control channel and the tuning page: closed unless `--control`,

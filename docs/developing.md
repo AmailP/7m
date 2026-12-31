@@ -982,15 +982,14 @@ M7_LAP_CAR="la Paciosa" M7_LAP_TRACE=900,1000 cargo test --release -p m7-app -- 
 ```
 
 The tyre and ground sounds and the marks (see the design notes, "The ground's sound and
-marks") have slow or file-writing checks of their own, all ignored by default. The
-`--autodrive` scripts keep process-wide state, so run these one at a time
-(`--test-threads=1`):
+marks") have slow or file-writing checks of their own, all ignored by default. Run
+those that measure a cost one at a time (`--test-threads=1`):
 
 ```sh
-M7_FEEL_WAV=DIR cargo test --release -p m7-app ground_wavs -- --ignored --test-threads=1 --nocapture
+M7_FEEL_WAV=DIR cargo test --release -p m7-app ground_wavs -- --ignored --nocapture
     # a WAV per material (il Camoscio, driven as --autodrive in the training area) and
     # its spectrum figures
-cargo test --release -p m7-app lot_drive_raw -- --ignored --test-threads=1
+cargo test --release -p m7-app lot_drive_raw -- --ignored
     # the lot drive's tyre sound is the same, sample for sample, as before the ground
     # voices, and its ground voices (the asphalt's rolling noise) as when they came
     # (hashes); with M7_FEEL_RAW=FILE the tyre sound is also written there as raw samples

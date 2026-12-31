@@ -255,6 +255,7 @@ flowchart TB
         shaping["controls: a Controller per car<br/>(CarSide in, Controls out)<br/>shaping: keyboard · stick · wheel<br/>over rate · curve · pedals<br/>traction (the player's aid)<br/>settings (each device's and the aid's<br/>figures: the player's file, else the<br/>game's in assets/), read by device_file<br/>bindings (the keyboard file's layouts,<br/>fixed and reserved keys)<br/>own_keys · saved_keys (the player's keys<br/>in their keyboard file; those an older<br/>game saved, moved there once)<br/>players (whose each layout is)<br/>driver (a player's layouts merged)"]
         contact["contact · cones · pushed<br/>crush per car piece,<br/>guard-rail deflection,<br/>parked cars that were hit"]
         changes["changes<br/>one list: bent rails, tyre marks,<br/>cones at rest, parked cars moved"]
+        auto["autodrive<br/>the scripted driver:<br/>one per drive"]
         replayed["replay · rewind<br/>the recording, the cursor in it<br/>and the car it shows"]
         places["layout · training · circuit<br/>landing (where a car is put down<br/>in the world)<br/>test_yard · field (a place's ground<br/>as one height field)<br/>lot_record (the lot and its places<br/>as one record, read by layout)<br/>lot_brick (a brick's exact ground<br/>and fixed obstacles: the lot at sea)<br/>courses · road_course · laps · results<br/>(timed runs, best times, a visit's laps)<br/>challenge_file (a challenge read from<br/>assets/challenges, put on the scene's roads<br/>or on the lot's ground)<br/>challenge_list (every challenge's start box<br/>and flag, drawn before it is accepted;<br/>read by the globe and the records pane)"]
         cars["car_files · cars: the folders found<br/>tuning registry · scene"]
@@ -720,6 +721,10 @@ Points that hold the design together:
   (`layout::LotProps`); the car is seen, put home and put on R's spots (judged on the
   piece's ground) through it, and the ghost is kept in the lot's metres and drawn placed
   (`Ghost::view_placed`).
+- **A drive has a driver of its own.** `autodrive::Autodrive` drives by script (`--autodrive`, the bench, the tests): along a
+  road, over the lot, down a training lane or backwards. It reads the `Sim`, gives a `RawInput` as a player's devices
+  would, and keeps what it needs from tick to tick itself, so drives run side by side. In the game it is the resource
+  `input::AtTheWheel`. It lies outside `controls/`, which knows no car.
 - **A scene's roads are asked in one place** (`m7_scene::roads`): the road at a point, its
   lanes, the ground there. The rules are the trait's own, over the parts of
   ground in memory; a scene held whole (one part, as the tests make it) and the scene bricks (a part per felt tile) say only
