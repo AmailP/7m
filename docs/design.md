@@ -2380,7 +2380,7 @@ side by side, as plain pieces on a gravel yard (the player's side is in the
   (`step_cost_in_the_area`, wall time, this machine, one run) cost about the same on the
   yard as on the lot's asphalt (57 against 62 µs), 76 µs on the dry sand and 97 µs on
   the twister (the enveloping contact on uneven ground), well inside the 1 ms tick. Offscreen at
-  1600x900 on `high` (`--shots`, 3000 frames a view, this machine shared with other
+  1600x900 on `high` (`--shots`, which then went by the clock, 3000 frames a view, this machine shared with other
   builds): about 250-300 fps looking over the area from above or driving in it, the same
   as over the lot (about 260); single readings down to 115-180 fps came while the
   machine was busy, in the lot's views too.
