@@ -626,7 +626,9 @@ brick and the memory, with and without overrides** (the owner's answer).
    list. The made-up area has both.
 4. **The look of the ground.** Colours and kinds of ground by area, paving included; the coast run's
    start on asphalt, the coast's hills in their colours.
-5. **The ground reshaped.** Heights in an outline and faces, laid before the roads, drawn and
+5. **The look of rock faces**, since 31 December 2026 ([its note](2026-12-31-rock-faces-design.md)): beds, ledges and tones
+   on steep ground, drawn only. What the stage was before is left for the place that needs it:
+   **the ground reshaped.** Heights in an outline and faces, laid before the roads, drawn and
    driven; the cliff under Arco's castle; the lawn before the yard's outbuilding at Torre
    Selichente; driving tests on the made-up hillside.
 
