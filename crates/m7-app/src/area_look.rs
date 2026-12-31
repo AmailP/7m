@@ -1,10 +1,10 @@
 //! How the ground looks in an area, as the places' files of a set say it (`m7_scene::placed::Look`;
 //! docs/superpowers/specs/2026-12-29-ground-look-design.md): the colours of kinds of ground, the green of slopes and
-//! the bare earth of steep ground, each fading in from the area's outline. `road_view` asks it as it colours the
-//! ground. What a colour decides (how much of a hillside a face is, a beach's wet band) stays the code's own colours'.
+//! the bare earth of steep ground, each fading in from the area's outline, and the beds its steep rock is drawn in
+//! (docs/superpowers/specs/2026-12-31-rock-faces-design.md). `road_view` asks it as it draws the ground. What a colour decides (how much of a hillside a face is, a beach's wet band) stays the code's own colours'.
 
 use crate::blend::{mix, smooth01};
-use m7_scene::placed::{Look, Tone};
+use m7_scene::placed::{Beds, Look, Tone};
 use m7_scene::s2cell::{xyz_of_latlon, Cell};
 use m7_scene::s2frame::S2Frame;
 use std::sync::Arc;
@@ -20,12 +20,18 @@ struct Area {
     /// Its file and its label, for the log.
     name: String,
     colours: Colours,
+    beds: Option<Beds>,
     fade: f64,
     /// Latitude and longitude [deg].
     outline: Vec<P2>,
 }
 
-/// The areas of a set that have colours, the largest first: each is laid over those before it.
+/// Whether an entry says how the ground is drawn, beside or in the place of what kind it is.
+pub(crate) fn drawn(l: &Look) -> bool {
+    !l.colours.is_empty() || l.beds.is_some()
+}
+
+/// The areas of a set that have colours or beds, the largest first: each is laid over those before it.
 #[derive(Default)]
 pub(crate) struct Areas {
     all: Vec<Area>,
@@ -201,21 +207,21 @@ pub(crate) fn local(outline: &[P2], frame: &S2Frame) -> Vec<P2> {
 }
 
 impl Areas {
-    /// Those of these files that have colours, each with its file's name. Of two of one size the later file's lies over the
+    /// Those of these files that have colours or beds (`drawn`), each with its file's name. Of two of one size the later file's lies over the
     /// other, and in one file the later entry's.
     pub fn of<'a>(files: impl IntoIterator<Item = (&'a str, &'a [Look])>) -> Areas {
         let mut all: Vec<((i64, &str, usize), Area)> = Vec::new();
         for (file, looks) in files {
-            for (n, l) in looks.iter().enumerate().filter(|l| !l.1.colours.is_empty()) {
+            for (n, l) in looks.iter().enumerate().filter(|l| drawn(l.1)) {
                 let colours = Tone::ALL.map(|t| l.colours.get(&t).map(|c| [c[0], c[1], c[2], 255].map(|v| v as f32 / 255.0)));
                 // (to a square metre: the same outline from another corner is as large)
                 let order = (-size(&l.outline).round() as i64, file, n);
-                all.push((order, Area { name: format!("{file}: {}", l.label), colours, fade: l.fade_m, outline: l.outline.clone() }));
+                all.push((order, Area { name: format!("{file}: {}", l.label), colours, beds: l.beds, fade: l.fade_m, outline: l.outline.clone() }));
             }
         }
         all.sort_by(|a, b| a.0.cmp(&b.0));
         let all: Vec<Area> = all.into_iter().map(|a| a.1).collect();
-        let words: String = all.iter().map(|a| format!("{:?} {:?} {:?} {:?}\n", a.name, a.colours, a.fade, a.outline)).collect();
+        let words: String = all.iter().map(|a| format!("{:?} {:?} {:?} {:?} {:?}\n", a.name, a.colours, a.beds, a.fade, a.outline)).collect();
         let stamp = if all.is_empty() { 0 } else { m7_scene::overrides::checksum(words.as_bytes()).max(1) };
         Areas { all, stamp }
     }
@@ -238,6 +244,7 @@ impl Areas {
 /// An area in a region's metres.
 struct Here {
     colours: Colours,
+    beds: Option<Beds>,
     fade: f64,
     outline: Vec<P2>,
     /// [x0, x1, z0, z1]
@@ -261,7 +268,7 @@ impl AreaLook {
         let here = |a: &Area| {
             let outline = local(&a.outline, frame);
             let bounds = outline.iter().fold([f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY], |b, p| [b[0].min(p[0]), b[1].max(p[0]), b[2].min(p[1]), b[3].max(p[1])]);
-            Here { colours: a.colours, fade: a.fade, grid: Grid::of(&outline, a.fade, bounds), outline, bounds }
+            Here { colours: a.colours, beds: a.beds, fade: a.fade, grid: Grid::of(&outline, a.fade, bounds), outline, bounds }
         };
         AreaLook { all: areas.all.iter().filter(|a| near(&a.outline, home)).map(here).collect(), stamp: areas.stamp, ..Default::default() }
     }
@@ -275,18 +282,32 @@ impl AreaLook {
         self.stamp
     }
 
-    /// The areas that hold the place (x, z) of the frame, and how much of each.
+    /// How the place `p` stands to area `a`; None outside its box.
+    fn stands(&self, a: &Here, p: P2) -> Option<(bool, f64)> {
+        let b = a.bounds;
+        if p[0] < b[0] || p[0] > b[1] || p[1] < b[2] || p[1] > b[3] {
+            return None;
+        }
+        let square = a.grid.square(p)?;
+        #[cfg(test)]
+        self.walked.fetch_add(a.grid.near(square).len(), std::sync::atomic::Ordering::Relaxed);
+        Some(a.grid.stands(&a.outline, square, p))
+    }
+
+    /// The beds of steep rock at the place (x, z) of the frame: those of the smallest area that holds it and has some, whole
+    /// up to its outline, else those of everywhere.
+    #[cfg_attr(not(test), allow(dead_code))] // (the ground is drawn in them by the change after this one)
+    pub fn beds(&self, p: P2) -> Beds {
+        let mut mine = self.all.iter().rev().filter_map(|a| Some((a, a.beds?)));
+        mine.find(|(a, _)| self.stands(a, p).is_some_and(|s| s.0)).map_or(Beds::default(), |(_, b)| b)
+    }
+
+    /// The areas that hold the place (x, z) of the frame and have colours, and how much of each.
     pub fn at(self: &Arc<Self>, p: P2) -> Tint {
         let mut of = Vec::new();
-        for (n, a) in self.all.iter().enumerate() {
-            let b = a.bounds;
-            if p[0] < b[0] || p[0] > b[1] || p[1] < b[2] || p[1] > b[3] {
-                continue;
-            }
-            let Some(square) = a.grid.square(p) else { continue };
-            #[cfg(test)]
-            self.walked.fetch_add(a.grid.near(square).len(), std::sync::atomic::Ordering::Relaxed);
-            let w = share(a.grid.stands(&a.outline, square, p), a.fade);
+        for (n, a) in self.all.iter().enumerate().filter(|a| a.1.colours.iter().any(Option::is_some)) {
+            let Some(stands) = self.stands(a, p) else { continue };
+            let w = share(stands, a.fade);
             if w > 0.0 {
                 of.push((n, w));
             }
@@ -426,6 +447,37 @@ pub(crate) mod tests {
         ] {
             close(rock(&here(&files), 0.0), [1.0; 4], 1e-6);
         }
+    }
+
+    /// An entry of beds alone, their slant telling one from another, with a fade that is the colours' alone.
+    fn bedded(label: &str, slant_deg: f64, half: f64) -> String {
+        entry(label, "", 40.0, &square([0.0; 2], half)).replace("colours: {  }", &format!("beds: (slant_deg: {slant_deg:?})"))
+    }
+
+    #[test]
+    fn the_smallest_area_with_beds_has_the_word() {
+        let (large, small) = (bedded("large", 10.0, 100.0), bedded("small", 20.0, 50.0));
+        let red = entry("red", "\"rock\": \"FF0000\"", 0.0, &square([0.0; 2], 25.0));
+        let m = middle(cell());
+        for all in [[&large, &small, &red], [&red, &small, &large]] {
+            let look = here(&[("a.ron", text(&all.map(String::clone)))]);
+            let slant = |x: f64| look.beds([m[0] + x, m[1]]).slant_deg;
+            // (under the red area, which gives none; in the small one; in the large one; outside all)
+            assert_eq!([0.0, 40.0, 75.0, 101.0].map(slant), [20.0, 20.0, 10.0, 0.0]);
+            assert_eq!(look.beds([m[0] + 5000.0, m[1]]), placed::Beds::default());
+        }
+    }
+
+    #[test]
+    fn beds_do_not_fade_and_give_no_colour() {
+        let look = here(&[("a.ron", text(&[bedded("one", 10.0, 100.0)]))]);
+        let m = middle(cell());
+        for (d, slant) in [(0.01, 10.0), (20.0, 10.0), (-0.01, 0.0)] {
+            assert_eq!(look.beds([m[0] - 100.0 + d, m[1]]).slant_deg, slant, "{d} m inside");
+        }
+        let t = look.at(m);
+        assert!(t.is_none() && t.colour(Tone::Rock, CODE) == CODE);
+        assert!(!look.is_empty());
     }
 
     /// Two fades over each other: the smaller is mixed into what the larger gave.
@@ -571,6 +623,9 @@ pub(crate) mod tests {
         for other in [of("B9B4A9", 40.0, 100.0), of("B9B4A8", 41.0, 100.0), of("B9B4A8", 40.0, 100.5)] {
             assert_ne!(one, other);
         }
+        // (beds are of the look, and one setting told from another)
+        let beds = |slant: f64| areas(&[("a.ron", text(&[bedded("one", slant, 100.0)]))]).stamp();
+        assert!(beds(10.0) == beds(10.0) && beds(10.0) != beds(11.0) && beds(10.0) != 0);
         // None: no look, and one that gives a kind of ground alone.
         let yard = "(drawn_from: \"a test\", look: [(label: \"a yard\", ground: Rock, outline: [(45.0, 10.0), (45.0, 10.1), (45.1, 10.1)])])";
         for none in [areas(&[]), areas(&[("a.ron", yard.to_string())])] {
