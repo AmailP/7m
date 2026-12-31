@@ -726,12 +726,13 @@ They are not tuned: a better line, more or less speed, or the lever change the o
 `mud-pit`, `deep-mud`): eight flat strips 75 m long and 15 m wide, to brake, corner and
 pull away on each ground. The grass is a sandy loam, the mud pit 15 cm of mud on a firm
 bottom, the deep mud has no bottom. Every car gets across the grass, the wet sand and the
-clay (la Peperina on slicks stops in the clay after about 35 m). Dry sand is the
-test: from rest only a 4x4 with the lever in gets going (the soil tables, in ten seconds: la Gipippa 58 m,
-il Camoscio 33 m; la Gipippa with the lever out 9.5 m, la Piera 6 m, the minibus 4 m, la Lepre 2.6 m, the others under 2 m); with the short run-up from the yard la
-Scheggia, la Piera, the minibus and the 4x4 with the lever in get across, the 4x4 with the lever
-out bogs down after about 25 m, la Paciosa after about 14 m, la Peperina at once. Of the six cars driven over it, the mud pit lets only the 4x4
-with the lever in through, its floor dragging (the minibus gets furthest of the others, about 12 m); in the deep mud every car sinks onto its
+clay. Dry sand is the
+test: from rest only a 4x4 with the lever in gets going well (the soil tables, in ten seconds: la Gipippa 55 m,
+il Camoscio 32 m; la Piera 16 m, la Berta and la Gipippa with the lever out 11 m, the others 8 m or less, la Peperina on slicks
+half a metre); with the short run-up from the yard most
+cars get across, but il Camoscio with the lever out bogs down after about 67 m, la Paciosa after 37 m, la Codamozza after 33 m and
+la Peperina on slicks after 14 m. The mud pit lets only the 4x4s
+with the lever in through, il Camoscio with his floor dragging (la Gipippa with the lever out and la Berta get furthest of the others, 30 and 27 m); in the deep mud every car sinks onto its
 floor within a few metres.
 
 **Slope ramps** (`ramp-10` to `ramp-50`, `sand-10` to `sand-30`, `loam-10` to
@@ -742,11 +743,10 @@ Long enough to stop half way up and start again: on the 20 % ramp every car hold
 brake and restarts rolling back less than 10 cm. On concrete every car climbs 10 to 30 %;
 at 40 % the 4x4 with the lever out and la Piera stop part way up (la Scheggia and
 la Paciosa get up touching their floors, la Peperina and the minibus get up); at 50 % only la Scheggia, the minibus
-(its engine's weight is on the driven wheels) and the 4x4 with the lever in get up. On dry sand only a 4x4 with the lever in
-climbs 10 % (the soil tables, from rest: il Camoscio 10 %, la Gipippa 20 %); nothing climbs 30 %. On the loam the
-4x4 with the lever in climbs all three with a run-up (25 % from rest in the soil tables),
-the other cars only 10 %, la Scheggia not even that. La Gipippa climbs 30 % of loam from rest with the lever in,
-10 % with it out (the soil tables).
+(its engine's weight is on the driven wheels) and the 4x4 with the lever in get up. With a run-up, il Camoscio with the lever in and la Gipippa
+get up 10 % of dry sand, and la Gipippa with the lever in up 20 % (from rest, in the soil tables: il Camoscio 15 %, la Gipippa a little
+way up 25 % before she stops); nothing climbs 30 %. Every car climbs 10 % of loam; the 4x4s, la Piera, la Berta and la Scheggia
+20 %, but il Camoscio only with the lever in; at 30 % only the 4x4s with the lever in get up.
 
 **Side slopes** (`camber-15`, `camber-25`): 8 m wide, leaning across at 15 and 25 %,
 twisting in and out over 10 m. Every car crosses both; at 25 % most lift a wheel and la
@@ -759,9 +759,8 @@ the 4x4 with the lever out, la Peperina, la Paciosa and la Berta stop with a dri
 spinning in the air (an open differential sends the drive to the wheel that is free): on
 the 4x4, put the lever in. A little faster they roll through. La Gipippa gets through with the lever in or out.
 
-**Ruts** (`ruts`): two grooves 20 cm deep, 1.44 m apart, in wet loam. The 4x4 and the minibus get
-through, their floors brushing the crown between the ruts; the lower cars beach on the
-crown and stop.
+**Ruts** (`ruts`): two grooves 20 cm deep, 1.44 m apart, in wet loam. La Scheggia, la Peperina, la Piera and il Soffione beach on the
+crown between the ruts and stop; the other cars get through, most with their floors brushing it.
 
 **Steps** (`step-15`, `step-25`): a square step up of 15 or 25 cm, 8 m of flat, a step
 down. Every car gets up both; on the 25 cm step every car but the minibus and the 4x4 with the lever in
@@ -823,24 +822,18 @@ and 2.5 m across at the base, about a metre out from the edge, as a grader leave
 beside a dirt track. On the outside of the tighter bends (under 45 m radius) the windrow
 grows into a berm, 60 cm high on a 6 m base at 24 m radius and tighter, its face packed
 hard. Running off over a windrow costs time and rarely traps a car: run off at 29 km/h,
-turned 20 or 45° off the way, every car gets across in 2.5 to 4.8 s, but for one case:
-la Peperina on slicks at 20° was turned back by the windrow, slid across the track
-and stopped astride the windrow on the other side. Coming back from the land, from rest
-with a run-up of about 25 m, every car gets back over, square on or at 45°; low cars
+turned 20 or 45° off the way, every car gets across in 2.5 to 4.8 s. Coming back from the land, from rest
+with a run-up of about 25 m, every car gets back over, square on or at 45°, on a quarter of the pedal or more; low cars
 scrape their floor on the crest. How it goes depends on the place: the windrows' height
-wanders (about 15 to 39 cm as the ground has them), and so does the land's loose layer,
-on which a spinning wheel digs in: on one stretch several cars only got back at an angle
-on a light throttle. Left astride a windrow, its floor on the crest, the 4x4 (either
-lever), la Piera and la Scheggia drove off where it was tried (la Scheggia in
-27 s), la Lepre and la Scatoletta (4 s), and la Gipippa with the lever in (3 s); la Peperina on either tyres, la Paciosa,
-the minibus, la Gipippa with the lever out, la Zeppa and la Codamozza stayed beached. On a
-slightly lower stretch la Peperina on road tyres got off and la Scheggia did not.
+wanders (about 15 to 39 cm as the ground has them). Left astride a windrow, the floor on its crest, most cars drove off
+within 5 s where it was tried, la Berta in 10 s, la Gipippa with the lever out and il Soffione in 28 s; la Peperina on slicks, la Paciosa
+and la Zeppa stayed beached.
 The windrows have no gaps: R brings a car back onto the way it left (5 s with the clock
 running).
 
 Cutting across the land does not pay: from every leg of the lap to every other leg
-within 80 m of it, il Camoscio with the lever in driving straight across either got stuck
-on the land or a windrow, or missed a station whole (no time).
+within 80 m of it, il Camoscio with the lever in driving straight across got stuck
+on the land, took longer, or missed a station whole (no time).
 
 **What is solid.** The start/finish posts, every tree's trunk and every rock stop a car,
 and so do the spectators' rail and the marshals' hut. The bushes are soft: a car drives
@@ -865,26 +858,27 @@ slows at 1.5 m/s², and takes 18 km/h through the ford and the ruts, 22 km/h ove
 whoops and 25 km/h on the bowl's sand. Every car gets round at that pace with no station
 missed and no penalty, never off the way and with its floor never touching, but for la Zeppa, whose low front apron
 brushes the ground once. Into the
-bowl's sand at 43 km/h every car slides 4 to 5.5 m wide onto the berm and comes back off
-it; at 36 km/h none goes more than 2.3 m off its line. The Trial was driven at 22 km/h
+bowl's sand at 50 km/h the cars slide 5 to 6.5 m wide onto the berm and come back off
+it (la Piera, who does not reach that speed there, stays within 4 m); at 36 km/h none goes more than 2 m off its line. The Trial was driven at 22 km/h
 into the bog and up the climb:
 
 | Car | Careful lap | The Trial | Round the carousel |
 | --- | --- | --- | --- |
-| il Camoscio, lever in | 2:27.8 | 28.9 s | 19.9 s |
-| il Camoscio, lever out | 2:30.3 | 33.4 s | 19.9 s |
-| la Scheggia | 2:27.4 | stuck in the bog | 19.8 s |
-| la Piera | 2:34.9 | stops on the climb | 20.6 s |
-| la Peperina, slicks | 2:25.6 | stuck in the bog | 19.8 s |
-| la Peperina, road tyres | 2:26.5 | 28.1 s, its floor scraping over the top | 19.9 s |
-| la Paciosa | 2:27.7 | stops on the climb | 19.9 s |
-| minibus | 2:30.6 | 30.8 s | 20.2 s |
-| la Gipippa, lever in | 2:26.0 | 28.0 s | 19.9 s |
-| la Gipippa, lever out | 2:27.6 | 28.2 s | 20.0 s |
-| la Lepre | 2:27.1 | 28.6 s | 19.9 s |
-| la Scatoletta | 2:28.3 | 29.2 s | 19.9 s |
-| la Zeppa | 2:26.8 | 28.3 s | 19.9 s |
-| la Codamozza | 2:27.9 | 29.1 s | 19.9 s |
+| il Camoscio, lever in | 2:28.5 | 28.8 s | 19.9 s |
+| il Camoscio, lever out | 2:30.4 | 30.8 s | 19.9 s |
+| la Scheggia | 2:29.5 | stuck in the bog | 19.8 s |
+| la Piera | 2:37.4 | stops on the climb | 20.6 s |
+| la Peperina, slicks | 2:27.0 | 30.8 s | 19.8 s |
+| la Peperina, road tyres | 2:25.9 | 28.1 s | 19.8 s |
+| la Paciosa | 2:27.4 | 28.4 s | 19.9 s |
+| la Berta | 2:29.5 | 29.3 s | 20.0 s |
+| la Gipippa, lever in | 2:25.9 | 28.0 s | 19.9 s |
+| la Gipippa, lever out | 2:26.7 | 28.2 s | 19.9 s |
+| la Lepre | 2:27.1 | 28.0 s | 19.9 s |
+| la Scatoletta | 2:29.0 | 28.7 s | 19.9 s |
+| la Zeppa | 2:25.8 | 27.8 s | 19.9 s |
+| la Codamozza | 2:27.7 | 28.3 s | 19.9 s |
+| il Soffione | 2:25.7 | 27.8 s | 19.8 s |
 
 (The Trial's and the carousel's times run from where the Trial leaves the lap to where it
 is back on it.)

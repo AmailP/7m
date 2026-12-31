@@ -1351,6 +1351,24 @@ more road with anti-lock brakes than with locked wheels (SAE 1999-01-1287,
 pp. 3, 6, 10), more than the 12 to 21 % this
 curve gives a wheel held at 10 to 20 % of slip.
 
+What comes out, in g (a scratch probe, not a test: the highest sideways acceleration on a 30 m circle, clutch down
+and faster and faster; every wheel locked from 50 km/h):
+
+| car | packed gravel | verge | loose gravel | dry grass | sandy loam, deep |
+|---|---|---|---|---|---|
+| la Scheggia | 0.63 / 0.62 | 0.58 / 0.58 | 0.54 / 0.56 | 0.42 / 0.41 | 0.37 / 0.54 |
+| il Camoscio | 0.57 / 0.61 | 0.54 / 0.57 | 0.50 / 0.55 | 0.39 / 0.40 | 0.47 / 0.57 |
+| la Piera | 0.61 / 0.64 | 0.57 / 0.59 | 0.53 / 0.58 | 0.41 / 0.41 | 0.45 / 0.55 |
+| la Peperina, slicks | 0.66 / 0.62 | 0.61 / 0.58 | 0.57 / 0.57 | 0.44 / 0.41 | 0.45 / 0.55 |
+| la Paciosa | 0.57 / 0.60 | 0.53 / 0.56 | 0.49 / 0.55 | 0.39 / 0.39 | 0.47 / 0.56 |
+| la Berta | 0.53 / 0.62 | 0.49 / 0.57 | 0.46 / 0.56 | 0.36 / 0.40 | 0.45 / 0.56 |
+| la Gipippa | 0.59 / 0.64 | 0.55 / 0.59 | 0.52 / 0.58 | 0.42 / 0.42 | 0.48 / 0.57 |
+| la Lepre | 0.59 / 0.61 | 0.55 / 0.56 | 0.51 / 0.55 | 0.40 / 0.40 | 0.47 / 0.56 |
+| la Scatoletta | 0.58 / 0.61 | 0.54 / 0.56 | 0.50 / 0.55 | 0.40 / 0.40 | 0.47 / 0.56 |
+| la Zeppa | 0.58 / 0.59 | 0.54 / 0.55 | 0.50 / 0.54 | 0.39 / 0.39 | 0.46 / 0.56 |
+| la Codamozza | 0.56 / 0.60 | 0.53 / 0.56 | 0.49 / 0.55 | 0.39 / 0.39 | 0.46 / 0.57 |
+| il Soffione | 0.59 / 0.61 | 0.56 / 0.56 | 0.52 / 0.55 | 0.41 / 0.39 | 0.46 / 0.56 |
+
 *A dry beach is loose only on top.* 5 cm of the dry sand (`terrain::BEACH_DRY`) over a
 rigid bottom, wherever the cover is `Sand`; the wet beach stays the LETE sand, without a
 bottom. A design choice: on dry sand without a bottom hardly a car pulls away (the
@@ -1379,7 +1397,7 @@ front ones' ruts.
 
 What comes out on the 5 cm (metres in 8 s of half gas from rest, first gear, by `m7-scene`'s `tests/beach.rs`,
 which holds that every car gets going, again after its wheels have spun too; bend, stop from 50 km/h and
-drag in g, from a scratch probe, not a test):
+drag in g, the probe above):
 
 | car | flat | up 5 % | up 10 % | bend | wheels locked | drag at 10, 30, 60 km/h |
 |---|---|---|---|---|---|---|
@@ -1394,6 +1412,7 @@ drag in g, from a scratch probe, not a test):
 | la Scatoletta | 38.3 | 28.8 | 16.7 | 0.35 | 0.63 | 0.10, 0.17, 0.33 |
 | la Zeppa | 29.2 | 25.7 | 15.8 | 0.34 | 0.63 | 0.09, 0.15, 0.31 |
 | la Codamozza | 40.0 | 29.6 | 16.8 | 0.36 | 0.62 | 0.09, 0.16, 0.33 |
+| il Soffione | 39.0 | 31.2 | 20.3 | 0.36 | 0.62 | 0.09, 0.15, 0.28 |
 
 Up 10 % la Scheggia hardly moves.
 
@@ -1446,34 +1465,52 @@ of one driven wheel is largest near 20-30 % slip, little more than what a
 2WD car's undriven wheels need (0.11-0.16 each): most 2WD cars on the deep dry sand get 3 to 16
 metres in ten seconds on the flat, the car's own figures agreeing (−2 to +5 %).
 
-Climbing from rest (best of a driver feathering the throttle against wheelspin and
-three fixed throttles, 1st gear, 3 m in 10 s counts):
-
-| ground | la Scheggia | il Camoscio, lever out | il Camoscio, lever in | la Piera | la Peperina, slicks | la Peperina, road tyres | la Paciosa | la Gipippa, lever out | la Gipippa, lever in |
-|---|---|---|---|---|---|---|---|---|---|
-| dry sand | nothing (figures: −1 %) | nothing (−1 %) | 10 % (8 %) | flat only, 5.9 m (0 %) | nothing (−4 %) | nothing (1 %) | nothing (−3 %) | 5 % (3 %) | 20 % (16 %) |
-| wet sand | 10 % (16 %) | 15 % (22 %) | 30 %, the steepest tried (41 %) | 15 % (21 %) | 5 % (17 %) | 15 % (21 %) | 10 % (15 %) | 20 % (21 %) | 30 % (43 %) |
-| sandy loam | 5 % (12 %) | 10 % (16 %) | 25 % (33 %) | 15 % (16 %) | 5 % (11 %) | 5 % (16 %) | 5 % (10 %) | 10 % (17 %) | 30 % (36 %) |
-
-In brackets what the car's figures say: the best steady balance over slip of its driven
+Climbing from rest: the steepest grade on which the best of a driver feathering the throttle against wheelspin and
+three fixed throttles, 1st gear, gets 3 m up in 10 s. In brackets what the car's figures say: the best steady balance over slip of its driven
 wheels' traction against every wheel's motion resistance at its static loads (the same
-model's steady state, not a published figure). On the flat, metres in 10 s from rest:
+model's steady state, not a published figure). 30 % is the steepest tried.
 
-| ground | la Scheggia | il Camoscio, lever out | il Camoscio, lever in | la Piera | la Peperina, slicks | la Peperina, road tyres | la Paciosa | la Gipippa, lever out | la Gipippa, lever in |
-|---|---|---|---|---|---|---|---|---|---|
-| dry sand | 0.2 | 1.4 | 33 | 5.9 | 0.1 | 0.9 | 0.4 | 9.5 | 58 |
-| wet sand | 45 | 59 | 68 | 56 | 56 | 76 | 63 | 87 | 102 |
-| sandy loam | 29 | 46 | 66 | 50 | 9.3 | 44 | 27 | 68 | 99 |
-| wet sandy loam | 13 | 23 | 63 | 28 | 4.1 | 22 | 11 | 50 | 94 |
-| clayey soil | 0.2 | 4.7 | 40 | 9.6 | 0.1 | 4.2 | 0.9 | 8.4 | 55 |
-| mud, deep | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| mud 15 cm on firm ground | 0 | 0.2 | 31 | 0.1 | 0 | 0.1 | 0.1 | 0.4 | 47 |
+| car | dry sand | wet sand | sandy loam |
+|---|---|---|---|
+| la Scheggia | flat only (1 %) | 20 % (24 %) | 10 % (19 %) |
+| il Camoscio, lever out | flat only (1 %) | 15 % (26 %) | 10 % (19 %) |
+| il Camoscio, lever in | 15 % (11 %) | 30 % (48 %) | 25 % (38 %) |
+| la Piera | 5 % (2 %) | 25 % (28 %) | 20 % (22 %) |
+| la Peperina, slicks | nothing (−2 %) | 15 % (25 %) | 10 % (18 %) |
+| la Peperina, road tyres | flat only (4 %) | 20 % (28 %) | 15 % (22 %) |
+| la Paciosa | flat only (−1 %) | 15 % (20 %) | 10 % (15 %) |
+| la Berta | 5 % (2 %) | 20 % (25 %) | 20 % (19 %) |
+| la Gipippa, lever out | 5 % (5 %) | 25 % (25 %) | 15 % (20 %) |
+| la Gipippa, lever in | 25 % (19 %) | 30 % (50 %) | 30 % (42 %) |
+| la Lepre | flat only (2 %) | 20 % (26 %) | 15 % (20 %) |
+| la Scatoletta | flat only (2 %) | 20 % (28 %) | 10 % (21 %) |
+| la Zeppa | flat only (0 %) | 15 % (21 %) | 15 % (15 %) |
+| la Codamozza | flat only (0 %) | 15 % (26 %) | 10 % (19 %) |
+| il Soffione | flat only (0 %) | 20 % (22 %) | 15 % (16 %) |
 
-In deep mud no car moves: the cars rest on their floors. La Peperina on its slicks
-is the worst of all off the road (no grooves, the heaviest wheel loads of the
-front-drive cars); on the road car's tyres it does about as well as il Camoscio with the
-lever out. La Paciosa, rear-driven on road tyres, does about as la Scheggia on the
-loams and better on wet sand, and bogs down on the dry sand. An open differential spins the wheel in the mud and leaves the one on firm
+On the flat, metres in 10 s from rest:
+
+| car | dry sand | wet sand | sandy loam | wet sandy loam | clayey soil | mud 15 cm on firm ground |
+|---|---|---|---|---|---|---|
+| la Scheggia | 6.4 | 92 | 58 | 44 | 4.3 | 0.0 |
+| il Camoscio, lever out | 3.6 | 61 | 52 | 33 | 13 | 0.3 |
+| il Camoscio, lever in | 32 | 68 | 68 | 65 | 48 | 38 |
+| la Piera | 16 | 56 | 55 | 52 | 26 | 0.2 |
+| la Peperina, slicks | 0.5 | 82 | 54 | 24 | 3.0 | 0.0 |
+| la Peperina, road tyres | 6.3 | 94 | 70 | 54 | 8.4 | 0.2 |
+| la Paciosa | 4.0 | 80 | 52 | 26 | 3.9 | 0.2 |
+| la Berta | 11 | 64 | 59 | 38 | 7.9 | 0.4 |
+| la Gipippa, lever out | 11 | 92 | 80 | 59 | 19 | 1.8 |
+| la Gipippa, lever in | 55 | 104 | 102 | 99 | 63 | 55 |
+| la Lepre | 8.1 | 92 | 59 | 35 | 7.9 | 0.3 |
+| la Scatoletta | 6.5 | 73 | 60 | 37 | 6.6 | 0.2 |
+| la Zeppa | 6.2 | 84 | 61 | 32 | 4.8 | 0.2 |
+| la Codamozza | 3.2 | 79 | 51 | 26 | 6.2 | 0.3 |
+| il Soffione | 6.6 | 77 | 67 | 39 | 7.7 | 0.2 |
+
+In deep mud no car moves: the cars rest on their floors. La Peperina on her slicks
+is the worst of all on soft sand (no grooves, the heaviest wheel loads of the
+front-drive cars); on road tyres she gets about as far there as la Scheggia. An open differential spins the wheel in the mud and leaves the one on firm
 ground standing; on soft sand it spins the lighter side's wheels, which dig in, unless
 the driver feathers the throttle.
 
@@ -2509,57 +2546,52 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   measured on the lap's line, slowing at 1.5 m/s², 5 m/s through the ford and the ruts, 6
   over the whoops, 7 on the bowl's sand) holds its speed feathering the throttle against
   wheelspin (`drive`: no more throttle once the fastest rim runs 10 % plus 0.5 m/s ahead
-  of the car; from the pull-away on the land, where la Scheggia moves off on 0.15 of
-  throttle and not on a quarter, and from the minibus, whose inner rear wheel spun its tail
-  wide round the carousel at the training tests' 25 %). Every car's lap
+  of the car, a choice; at the training tests' 25 % the minibus's inner rear wheel spun her tail
+  wide round the carousel). Every car's lap
   (`a_fair_lap_for_every_car`, all of it asserted): no station missed, no penalty,
   never off the way, the floor never touching (la Zeppa's front apron brushes the ground once), never all four wheels off the ground;
   the most off the line
-  1.0 to 1.9 m:
+  1.0 to 1.7 m:
 
   | Car | Careful lap | The Trial | The carousel |
   | --- | --- | --- | --- |
-  | il Camoscio, lever in | 2:27.8 | 28.9 s (+9.0 s) | 19.9 s |
-  | il Camoscio, lever out | 2:30.3 | 33.4 s (+13.5 s) | 19.9 s |
-  | la Scheggia | 2:27.4 | stuck in the bog | 19.8 s |
-  | la Piera | 2:34.9 | stops on the climb | 20.6 s |
-  | la Peperina, slicks | 2:25.6 | stuck in the bog | 19.8 s |
-  | la Peperina, road tyres | 2:26.5 | 28.1 s (+8.3 s) | 19.9 s |
-  | la Paciosa | 2:27.7 | stops on the climb | 19.9 s |
-  | la Berta | 2:30.6 | 30.8 s (+10.7 s) | 20.2 s |
-  | la Lepre | 2:27.1 | 28.6 s (+8.8 s) | 19.9 s |
-  | la Scatoletta | 2:28.3 | 29.2 s (+9.3 s) | 19.9 s |
-  | la Zeppa | 2:26.8 | 28.3 s (+8.4 s) | 19.9 s |
-  | la Codamozza | 2:27.9 | 29.1 s (+9.2 s) | 19.9 s |
+  | il Camoscio, lever in | 2:28.5 | 28.8 s (+8.9 s) | 19.9 s |
+  | il Camoscio, lever out | 2:30.4 | 30.8 s (+10.9 s) | 19.9 s |
+  | la Scheggia | 2:29.5 | stuck in the bog | 19.8 s |
+  | la Piera | 2:37.4 | stops on the climb | 20.6 s |
+  | la Peperina, slicks | 2:27.0 | 30.8 s (+11.0 s) | 19.8 s |
+  | la Peperina, road tyres | 2:25.9 | 28.1 s (+8.3 s) | 19.8 s |
+  | la Paciosa | 2:27.4 | 28.4 s (+8.5 s) | 19.9 s |
+  | la Berta | 2:29.5 | 29.3 s (+9.3 s) | 20.0 s |
+  | la Gipippa, lever in | 2:25.9 | 28.0 s (+8.1 s) | 19.9 s |
+  | la Gipippa, lever out | 2:26.7 | 28.2 s (+8.3 s) | 19.9 s |
+  | la Lepre | 2:27.1 | 28.0 s (+8.1 s) | 19.9 s |
+  | la Scatoletta | 2:29.0 | 28.7 s (+8.8 s) | 19.9 s |
+  | la Zeppa | 2:25.8 | 27.8 s (+7.9 s) | 19.9 s |
+  | la Codamozza | 2:27.7 | 28.3 s (+8.4 s) | 19.9 s |
+  | il Soffione | 2:25.7 | 27.8 s (+7.9 s) | 19.8 s |
 
   The Trial's driver (`TRIAL_PACE`, choices) asks 6 m/s into the bog and up the climb and
   4 down; the Trial's and the carousel's times run from the fork to the join. Over the
-  Trial every car that gets through touches its floor (la Peperina on road tyres
-  for 1.46 s, la Zeppa for 0.71 s, the others for at most 0.24 s). Too fast into the bowl
-  (`the_bowls_berm_gives_a_car_back`, the careful lap with the sand asked at 10 and
-  12 m/s): at 10 m/s no car goes more than 2.3 m off its line or off the way; at 12 m/s
-  every car slides 4.0 to 5.5 m wide onto the berm, off the way for up to 1.9 s (the
-  minibus), and comes back; none is left on it.
+  Trial every car that gets through but la Gipippa touches her floor (la Peperina
+  for 2.5 s on slicks and 1.4 s on road tyres, il Soffione for 1.4 s, la Paciosa for 1.1 s, la Zeppa for 0.7 s, the others for at most 0.24 s). Too fast into the bowl
+  (`the_bowls_berm_gives_a_car_back`, the careful lap with the sand asked at 10, 12 and
+  14 m/s): at 10 m/s no car goes more than 1.8 m off its line; at 12 they hold the bend within 3.7 m; at 14 m/s
+  they slide 4.9 to 6.4 m wide onto the berm, off the way for up to 1.0 s, and
+  come back; la Piera, who goes no faster than some 13 m/s there, stays within 3.6 m. None is left on it.
 - **Windrows driven** (`course_tests.rs`, all eight rows, beside the first straight of
   the lap that is lined both sides, level within 3 %, clear of the ford, the whoops and
   the ruts and with open land beside it: at 629 m, the windrow 0.33 m there; the place
   is pinned in the test, so a move of it is reported). Running off
-  at 8 m/s turned 20 and 45° off the way, every car gets across in 2.5 to 4.8 s but one,
-  a MISS pinned in the test: la Peperina on slicks at 20° is turned back by the
-  windrow, slides across the track and stops astride the windrow on the other side.
+  at 8 m/s turned 20 and 45° off the way, every car gets across in 2.5 to 4.8 s.
   Back from the land from rest, about 25 m from the windrow's foot, square on and at
   45°, on 0.15 to full throttle (`windrows_are_crossed_and_climbed`): every car gets
-  back both ways, most on any throttle from a quarter up (0.15 is often too little; la
-  Scheggia at 45° only up to a quarter). Low cars scrape (la Paciosa with 65 kN on its
-  floor square on). Left astride a windrow's crest, its floor on it
-  (`a_car_left_on_a_windrow_gets_off`, `BEACHED_ASTRIDE`): the 4x4 with either lever and
-  la Piera get off in 2.6 to 3.7 s, la Scheggia in 27 s; la Peperina on
-  either tyres, la Paciosa, the minibus, la Gipippa with the lever out, la Zeppa and la Codamozza stay beached; la Lepre and la
-  Scatoletta get off in about 4 s. It goes by the place: before the
-  trees were moved back from the ways the test stood at 901 m (0.31 m), where la
-  Scheggia, la Peperina on slicks and la Paciosa stayed beached, la Peperina
-  on road tyres got off, and several cars only climbed back at 45° on a light throttle,
-  more throttle digging the driven wheels into the land's loose layer. The windrows'
+  back both ways on a quarter of throttle or more (0.15 is too little for la Piera and la Peperina at
+  45°). Low cars scrape (la Paciosa with 61 kN on her
+  floor square on). Left astride a windrow's crest, the floor on it
+  (`a_car_left_on_a_windrow_gets_off`, `BEACHED_ASTRIDE`): most cars get off in 2.5 to 4.4 s,
+  la Berta in 10 s, la Gipippa with the lever out and il Soffione in 28 s; la Peperina on
+  slicks, la Paciosa and la Zeppa stay beached. The windrows'
   crests as the field has them stand at 71 to 100 % of their height, by where its 1 m
   cells' nodes fall across the 2.5 m base: with `ROW_VARY`, about 0.15 to 0.39 m. No
   careful lap leaves a car on one; R brings it back.
@@ -2568,8 +2600,7 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   the 4x4 with the lever in on the way at the careful pace and straight across the land
   at 6, 9, 12 and 15 m/s where no station lies on the stretch cut off, at 6 and 12 m/s
   where one does. Every cut lap either takes no less time than the lap on the way, with
-  its penalties, or misses a station whole and has no time; the cuts that got across all
-  missed a station, the rest stuck on the land or a windrow. No cut pays.
+  its penalties, or misses a station whole and has no time; the rest stuck on the land. No cut pays.
 - **What is solid** (`Circuit::solids`, appended to the lot's obstacles after every
   earlier one, so their indices are kept). The start/finish posts, every tree's and
   pine's trunk (a circle of 0.03 of its height plus 8 cm) and every rock (a circle of
@@ -2862,11 +2893,9 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   Past the places' bounds the land is the lot's outer grass (rigid, flat) as before. The
   station flags and the start/finish banner are scenery only (the posts are obstacles).
   A station's line is crossed either way (a car driving the loop backwards is caught by
-  the stations it then misses whole). On the loose land a spinning wheel digs in: in
-  places a car pulls away there only on a light throttle, and a player on a full pedal
-  stands digging. Four cars at one place, three at another, stay beached astride a
-  windrow's crest and need R, and la Peperina on slicks run off at a shallow
-  angle ended astride the far windrow. The shape the field is cut from jumps by up to
+  the stations it then misses whole). On the loose land a spinning wheel digs in, down to the firm
+  bed. Three cars stay beached astride a
+  windrow's crest and need R. The shape the field is cut from jumps by up to
   about a centimetre on the inside of the tight bends (the nearest point of a way's 1 m
   polyline; `ground_is_continuous`): the ground itself has no step, a facet lies a
   centimetre off. No test drives the lap on a full throttle as a player might. The
