@@ -626,6 +626,10 @@ pub(crate) fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Ti
         wv.mats = Some(Mats::new(&mut materials, setts, &mut images));
     }
     let mats = wv.mats.as_ref().unwrap();
+    let edges = crate::leaves_view::edges(preset);
+    if materials.get(&mats.leaves).is_some_and(|m| m.alpha_mode != edges) {
+        materials.get_mut(&mats.leaves).unwrap().alpha_mode = edges;
+    }
     // (Loaded round one place, the first car's as shown or a held one.)
     let ([x, _, z], _) = crate::view_place::at(place.as_deref(), &rewind, &sim.0);
     let p = [x, z];

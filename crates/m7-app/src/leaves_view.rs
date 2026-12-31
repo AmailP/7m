@@ -150,7 +150,8 @@ fn levels(wide: usize) -> Vec<(usize, usize, Vec<[f32; 4]>)> {
 
 fn image() -> Image {
     let levels = levels(WIDE);
-    let bytes = |px: &[[f32; 4]]| px.iter().flat_map(|p| p.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8)).collect::<Vec<u8>>();
+    // (how much is leaf goes from none to all close about a half: under `AlphaToCoverage` the engine's shadows take all over 0.05)
+    let bytes = |px: &[[f32; 4]]| px.iter().flat_map(|p| [p[0], p[1], p[2], 8.0 * (p[3] - 0.5) + 0.5].map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8)).collect::<Vec<u8>>();
     let size = Extent3d { width: WIDE as u32, height: WIDE as u32 / 2, depth_or_array_layers: 1 };
     let mut im = Image::new(size, TextureDimension::D2, bytes(&levels[0].2), TextureFormat::Rgba8UnormSrgb, RenderAssetUsages::RENDER_WORLD);
     im.texture_descriptor.mip_level_count = levels.len() as u32;
@@ -166,11 +167,23 @@ fn image() -> Image {
     im
 }
 
+/// How the leaves' edges are cut: smoothed with every other edge where the camera smooths them, and hard where it does not (there the
+/// engine draws `AlphaToCoverage` leaves black and glaring).
+pub(crate) fn edges(preset: crate::quality::Preset) -> AlphaMode {
+    if preset.msaa() == Msaa::Off {
+        AlphaMode::Mask(0.5)
+    } else {
+        AlphaMode::AlphaToCoverage
+    }
+}
+
 pub(crate) fn material(images: &mut Assets<Image>) -> StandardMaterial {
     StandardMaterial {
         base_color: Color::WHITE,
         base_color_texture: Some(images.add(image())),
         perceptual_roughness: 0.9,
+        // (little sheen: a panel seen along its face towards the sun is all of one angle, and would shine white as no canopy does)
+        reflectance: 0.1,
         alpha_mode: AlphaMode::Mask(0.5),
         cull_mode: None,
         double_sided: true,
@@ -232,6 +245,14 @@ mod tests {
             }
         }
         assert!(crate::stream::surface(LAYER_LEAVES) == crate::stream::Surface::Leaves && crate::stream::layer_group(LAYER_LEAVES) == LAYER_LEAVES);
+    }
+
+    #[test]
+    fn edges_are_smoothed_where_the_camera_smooths_them() {
+        for p in Preset::ALL {
+            assert_eq!(edges(p) == AlphaMode::Mask(0.5), p.msaa() == Msaa::Off);
+        }
+        assert_eq!(edges(Preset::Low), AlphaMode::Mask(0.5));
     }
 
     #[test]

@@ -5402,8 +5402,8 @@ const VINE_TINTS: [[f32; 4]; 4] = [[0.96, 0.96, 0.92, 1.0], [0.84, 0.92, 0.84, 1
 /// A bay of a pergola, [m] along its row, up and to its right (`at` places them), as high as `h`; `k` says how it differs from
 /// others. The figures are `m7_scene::format::BAYS`'s. Estimates by eye: a post of 5.5 cm, four stems, how the leaves lie.
 ///
-/// The leaves are sheets with a stretch of `leaves_view`'s picture on them, in a mesh of their own: one on the arms, which goes
-/// over into one that hangs from their ends, and but for `low` a second one under it, so that one leaf is seen past another.
+/// The leaves are panels with a stretch of `leaves_view`'s picture on them, in a mesh of their own: each lies on an arm and goes over
+/// into one that hangs from its end. They are twisted, each another way: seen along the arms, leaves in one plane shrink to stripes.
 fn pergola(b: &mut MeshBuilder, at: impl Fn(Vec3) -> Vec3, single: bool, h: f32, k: i64) {
     use crate::leaves_view::{ARM, SPAN};
     const HALF: f32 = m7_scene::format::BAYS[0][0] as f32 / 2.0;
@@ -5443,38 +5443,46 @@ fn pergola(b: &mut MeshBuilder, at: impl Fn(Vec3) -> Vec3, single: bool, h: f32,
         }
     }
     let leaves = &mut **b.leaves.get_or_insert_with(|| Box::new(MeshBuilder::new()));
-    let mut quad = |colour: [f32; 4], c: [(Vec3, [f32; 2]); 4]| {
+    let mut face = |colour: [f32; 4], c: [(Vec3, [f32; 2]); 3]| {
         leaves.colour = colour;
-        for t in [[0, 1, 2], [0, 2, 3]] {
-            let had = leaves.pos.len();
-            leaves.tri(at(c[t[0]].0), at(c[t[1]].0), at(c[t[2]].0), None);
-            // (one of no size is left out)
-            if leaves.pos.len() > had {
-                leaves.uv.extend(t.map(|i| c[i].1));
-            }
+        let had = leaves.pos.len();
+        leaves.tri(at(c[0].0), at(c[1].0), at(c[2].0), None);
+        // (one of no size is left out)
+        if leaves.pos.len() > had {
+            leaves.uv.extend(c.map(|c| c.1));
         }
     };
-    for (&out, arm) in arms.iter().zip(0..) {
+    // Panels side by side along the row, each over a part of the next.
+    let (panels, half, twist): (i64, f32, [f32; 2]) = if low { (1, HALF, [0.10, 0.10]) } else { (3, 1.05, [0.42, 0.24]) };
+    for (&out, arm) in arms.iter().zip(0i64..) {
+        // The arm's way outwards, and what stands on it.
         let (rise, long) = (h - HEEL, out.hypot(h - HEEL));
-        // (`s` from the heel to the arm's end, `off` the arm's plane upwards)
-        let on = |x: f32, s: f32, off: f32| v(x, HEEL + s * rise + off * out.abs() / long, s * out - off * rise / long * out.signum());
-        for layer in 0..if low { 1 } else { 2 } {
-            let chance = |n: i64| chance(100 + 40 * arm + 20 * layer + n);
+        let (e, n) = (v(0.0, rise, out) / long, v(0.0, out.abs(), -rise * out.signum()) / long);
+        for c in 0..panels {
+            let chance = |n: i64| chance(100 + 40 * arm + 9 * c + n);
             // (from where in the picture, and which way round)
             let (from, way) = (chance(0), if chance(1) < 0.5 { 1.0 } else { -1.0 });
             let place = |x: f32, m: f32| [from + way * x / SPAN[0], m / SPAN[1]];
-            let under = -0.24 * layer as f32;
-            // (the sheet sags or bulges by its middle, not at its ends, where the next bay's begins)
-            let off = |x: f32, n: i64| under + if x == 0.0 { 0.22 * (chance(n) - 0.5) } else { 0.0 };
-            let tint = shade(VINE_TINTS[(chance(2) * 4.0) as usize % 4], if layer == 0 { 1.0 } else { 0.8 });
-            let xs: &[f32] = if low { &[-HALF, HALF] } else { &[-HALF, 0.0, HALF] };
-            for w in xs.windows(2) {
-                let [heel, end] = [(0.0, 3, 0.0), (1.0, 4, ARM)].map(|(s, n, m)| [w[0], w[1]].map(|x| (on(x, s, off(x, n)), place(x, m))));
-                quad(tint, [heel[0], heel[1], end[1], end[0]]);
-                if layer == 0 {
-                    let tip = end.map(|(p, [u, _])| (p - v(0.0, SPAN[1] - ARM, 0.12 * out.signum()), [u, 1.0]));
-                    quad(tint, [end[0], end[1], tip[1], tip[0]]);
-                }
+            // One side of a panel stands over the arm's plane and the other under it, by turns; at its end less, and at times the
+            // other way round.
+            let side = if (c + arm) % 2 == 0 { 1.0 } else { -1.0 };
+            let up = [side * twist[0] * (0.45 + 0.55 * chance(2)), side * twist[1] * (1.6 * chance(3) - 0.6)];
+            let mid = if panels == 1 { 0.0 } else { (HALF - half) * (2.0 * c as f32 / (panels - 1) as f32 - 1.0) };
+            let tint = shade(VINE_TINTS[(chance(4) * 4.0) as usize % 4], 0.88 + 0.12 * chance(5));
+            // Where a panel goes over, each of its corners at another place: in one line along the row, the fold is a ruled edge of
+            // the shadow on the ground. What hangs from there comes to a point and leans well out, by another angle on every panel:
+            // under a high sun its leaves then end the shadow, not the fold.
+            let short = [0.5 * chance(7), 0.5 * chance(8)];
+            let lean = 0.4 + 0.3 * chance(6);
+            let [l, r] = [(-1.0, short[0]), (1.0, short[1])].map(|(k, short)| {
+                let on = |s: f32, off: f32, m: f32| (v(mid + k * half, HEEL, 0.0) + e * s + n * (k * off), place(k * half, m));
+                [on(0.0, up[0], 0.0), on(long - short, up[1], ARM - short)]
+            });
+            let t = 0.2 + 0.6 * chance(2);
+            let drop = SPAN[1] - ARM + short[0] + (short[1] - short[0]) * t;
+            let tip = (l[1].0.lerp(r[1].0, t) - v(0.0, 0.85 * drop, -lean * drop * out.signum()), place((2.0 * t - 1.0) * half, SPAN[1]));
+            for t in [[l[0], r[0], r[1]], [l[0], r[1], l[1]], [l[1], r[1], tip]] {
+                face(tint, t);
             }
         }
     }
@@ -5987,7 +5995,7 @@ mod tree_model_tests {
     }
 
     /// A bay's leaves go 2.5 m each way along its row, rise with it, and lie out to the arms' ends: to both sides of a double
-    /// pergola, to the right alone of a single one; from there shoots hang. Its posts stand in the row.
+    /// pergola, to the right alone of a single one; from there shoots hang and lean out, up to 0.75 m farther. Its posts stand in the row.
     #[test]
     fn a_bay_lies_along_its_row() {
         for (kind, out, top) in [(10, [-1.75f32, 1.75], 2.125f32), (11, [0.0, 1.99], 1.83)] {
@@ -6002,7 +6010,10 @@ mod tree_model_tests {
                     let what = format!("kind {kind}, row at {turn}, low {low}: {:?} {:?} {:?}", ends(&l, 0), ends(&l, 1), ends(&l, 2));
                     let near = |a: [f32; 2], b: [f32; 2], by: f32| (a[0] - b[0]).abs() < by && (a[1] - b[1]).abs() < by;
                     // (a second layer lies up to 0.3 m under the first; a bay is up to 5 % higher or lower than another)
-                    assert!(near(ends(&l, 0), [-2.5, 2.5], 2e-3) && near(ends(&l, 2), out, 0.35), "{what}");
+                    assert!(near(ends(&l, 0), [-2.5, 2.5], 2e-3), "{what}");
+                    for (reach, arm) in ends(&l, 2).into_iter().zip(out) {
+                        assert!(if arm == 0.0 { reach.abs() < 0.35 } else { (-0.35..0.75).contains(&((reach - arm) * arm.signum())) }, "{what}");
+                    }
                     assert!((ends(&l, 1)[1] - top).abs() < 0.25 && (0.4..1.0).contains(&ends(&l, 1)[0]), "{what}");
                     assert!((ends(&w, 1)[1] - top).abs() < 0.06 * top && (-0.2..0.0).contains(&ends(&w, 1)[0]), "{what}");
                     assert!(near(ends(&w, 2), if low { [0.0, 0.0] } else { out }, 0.12), "{what}: the wood {:?}", ends(&w, 2));
@@ -6024,7 +6035,7 @@ mod tree_model_tests {
                 assert_eq!(v, [0.0, 1.0]);
                 let tris = (wood.pos.len() + leaves.pos.len()) / 3;
                 assert!(!low || tris as f64 / (long * apart) <= 16.0 / 27.5, "kind {kind}: {tris}");
-                assert!(tris <= 50, "kind {kind}: {tris}");
+                assert!(tris <= 36, "kind {kind}: {tris}");
             }
         }
     }

@@ -1462,6 +1462,9 @@ impl Ring {
 /// wine sector (2009) has single ones in the hillside vineyards and mostly double ones on the valley floor, and gives no slope. Of
 /// the vineyards round Arco three quarters of the land is flatter.
 const LEVEL_VINES: f64 = 0.05;
+/// No bay stands where the ground along it is steeper than this [rise over run], or lies farther than this [m] off the line between
+/// its ends by its middle. By eye: each leaves 97 in 100 of the single bays round Arco, and nearly every double one.
+const OVER_A_BANK: [f64; 2] = [0.4, 0.25];
 
 /// A field that lies in more than one brick is judged by its ground this near the lines between them [m]: all of it that each of
 /// them has, which is [`super::MARGIN`] past its own line (64 m) but for the last nodes. (Assumed: that no field lies in three bricks,
@@ -1696,7 +1699,11 @@ pub fn trees(frame: &S2Frame, map: &Brick, tops: &[Top], land: &Land, roads: &Ro
             if !met.insert((i, k)) || cover.at(of[0][0], of[0][1]) != Cover::Vineyard || !of.iter().all(|p| holds(*p)) {
                 return;
             }
-            let [Some(_), Some(a), Some(z)] = of.map(|p| clear(p, 2.0)) else { return };
+            let [Some(y), Some(a), Some(z)] = of.map(|p| clear(p, 2.0)) else { return };
+            // (over a bank's edge a row has a gap)
+            if ((z - a) / long).abs() > OVER_A_BANK[0] || (y - 0.5 * (a + z)).abs() > OVER_A_BANK[1] {
+                return;
+            }
             // (right of the way u lies [-u1, u0]: a single one's arm hangs out downhill)
             let way = if single && up[1] * u[0] - up[0] * u[1] > 0.0 { -1.0 } else { 1.0 };
             let row = [u[0], (z - a) / long, u[1]].map(|v| (way * v) as f32);

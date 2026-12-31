@@ -183,7 +183,7 @@ pub(crate) mod tests {
             let map = Brick { land: vec![Land { kind: land::ORCHARD, tags, rings: vec![ring.to_vec()] }], ..Default::default() };
             let root = crate::world_folders::set_of(if vines { "slope-vines" } else { "slope-orchard" }, map, crate::made::ground(cell(), |p| Some(80.0 + 0.3 * (p[0] - m[0])), |_| 0.0, |_| None));
             let b = crate::brick_pictures::Pictures::open_uncached(&root).unwrap();
-            let c = b.frame.cell(m[0], m[1], crate::world_bake::CHUNK_LEVEL);
+            let c = b.frame.cell(m[0], m[1], crate::world_bricks::CHUNK_LEVEL);
             let o = b.chunk(c, m7_scene::picture::Kind::ChunkFull).unwrap();
             let origin = crate::world_bake::build_origin(&b.frame, c);
             // (the picture reaches past the field, over wild ground)

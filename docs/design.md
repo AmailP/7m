@@ -4125,11 +4125,14 @@ reach of the side roads).
     How it is drawn (`road_view::pergola`, `leaves_view.rs`): a post, two arms or one, four stems, and leaves. The first tries were solid sheets, which looked like green
     panels, and then clumps of faces. The leaves are now a picture painted in code, as the setts' pattern is: 5 m of canopy, 1024 by 512 texels, with leaves of 11 to 19 cm in six
     greens, canes, gaps, and shoots that hang from the arms' ends. Between the leaves it is seen through (the engine's mask, no shader of ours), in the shadows too. A bay shows some
-    stretch of it, some way round, on two layers near and one lighter, and is up to 5 % higher or lower than its neighbours. A leaf is about twice a vine's, or none would
+    stretch of it, some way round, on three panels an arm near and one lighter, and is up to 5 % higher or lower than its neighbours. The panels are twisted, each
+    another way: seen along the arms, leaves in one plane shrink to stripes. Each goes over into its hanging shoots at a place of its own and aslant, and the shoots lean out
+    to a point, so that leaves end the shadow on the ground and not one straight fold. Where the camera smooths edges the leaves' are smoothed too, or they flicker as one drives.
+    No bay stands on ground steeper than 40 % along its row, or with its middle more than 25 cm off the line between its ends: a row has a gap at a bank's edge. A leaf is about twice a vine's, or none would
     be seen from a car. Somewhat under a quarter of the picture is leaf, and each of its smaller copies has as much (the smallest more), or fields would thin out with the distance. It is painted once at the
     world's start, in 15 ms. All of
     this is by eye, chosen by the contributor among seven drafts; the season is summer, the game's one. The ground is earthier than an orchard's.
-    Lighter, a double bay has 12 triangles and a single one 8: for the ground they take less than an orchard's trees, 16 for 27.5 m². Near they have more, at most 50.
+    Lighter, a double bay has 10 triangles and a single one 7: for the ground they take less than an orchard's trees, 16 for 27.5 m². Near they have more, 36 and 25.
     From far the map's land has no word of what grows on it: there a vineyard is an orchard, a little greener. (An area of ours says it from far too.)
 
     What it costs (31 December 2026, Apple M5 Max; the set of 29 December): the brick with the most vineyards joins in 3.50 to 3.64 s for 3.43 to 3.50 s, with 105,669 double

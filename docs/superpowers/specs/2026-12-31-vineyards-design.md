@@ -67,7 +67,7 @@ There is no gap between two groups; up to 5 % the pieces get fewer with each hun
 - **Leaves painted in code, seen through** (the contributor's choice, G of seven drafts). His words on the first pictures: "they don't look like vineyards, there is too
   much green, and the green should be more irregular"; then "smaller leaves, maybe with the help of a shader". A picture with a mask does what a shader of ours would, by the way the
   setts' pattern goes already, in the shadows and in the browser alike (the browser is not tried).
-- **On `low` no more triangles than the orchards had.** Near a bay has more, at most 50; the frame rate stays about what it was.
+- **On `low` no more triangles than the orchards had.** Near a bay has more, at most 36; the frame rate stays about what it was.
 
 ## Uploaded, or part of the game?
 
