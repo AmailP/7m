@@ -107,7 +107,7 @@ pub fn of_surface(s: Surface, wet: bool) -> Feel {
                 }
             }
             Cover::Grass => Feel::Grass,
-            Cover::Scrub | Cover::Trees | Cover::Orchard => Feel::Earth,
+            Cover::Scrub | Cover::Trees | Cover::Orchard | Cover::Vineyard => Feel::Earth,
             Cover::Rock => Feel::Rock,
             Cover::Paved => Feel::Rubber,
             Cover::Ballast => Feel::Ballast,
@@ -462,6 +462,7 @@ mod tests {
             of_surface(Surface::Ground(Cover::Orchard), false),
             Feel::Earth
         );
+        assert_eq!(of_surface(Surface::Ground(Cover::Vineyard), false), Feel::Earth);
     }
 
     /// A crossfade: the weights move smoothly and monotonically from one kind to the

@@ -29,10 +29,12 @@ pub enum Cover {
     Wetland = 9,
     /// River and stream beds: gravel and shingle (the torrents are mostly dry).
     Gravel = 10,
+    /// Vines in rows. To a wheel an orchard's ground; to the eye earthier, and nothing is strewn over it on a hillside.
+    Vineyard = 11,
 }
 
 impl Cover {
-    pub const ALL: [Cover; 11] = [
+    pub const ALL: [Cover; 12] = [
         Cover::Sea,
         Cover::Sand,
         Cover::Grass,
@@ -44,6 +46,7 @@ impl Cover {
         Cover::Orchard,
         Cover::Wetland,
         Cover::Gravel,
+        Cover::Vineyard,
     ];
 
     /// The class of land nothing maps, from its height, its slope and its place: the baker's
@@ -92,7 +95,7 @@ impl Cover {
             Cover::Rock => 0.7,
             Cover::Paved => 0.9,
             Cover::Ballast => 0.55,
-            Cover::Orchard => 0.5,
+            Cover::Orchard | Cover::Vineyard => 0.5,
             Cover::Wetland => 0.3,
             // Loose gravel and shingle, what a locked wheel holds. Wong, "Theory of Ground
             // Vehicles", Fig. 1.18 by eye: 0.48-0.54 locked over 0.82 on dry asphalt, so
@@ -367,9 +370,23 @@ pub struct Tree {
     pub height: f32,
     /// 0 = round shrub / holm oak, 1 = umbrella pine, 2 = cypress, 3 = low bush,
     /// 4 = orchard tree (citrus / olive), 5 = reeds, 6 = olive (grove), 7 = citrus (grove),
-    /// 8 = palm, 9 = flowering broom (a low yellow shrub).
+    /// 8 = palm, 9 = flowering broom (a low yellow shrub), and two that are no trees and have no name in a file:
+    /// 10 = a bay of a double pergola of vines, 11 = one of a single pergola.
     pub kind: u8,
+    /// Of a bay ([`BAYS`]) the way its row runs: a metre along it on the level (x, z), its rise
+    /// with it (y), from the ground at its two ends. The bay itself stands on the ground at its
+    /// middle, where its post is, as any tree does (`join::set_down`). A single pergola's arm is
+    /// on the right of that way.
+    pub row: Option<[f32; 3]>,
 }
+
+/// A bay of a double and of a single pergola: how long it is, how far its row is from the next, how high its canopy
+/// goes [m]. Basis: the growers' protocol of Trentino's wine sector (2009). Double: rows 4.5 to 5 m apart, the arms' heel at
+/// 0.85 to 0.90 m, their slope 70 to 100 %, 1.5 m left between two rows' arms: at 5 m each reaches 1.75 m out, and with
+/// 0.90 m and 70 % its end is at 2.125 m. Single: rows 2.6 to 3.0 m apart, an arm of 2.20 m; its rise of 25 degrees is the
+/// trade's common one (20 to 30), its heel at 0.90 m assumed: it reaches 1.99 m out, its end at 1.83 m. A bay
+/// has its post in the middle and reaches halfway to the next: from post to post is its length, an estimate.
+pub const BAYS: [[f64; 3]; 2] = [[5.0, 5.0, 2.125], [5.0, 3.0, 1.83]];
 
 /// Bridge, culvert or tunnel on a road.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

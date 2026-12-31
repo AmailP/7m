@@ -170,6 +170,36 @@ pub(crate) mod tests {
         std::array::from_fn(|k| full.scene.trees.iter().filter(near).filter(|t| t.kind as usize == k).count())
     }
 
+    /// On a hillside the game strews olive crowns over an orchard, and none among vines. The vines' leaves are a mesh of the
+    /// brick's picture, with their places on their own.
+    #[test]
+    fn no_olives_among_the_vines() {
+        use m7_osm_format::{grows, key, land, Brick, Land, Tags};
+        let m = middle(cell());
+        let ring = [[-150.0, -150.0], [150.0, -150.0], [150.0, 150.0], [-150.0, 150.0]].map(|p: [f64; 2]| [0, 1].map(|k| ((m[k] + p[k]) * 100.0).round() as i32));
+        let olives = |vines: bool| {
+            let mut tags = Tags::default();
+            tags.say(key::GROWS, vines.then_some(grows::VINES));
+            let map = Brick { land: vec![Land { kind: land::ORCHARD, tags, rings: vec![ring.to_vec()] }], ..Default::default() };
+            let root = crate::world_folders::set_of(if vines { "slope-vines" } else { "slope-orchard" }, map, crate::made::ground(cell(), |p| Some(80.0 + 0.3 * (p[0] - m[0])), |_| 0.0, |_| None));
+            let b = crate::brick_pictures::Pictures::open_uncached(&root).unwrap();
+            let c = b.frame.cell(m[0], m[1], crate::world_bricks::CHUNK_LEVEL);
+            let o = b.chunk(c, m7_scene::picture::Kind::ChunkFull).unwrap();
+            let origin = crate::world_bake::build_origin(&b.frame, c);
+            // (the picture reaches past the field, over wild ground)
+            let inside = |v: bevy::math::Vec3| (v.x as f64 + origin[0] - m[0]).abs() < 140.0 && (v.z as f64 + origin[1] - m[1]).abs() < 140.0;
+            let n = o.calls.iter().filter(|c| matches!(crate::road_view::Call::from_words(c.kind, &c.words), Some(crate::road_view::Call::Olive { base, .. }) if inside(base))).count();
+            let drawn = crate::world_view::whole_read(&b, o, origin, "");
+            let leaves: Vec<_> = drawn.1.iter().filter(|p| p.0 == crate::leaves_view::LAYER_LEAVES).collect();
+            assert_eq!(leaves.len(), usize::from(vines));
+            assert!(leaves.iter().all(|p| p.1.attribute(bevy::mesh::Mesh::ATTRIBUTE_UV_0).is_some_and(|u| u.len() == 3 * p.2)));
+            std::fs::remove_dir_all(root).unwrap();
+            n
+        };
+        assert!(olives(false) > 20, "{} in the orchard", olives(false));
+        assert_eq!(olives(true), 0);
+    }
+
     /// The whole way from the files to the brick's scene, and to its pictures without a model of the kind.
     #[test]
     fn a_set_has_the_trees_its_files_give_it() {

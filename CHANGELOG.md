@@ -39,6 +39,9 @@
   cut-off tail, which so far stood parked at the roadside; **la Scatoletta**, a plain box-shaped hatchback of 1980; and **la Zeppa**, a
   wedge-shaped V6 saloon of 1987 with her gearbox at the rear axle. Each has two or three engines (L), two sizes of tyre and
   paints of her own.
+- **Vineyards look like vineyards.** Where the map has vines the fields have rows of pergola, no longer the round trees of an orchard: double pergolas on
+  level ground, single ones on slopes, by the figures of Trentino's own growers, with leaves one sees through. The Busa on Lake Garda has some 2,300 such fields. A car drives through them, as through
+  every tree along the real roads. An area of one's own can be a vineyard too (`ground: Vineyard`).
 - **Il Soffione**, a twelfth car: a 2+2 coupé of 1986 with a turbocharged 2.5 litre four, the gearbox at the rear axle and semi-trailing
   arms behind. Two engines (L), 220 and 250 PS, two sizes of tyre, four paints and a setup of his own, `sport`.
 - **La Tozza**, a sixteenth car: a short, wide two-seat hatchback of 1980 with a turbocharged 1.4 behind the seats and rear drive. Two

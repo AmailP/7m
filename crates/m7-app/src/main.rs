@@ -259,6 +259,7 @@ mod setts_world_tests;
 #[cfg(test)]
 mod yard_tests;
 mod setts_view;
+mod leaves_view;
 mod sim_car;
 mod shared;
 mod shots;

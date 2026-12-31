@@ -196,7 +196,11 @@ impl Call {
         let d = |v: f64| [v.to_bits() as u32, (v.to_bits() >> 32) as u32];
         let col = |c: &[f32; 4]| u32::from_le_bytes(m7_scene::picture::quantise_colour(*c));
         match self {
-            Call::Tree { tr, k } => (0, vec![f(tr.p[0]), f(tr.p[1]), f(tr.p[2]), f(tr.height), tr.kind as u32, *k]),
+            Call::Tree { tr, k } => {
+                let mut w = vec![f(tr.p[0]), f(tr.p[1]), f(tr.p[2]), f(tr.height), tr.kind as u32, *k];
+                w.extend(tr.row.into_iter().flatten().map(f));
+                (0, w)
+            }
             Call::Olive { base, r, twist, colour } => (1, vec![f(base.x), f(base.y), f(base.z), f(*r), f(*twist), col(colour)]),
             Call::Scrub { base, r, twist, colour } => (2, vec![f(base.x), f(base.y), f(base.z), f(*r), f(*twist), col(colour)]),
             Call::Masonry(m) => {
@@ -215,7 +219,10 @@ impl Call {
         let d = |i: usize| f64::from_bits(w[i] as u64 | (w[i + 1] as u64) << 32);
         let col = |i: usize| w[i].to_le_bytes().map(|v| v as f32 / 255.0);
         Some(match (kind, w.len()) {
-            (0, 6) => Call::Tree { tr: m7_scene::format::Tree { p: [f(0), f(1), f(2)], height: f(3), kind: w[4] as u8 }, k: w[5] },
+            (0, 6 | 9) => {
+                let row = (w.len() == 9).then(|| [f(6), f(7), f(8)]);
+                Call::Tree { tr: m7_scene::format::Tree { p: [f(0), f(1), f(2)], height: f(3), kind: w[4] as u8, row }, k: w[5] }
+            }
             (1, 6) => Call::Olive { base: Vec3::new(f(0), f(1), f(2)), r: f(3), twist: f(4), colour: col(5) },
             (2, 6) => Call::Scrub { base: Vec3::new(f(0), f(1), f(2)), r: f(3), twist: f(4), colour: col(5) },
             (3, 25) => Call::Masonry(crate::scenery_view::MasonryArgs {
@@ -488,13 +495,17 @@ impl Tiles {
 
     /// The layers' meshes by cell. The triangles laid in setts, met in whichever layer
     /// (`MeshBuilder::tri`), are one layer of their cell, `LAYER_SETTS`; any not placed
-    /// yet (`lay_setts`) are placed by the scene's metres.
+    /// yet (`lay_setts`) are placed by the scene's metres. So are the vines' leaves, `leaves_view::LAYER_LEAVES`.
     pub(crate) fn into_layers(mut self) -> impl Iterator<Item = ((i32, i32, u8), MeshBuilder)> {
         let setts: Vec<((i32, i32, u8), Box<MeshBuilder>)> = self.map.iter_mut().filter_map(|(k, b)| b.setts.take().map(|s| ((k.0, k.1, LAYER_SETTS), s))).collect();
         for (k, mut s) in setts {
             crate::setts_view::place(None, &mut s);
             let b = self.map.entry(k).or_insert_with(MeshBuilder::new);
             b.append(*s);
+        }
+        let leaves: Vec<_> = self.map.iter_mut().filter_map(|(k, b)| b.leaves.take().map(|l| ((k.0, k.1, crate::leaves_view::LAYER_LEAVES), l))).collect();
+        for (k, l) in leaves {
+            self.map.entry(k).or_insert_with(MeshBuilder::new).append(*l);
         }
         self.map.into_iter()
     }
@@ -597,6 +608,8 @@ pub(crate) fn cover_rgb(cover: Cover) -> [f32; 4] {
         // (Also the coarse grey-brown sand low on the fishing beach below the castle.)
         Cover::Ballast => [0.52, 0.47, 0.42, 1.0],
         Cover::Orchard => [0.42, 0.48, 0.28, 1.0],
+        // (Earth between an orchard's green and a field's brown: by eye. Under vines it is worked, with grass between the rows.)
+        Cover::Vineyard => [0.47, 0.455, 0.30, 1.0],
         Cover::Wetland => [0.38, 0.46, 0.30, 1.0],
         Cover::Gravel => [0.76, 0.73, 0.66, 1.0],
     }
@@ -2992,7 +3005,7 @@ const HILL_CELL: f64 = 6.0;
 /// about 12-100 %, one candidate per `HILL_CELL` lattice cell, kept with a probability
 /// rising with the slope (orchard 0.8, scrub 0.85, wood 0.45, grass 0.45): grey-green olive
 /// crowns in loose rows (orchards, and grass on terrace-steep slopes) or dark scrub
-/// cushions, 10-12 triangles each, set on the drawn terrain surface. None within 3 m of a
+/// cushions, 10-12 triangles each, set on the drawn terrain surface. None among vines. None within 3 m of a
 /// road's formation, on paving, sand, rock or water, within 2.5 m of a building, minor road
 /// or railway. In the tree layer (its draw group and visibility range).
 fn hill_cover(
@@ -5155,6 +5168,19 @@ fn tree(b: &mut MeshBuilder, tr: &m7_scene::format::Tree, k: usize) {
     let h = tr.height;
     let jit = hash(k as i64, 77);
     let twist = jit * 3.0;
+    if tr.kind == 10 || tr.kind == 11 {
+        // (a bay lies as its row does, on the ground: x along the row and up with it, z to its right; one is up to 5 % higher
+        // than another, which has no basis but the look)
+        let [x, up, z] = tr.row.unwrap_or([1.0, 0.0, 0.0]);
+        let (along, right, foot) = (Vec3::new(x, up, z), Vec3::new(-z, 0.0, x), base + 0.1 * Vec3::Y);
+        // (a row wanders, by up to 0.42 m to either side: by the place on the ground, so that one bay goes on where another ends)
+        let sway = |x: f32| {
+            let p = foot + along * x;
+            let wave = |cell: f64, seed: i64| value_noise(crate::meshes::wx(p.x), crate::meshes::wz(p.z), cell, seed) - 0.5;
+            0.6 * wave(9.0, 701) + 0.24 * wave(2.5, 703)
+        };
+        return pergola(b, |p| foot + along * p.x + Vec3::Y * p.y + right * (p.z + sway(p.x)), tr.kind == 11, h * (0.95 + 0.1 * jit), k as i64);
+    }
     if let Some(m) = tree_model(tr.kind) {
         let turn = Quat::from_rotation_y(twist);
         // (as far as the kind's own below)
@@ -5343,6 +5369,124 @@ fn tree(b: &mut MeshBuilder, tr: &m7_scene::format::Tree, k: usize) {
                 3,
                 twist,
             );
+        }
+    }
+}
+
+/// The wood of a pergola and the vines' stems: by eye.
+const VINE_POST: [f32; 4] = [0.47, 0.41, 0.33, 1.0];
+const VINE_STEM: [f32; 4] = [0.40, 0.31, 0.22, 1.0];
+/// The leaves' picture is shaded from plant to plant by one of these, and each a little on from there: by eye.
+const VINE_TINTS: [[f32; 4]; 4] = [[0.96, 0.96, 0.92, 1.0], [0.84, 0.92, 0.84, 1.0], [1.0, 0.95, 0.80, 1.0], [0.88, 0.88, 0.86, 1.0]];
+
+/// A bay of a pergola, [m] along its row, up and to its right (`at` places them), as high as `h`; `k` says how it differs from
+/// others. The figures are `m7_scene::format::BAYS`'s. Estimates by eye: a post of 5.5 cm, four stems, how the leaves lie.
+///
+/// The leaves are panels with a stretch of `leaves_view`'s picture on them, in a mesh of their own: each lies on an arm and goes over
+/// into one that hangs from its end. They are twisted, each another way: seen along the arms, leaves in one plane shrink to stripes.
+/// Near by a panel is as good as a plant: each has its own length, reach, place and green. A post stands a little off its place and
+/// leans. How much of all that is by eye.
+fn pergola(b: &mut MeshBuilder, at: impl Fn(Vec3) -> Vec3, single: bool, h: f32, k: i64) {
+    use crate::leaves_view::{ARM, SPAN};
+    const HALF: f32 = m7_scene::format::BAYS[0][0] as f32 / 2.0;
+    const HEEL: f32 = 0.90;
+    const FOOT: f32 = -0.15;
+    const R: f32 = 0.055;
+    let v = Vec3::new;
+    let low = low_geometry();
+    let chance = |n: i64| hash(k, 300 + n);
+    // Seen from both sides.
+    let sheet = |b: &mut MeshBuilder, c: &[Vec3]| {
+        for k in 2..c.len() {
+            let [p, q, r] = [c[0], c[k - 1], c[k]].map(&at);
+            b.tri(p, q, r, None);
+            b.tri(r, q, p, None);
+        }
+    };
+    let arms: &[f32] = if single { &[1.99] } else { &[-1.75, 1.75] };
+    // (a post up to 0.2 m along the row and 6 cm across from its place, its top up to 8 cm from over its foot)
+    let off = |n: i64, by: f32| by * (2.0 * chance(n) - 1.0);
+    let foot = v(off(1, 0.2), 0.0, off(2, 0.06));
+    let lean = v(off(3, 0.08), 0.0, off(4, 0.08)) / h;
+    let post = |y: f32| foot + lean * y + Vec3::Y * y;
+    b.colour = shade(VINE_POST, 0.85 + 0.3 * chance(0));
+    if low {
+        let r = v(R, 0.0, 0.0);
+        sheet(b, &[post(FOOT) - r, post(FOOT) + r, post(h) + r, post(h) - r]);
+    } else {
+        let corner = |k: usize, y: f32| {
+            let t = k as f32 / 3.0 * std::f32::consts::TAU;
+            at(post(y) + v(-t.sin() * R, 0.0, -t.cos() * R))
+        };
+        for k in 0..3 {
+            b.quad(corner(k, FOOT), corner(k + 1, FOOT), corner(k + 1, h), corner(k, h), Some(at(post(0.5 * h))));
+        }
+        for &out in arms {
+            sheet(b, &[post(HEEL - 0.28), post(HEEL - 0.16), v(foot.x, h - 0.03, out)]);
+        }
+        b.colour = VINE_STEM;
+        for n in 0..4 {
+            let (x, z, lean) = (-1.9 + 1.25 * n as f32 + off(10 + n, 0.3), off(40 + n, 0.08), off(20 + n, 0.2));
+            // (some stems are twice as thick as others)
+            let r = 0.018 + 0.018 * chance(50 + n);
+            sheet(b, &[v(x - r, FOOT, z), v(x + r, FOOT, z), v(x + lean, HEEL + 0.08, off(30 + n, 0.06))]);
+        }
+    }
+    let leaves = &mut **b.leaves.get_or_insert_with(|| Box::new(MeshBuilder::new()));
+    let mut face = |colour: [f32; 4], c: [(Vec3, [f32; 2]); 3]| {
+        leaves.colour = colour;
+        let had = leaves.pos.len();
+        leaves.tri(at(c[0].0), at(c[1].0), at(c[2].0), None);
+        // (one of no size is left out)
+        if leaves.pos.len() > had {
+            leaves.uv.extend(c.map(|c| c.1));
+        }
+    };
+    // Panels side by side along the row, each over a part of the next.
+    let (panels, half, twist): (i64, f32, [f32; 2]) = if low { (1, HALF, [0.10, 0.10]) } else { (3, 1.05, [0.42, 0.24]) };
+    for (&out, arm) in arms.iter().zip(0i64..) {
+        for c in 0..panels {
+            let chance = |n: i64| chance(100 + 60 * arm + 20 * c + n);
+            // A plant is up to 7 % higher or lower than another: the arm's way outwards for it, and what stands on that.
+            let rise = (h - HEEL) * (0.93 + 0.14 * chance(9));
+            let long = out.hypot(rise);
+            let (e, n) = (v(0.0, rise, out) / long, v(0.0, out.abs(), -rise * out.signum()) / long);
+            // (from where in the picture, and which way round)
+            let (from, way) = (chance(0), if chance(1) < 0.5 { 1.0 } else { -1.0 });
+            let place = |x: f32, m: f32| [from + way * x / SPAN[0], m / SPAN[1]];
+            // One side of a panel stands over the arm's plane and the other under it, by turns; at its end less, and at times the
+            // other way round.
+            let side = if (c + arm) % 2 == 0 { 1.0 } else { -1.0 };
+            let up = [side * twist[0] * (0.45 + 0.55 * chance(2)), side * twist[1] * (1.6 * chance(3) - 0.6)];
+            // Its length along the row up to 15 % more than the least, and its place: the first and the last of a bay reach up to
+            // 0.25 m into the next bays and never fall short of them, or the row would have gaps.
+            let (mid, half) = match c {
+                _ if panels == 1 => (0.0, half),
+                0 | 2 => {
+                    let half = half * (1.0 + 0.15 * chance(10));
+                    ((c - 1) as f32 * (HALF + 0.25 * chance(11) - half), half)
+                }
+                _ => (0.2 * (2.0 * chance(11) - 1.0), half * (1.0 + 0.15 * chance(10))),
+            };
+            // (lighter or darker, and towards yellow or blue)
+            let warm = 0.09 * (2.0 * chance(12) - 1.0);
+            let [red, green, blue, _] = shade(VINE_TINTS[(chance(4) * 4.0) as usize % 4], 0.82 + 0.18 * chance(5));
+            let tint = [red * (1.0 + warm), green, blue * (1.0 - warm), 1.0].map(|v| v.min(1.0));
+            // Where a panel goes over, each of its corners at another place: in one line along the row, the fold is a ruled edge of
+            // the shadow on the ground. What hangs from there comes to a point and leans well out, by another angle on every panel:
+            // under a high sun its leaves then end the shadow, not the fold.
+            let short = [0.5 * chance(7), 0.5 * chance(8)];
+            let lean = 0.4 + 0.3 * chance(6);
+            let [l, r] = [(-1.0, short[0]), (1.0, short[1])].map(|(k, short)| {
+                let on = |s: f32, off: f32, m: f32| (v(mid + k * half, HEEL, 0.0) + e * s + n * (k * off), place(k * half, m));
+                [on(0.0, up[0], 0.0), on(long - short, up[1], ARM - short)]
+            });
+            let t = 0.2 + 0.6 * chance(2);
+            let drop = SPAN[1] - ARM + short[0] + (short[1] - short[0]) * t;
+            let tip = (l[1].0.lerp(r[1].0, t) - v(0.0, 0.85 * drop, -lean * drop * out.signum()), place((2.0 * t - 1.0) * half, SPAN[1]));
+            for t in [[l[0], r[0], r[1]], [l[0], r[1], l[1]], [l[1], r[1], tip]] {
+                face(tint, t);
+            }
         }
     }
 }
@@ -5566,7 +5710,7 @@ mod tree_model_tests {
     /// A tree's triangles, drawn at either detail with what `o` says.
     fn drawn(o: Option<Arc<Overrides>>, low: bool, kind: u8) -> MeshBuilder {
         let mut b = MeshBuilder::new();
-        let tr = Tree { p: [12.0, 3.1, -6.0], height: HEIGHT, kind };
+        let tr = Tree { p: [12.0, 3.1, -6.0], height: HEIGHT, kind, row: None };
         with_overrides(o, || with_low(low, || Call::Tree { tr, k: 7 }.draw(&mut b)));
         b
     }
@@ -5579,7 +5723,7 @@ mod tree_model_tests {
     /// `tall`, the tree of this key.
     fn drawn_as(o: &Option<Arc<Overrides>>, low: bool, kind: u8, height: f32, k: u32) -> MeshBuilder {
         let mut b = MeshBuilder::new();
-        let tr = Tree { p: [12.0, 3.1, -6.0], height, kind };
+        let tr = Tree { p: [12.0, 3.1, -6.0], height, kind, row: None };
         with_overrides(o.clone(), || with_low(low, || Call::Tree { tr, k }.draw(&mut b)));
         b
     }
@@ -5693,7 +5837,7 @@ mod tree_model_tests {
             let o = Some(Arc::new(overrides::tests::one_of(kind, overrides::tests::trunked(key))));
             let trees = [1, 2, 3].map(|k| {
                 let mut b = MeshBuilder::new();
-                let tr = Tree { p: [0.0; 3], height: HEIGHT, kind };
+                let tr = Tree { p: [0.0; 3], height: HEIGHT, kind, row: None };
                 with_overrides(o.clone(), || Call::Tree { tr, k }.draw(&mut b));
                 b.col
             });
@@ -5843,6 +5987,146 @@ mod tree_model_tests {
         }
     }
 
+    /// A bay of kind 10 or 11 whose row runs so, on the ground at (12, 3.1, -6): its wood, and its leaves.
+    fn bay_drawn(low: bool, kind: u8, row: [f32; 3], k: u32) -> [MeshBuilder; 2] {
+        let mut b = MeshBuilder::new();
+        let height = m7_scene::format::BAYS[kind as usize - 10][2] as f32;
+        let tr = Tree { p: [12.0, 3.1, -6.0], height, kind, row: Some(row) };
+        with_low(low, || Call::Tree { tr, k }.draw(&mut b));
+        let leaves = *b.leaves.take().expect("a bay without leaves");
+        [b, leaves]
+    }
+
+    /// A bay's leaves go 2.5 m each way along its row, rise with it, and lie out to the arms' ends: to both sides of a double
+    /// pergola, to the right alone of a single one; from there shoots hang and lean out, up to 0.75 m farther. Its posts stand in the row.
+    #[test]
+    fn a_bay_lies_along_its_row() {
+        for (kind, out, top) in [(10, [-1.75f32, 1.75], 2.125f32), (11, [0.0, 1.99], 1.83)] {
+            for (turn, rise) in [(0.0f32, 0.0), (35.0, 0.0), (90.0, 0.2), (215.0, -0.1)] {
+                for (low, k) in [(false, 1), (false, 2), (true, 3), (true, 4)] {
+                    let (s, c) = turn.to_radians().sin_cos();
+                    let [wood, leaves] = bay_drawn(low, kind, [c, rise, s], k);
+                    // (along the row, up from its line, to its right)
+                    let of = |b: &MeshBuilder| -> Vec<[f32; 3]> { b.pos.iter().map(|p| Vec3::from(*p) - Vec3::new(12.0, 3.1, -6.0)).map(|d| [d.x * c + d.z * s, d.y - rise * (d.x * c + d.z * s), d.z * c - d.x * s]).collect() };
+                    let ends = |v: &[[f32; 3]], k: usize| v.iter().map(|p| p[k]).fold([f32::MAX, f32::MIN], |e, v| [e[0].min(v), e[1].max(v)]);
+                    let (w, l) = (of(&wood), of(&leaves));
+                    let what = format!("kind {kind}, row at {turn}, low {low}: {:?} {:?} {:?}", ends(&l, 0), ends(&l, 1), ends(&l, 2));
+                    let near = |a: [f32; 2], b: [f32; 2], by: f32| (a[0] - b[0]).abs() < by && (a[1] - b[1]).abs() < by;
+                    // (a second layer lies up to 0.3 m under the first; a bay is up to 5 % higher or lower than another)
+                    // (near, a plant at a bay's end reaches up to 0.25 m into the next one; lighter, a bay ends where the next begins)
+                    assert!(ends(&l, 0).iter().all(|v| (-2e-3..if low { 2e-3 } else { 0.252 }).contains(&(v.abs() - 2.5))), "{what}");
+                    for (reach, arm) in ends(&l, 2).into_iter().zip(out) {
+                        assert!(if arm == 0.0 { reach.abs() < 0.35 + SWAY } else { (-0.45 - SWAY..0.75 + SWAY).contains(&((reach - arm) * arm.signum())) }, "{what}");
+                    }
+                    assert!((ends(&l, 1)[1] - top).abs() < 0.30 && (0.35..1.05).contains(&ends(&l, 1)[0]), "{what}");
+                    assert!((ends(&w, 1)[1] - top).abs() < 0.06 * top && (-0.2..0.0).contains(&ends(&w, 1)[0]), "{what}");
+                    assert!(near(ends(&w, 2), if low { [0.0, 0.0] } else { out }, 0.12 + SWAY), "{what}: the wood {:?}", ends(&w, 2));
+                }
+            }
+        }
+    }
+
+    /// Every leaf of the picture is on its triangle: a place on it for each corner, on the picture from the arms' heel to the
+    /// shoots' tips. `low` has no more triangles than an orchard's trees on as much ground, 16 for 27.5 m2.
+    #[test]
+    fn a_bays_leaves_have_their_places_on_the_picture() {
+        for kind in [10, 11] {
+            let [long, apart, _] = m7_scene::format::BAYS[kind as usize - 10];
+            for low in [false, true] {
+                let [wood, leaves] = bay_drawn(low, kind, [0.6, 0.1, 0.8], 7);
+                assert!(wood.uv.is_empty() && leaves.uv.len() == leaves.pos.len() && !leaves.pos.is_empty());
+                let v = leaves.uv.iter().map(|u| u[1]).fold([f32::MAX, f32::MIN], |e, v| [e[0].min(v), e[1].max(v)]);
+                assert_eq!(v, [0.0, 1.0]);
+                let tris = (wood.pos.len() + leaves.pos.len()) / 3;
+                assert!(!low || tris as f64 / (long * apart) <= 16.0 / 27.5, "kind {kind}: {tris}");
+                assert!(tris <= 36, "kind {kind}: {tris}");
+            }
+        }
+    }
+
+    /// How far a row wanders to either side at the most [m].
+    const SWAY: f32 = 0.42;
+
+    /// The plants of a row of 40 bays on level ground along x: the corners of each one's leaves, along the row, up and across, and
+    /// their colour. (A plant is a panel, three faces.)
+    fn plants_of_a_row(low: bool, kind: u8) -> Vec<(Vec<[f32; 3]>, [f32; 4])> {
+        let height = m7_scene::format::BAYS[kind as usize - 10][2] as f32;
+        let bay = |n: u32| {
+            let mut b = MeshBuilder::new();
+            let tr = Tree { p: [12.0 + 5.0 * n as f32, 3.1, -6.0], height, kind, row: Some([1.0, 0.0, 0.0]) };
+            with_low(low, || Call::Tree { tr, k: n * 7 + 1 }.draw(&mut b));
+            let l = *b.leaves.unwrap();
+            let one = |(p, c): (&[[f32; 3]], &[[f32; 4]])| (p.iter().map(|p| [p[0] - 9.5, p[1] - 3.1, p[2] + 6.0]).collect(), c[0]);
+            l.pos.chunks(9).zip(l.col.chunks(9)).map(one).collect::<Vec<_>>()
+        };
+        (0..40).flat_map(bay).collect()
+    }
+
+    /// A row wanders, by a little and without a break: its leaves have no gap, and a plant's foot is near the last one's.
+    #[test]
+    fn a_row_wanders_without_a_gap() {
+        for (kind, low) in [(10, false), (10, true), (11, false), (11, true)] {
+            let mut feet: Vec<[f32; 3]> = plants_of_a_row(low, kind).iter().map(|(p, _)| {
+                let x = p.iter().map(|p| p[0]).fold([f32::MAX, f32::MIN], |e, v| [e[0].min(v), e[1].max(v)]);
+                // (the first two corners are at the heel, one to either side of the arm's plane)
+                [x[0], x[1], 0.5 * (p[0][2] + p[1][2])]
+            }).collect();
+            feet.sort_by(|a, b| a[0].total_cmp(&b[0]));
+            let mut to = 0.0f32;
+            for f in &feet {
+                assert!(f[0] < to + 3e-3, "kind {kind}, low {low}: a gap from {to} to {}", f[0]);
+                to = to.max(f[1]);
+            }
+            assert!(to > 199.9);
+            assert!(feet.iter().all(|f| f[2].abs() <= SWAY));
+            let span = feet.iter().map(|f| f[2]).fold([f32::MAX, f32::MIN], |e, v| [e[0].min(v), e[1].max(v)]);
+            assert!(span[1] - span[0] > 0.25, "kind {kind}, low {low}: {span:?}");
+            assert!(feet.windows(2).all(|w| (w[1][2] - w[0][2]).abs() < 0.35), "kind {kind}, low {low}");
+        }
+    }
+
+    /// Each plant has its own green, length and reach, and none is far from the others.
+    #[test]
+    fn each_plant_has_its_own_green_and_size() {
+        for kind in [10, 11] {
+            let of: Vec<[f32; 4]> = plants_of_a_row(false, kind).iter().map(|(p, c)| {
+                let ends = |k: usize| p.iter().map(|p| p[k]).fold([f32::MAX, f32::MIN], |e, v| [e[0].min(v), e[1].max(v)]);
+                [c[1], c[0] / c[2], ends(0)[1] - ends(0)[0], ends(1)[1]]
+            }).collect();
+            for (k, (what, least, most)) in [("light", 0.06, 0.32), ("hue", 0.10, 0.75), ("length", 0.08, 0.35), ("height", 0.05, 0.60)].into_iter().enumerate() {
+                let mean = of.iter().map(|v| v[k]).sum::<f32>() / of.len() as f32;
+                let ends = of.iter().map(|v| v[k]).fold([f32::MAX, f32::MIN], |e, v| [e[0].min(v), e[1].max(v)]);
+                let apart = (ends[1] - ends[0]) / if k < 2 { mean } else { 1.0 };
+                assert!((least..most).contains(&apart), "kind {kind}, {what}: {ends:?}");
+                let same = of.windows(2).filter(|w| (w[0][k] - w[1][k]).abs() < 1e-3).count();
+                assert!(same * 20 < of.len(), "kind {kind}, {what}: {same} of {} as the one before", of.len());
+            }
+        }
+    }
+
+    /// Two bays are not alike: other parts of the picture, another height.
+    #[test]
+    fn no_two_bays_are_alike() {
+        let all: Vec<[MeshBuilder; 2]> = (0..8).map(|k| bay_drawn(false, 10, [1.0, 0.0, 0.0], k)).collect();
+        for (i, a) in all.iter().enumerate() {
+            for b in &all[i + 1..] {
+                assert!(a[1].uv != b[1].uv && a[1].pos != b[1].pos);
+            }
+        }
+    }
+
+    /// A bay is stored with the way of its row; a tree without one as it was, in six words.
+    #[test]
+    fn a_bay_is_stored_whole() {
+        let bay = Call::Tree { tr: Tree { p: [1.0, 2.0, 3.0], height: 2.125, kind: 10, row: Some([0.6, -0.1, 0.8]) }, k: 9 };
+        let tree = Call::Tree { tr: Tree { p: [1.0, 2.0, 3.0], height: 7.0, kind: 1, row: None }, k: 9 };
+        for (call, words) in [(bay, 9), (tree, 6)] {
+            let (kind, w) = call.to_words();
+            assert_eq!((kind, w.len()), (0, words));
+            assert_eq!(Call::from_words(kind, &w), Some(call));
+        }
+    }
+
     /// Without a model a tree is the code's, and so it is once the scope is left, however it is left.
     #[test]
     fn every_other_tree_is_the_codes() {
@@ -5864,7 +6148,7 @@ mod tree_model_tests {
         let left = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| with_overrides(Some(o.clone()), || panic!("left"))));
         assert!(left.is_err());
         let mut b = MeshBuilder::new();
-        Call::Tree { tr: Tree { p: [0.0; 3], height: HEIGHT, kind: 2 }, k: 7 }.draw(&mut b);
+        Call::Tree { tr: Tree { p: [0.0; 3], height: HEIGHT, kind: 2, row: None }, k: 7 }.draw(&mut b);
         assert_eq!(b.pos.len(), 3 * 6);
     }
 }

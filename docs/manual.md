@@ -646,7 +646,7 @@ there) and down when released.
 
 ## Off the road
 
-Off the asphalt the ground can give way. Beach sand, scrub, woodland, orchards and
+Off the asphalt the ground can give way. Beach sand, scrub, woodland, orchards, vineyards and
 wetland are soil: the tyres sink in (you can see the wheels go down into it), the soil
 ahead of them slows the car as if the brakes were dragging, and grip builds up gently
 with wheelspin instead of peaking as it does on tarmac.
@@ -740,7 +740,7 @@ the left). At walking pace all of it is quiet:
 | stone setts (the old streets and squares of the villages) | a louder roar and a rumble that rises with the speed: the stones passing under the tyre | scrub and squeal, as on asphalt | black rubber marks |
 | gravel, verges, the training yard, the Scrub Loop's track, its ford's bed and its berms' faces | a louder, dense crunch of stones under the tread, the odd bigger stone standing out | stones thudding against the floor and the arches | lines of pushed-aside stones, spread wider in a slide |
 | grass, the loam strips, ramps and ruts, the Scrub Loop's damp loam, its ruts and the Trial's climb | a low, soft rumble, quieter than asphalt | soft thumps of torn turf | flattened darker grass; earth showing where the tyre sinks in |
-| earth (scrub, woods, orchards, the Scrub Loop's land, windrows and spectators' bank) | a dull rumble, a little grit, the odd clod | soil thrown, clods against the car | a brown print |
+| earth (scrub, woods, orchards, vineyards, the Scrub Loop's land, windrows and spectators' bank) | a dull rumble, a little grit, the odd clod | soil thrown, clods against the car | a brown print |
 | clay | a dull rumble and clods | soil thrown, a sticky suck | a dark brown print |
 | dry sand (the Scrub Loop's bowl too) | a low, quiet rumble | a dull rush of thrown sand (only when the tyre really spins or slides) | a pale line of turned-over sand |
 | wet sand | lower still | a softer rush, a little suck | a dark wet print |
@@ -1449,7 +1449,9 @@ making (`--scene world --at arco`; on Windows, "Play - Busa, Riva to Arco";
 [real-roads.md](real-roads.md#the-busa-in-the-making) describes it). It has no timed run; the
 centres of Riva and Arco are drivable, every lane of Arco's old town included (a few too
 tight to get through yet). Where the scene bricks carry its model, Arco's castle stands on its rock
-with its towers and walls, which are solid, and shows from 5 km away.
+with its towers and walls, which are solid, and shows from 5 km away. Its vineyards stand in rows of
+pergola, two-armed on the valley floor and one-armed on the slopes; a car drives
+through them, as it does through every tree along the real roads.
 
 Where the scene bricks carry them, the hill villages of Tusa and Pettineo behind the coast road are places too
 (`--at Tusa`, `--at Pettineo`). No lidar was flown there: the ground is made from a surveyed map, less exact than

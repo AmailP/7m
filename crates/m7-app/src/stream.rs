@@ -144,6 +144,8 @@ pub(crate) enum Surface {
     Glass,
     Water,
     Setts,
+    /// The vines' leaves (`leaves_view`).
+    Leaves,
 }
 
 pub(crate) fn surface(group: u8) -> Surface {
@@ -153,6 +155,7 @@ pub(crate) fn surface(group: u8) -> Surface {
         crate::parking_view::LAYER_VEHICLE_GLASS => Surface::Glass,
         road_view::LAYER_WATER => Surface::Water,
         road_view::LAYER_SETTS => Surface::Setts,
+        crate::leaves_view::LAYER_LEAVES => Surface::Leaves,
         _ => Surface::Ground,
     }
 }
@@ -254,7 +257,7 @@ pub(crate) fn chunk_casts(group: u8, preset: crate::quality::Preset, real_sky: b
     match group {
         0 => c.ground,
         1 => c.roads,
-        3 => c.trees,
+        3 | crate::leaves_view::LAYER_LEAVES => c.trees,
         s::LAYER_BUILDINGS | s::LAYER_WALLS => c.buildings,
         s::LAYER_PROPS => c.props,
         p::LAYER_VEHICLES | p::LAYER_VEHICLE_GLASS => c.parked,
