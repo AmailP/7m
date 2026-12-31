@@ -684,6 +684,15 @@ mod tests {
         }
     }
 
+    /// Every car of ours says how fast it goes: without it the gamepad's stick would go by the end of its speedometer,
+    /// without a word.
+    #[test]
+    fn every_car_says_its_top_speed() {
+        for k in CarKind::ALL {
+            assert!(k.game().top_speed_kmh.is_some(), "{} has no top_speed_kmh", k.key());
+        }
+    }
+
     #[test]
     fn names_parse_and_cycle() {
         for k in CarKind::ALL {

@@ -974,6 +974,8 @@
         camera: (chase_back: 6.3, chase_up: 2.1, chase_look: 0.8, chase_ahead: 2.0, eye: (-0.131043, 1.073646, -0.36)),
         // Top speed about 213 km/h on the cup engine (power-limited; fifth reaches about 226 at the limiter).
         speedometer: (to: 240, step: 40),
+        // [km/h] In the physics on the cup engine she comes with; the road engine's published figure is 178-180.
+        top_speed_kmh: 213,
         // The race four on a free tubular exhaust: the roadster's open-pipe hardness and more (a rasp on load), louder, more
         // induction noise through the single throttle; firing evenly (no half order).
         voice: (orders: (0.55, 0.36, 0.24, 0.0), edge: 3.6, hiss: 0.30, volume: 0.21, pulse: 0.0),

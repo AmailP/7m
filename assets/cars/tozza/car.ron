@@ -1012,6 +1012,8 @@
         // la Lepre's (3.89 m, 6.3) and a shorter car's (assumed).
         camera: (chase_back: 6.1, chase_up: 2.1, chase_look: 0.8, chase_ahead: 2.0, eye: (-0.2, 1.07, -0.3)),
         speedometer: (to: 240, step: 40), // 210 is published (sheet); the dial's own top was not legible on the pictures seen
+        // [km/h] The maker's claim (above); two road tests have 195 and 204.
+        top_speed_kmh: 200,
         // An evenly firing four, muffled by the turbocharger in its exhaust: la Lepre's orders with less edge and noise, as
         // loud as la Zeppa. Assumed: no recording was used and nobody has listened. The turbocharger's share has the
         // usual strengths (`cars::TurboVoice`).

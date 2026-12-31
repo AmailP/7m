@@ -878,6 +878,8 @@
         // The driver sits on the left. The eye is the model's `camera_forward`.
         camera: (chase_back: 6.2, chase_up: 2.0, chase_look: 0.75, chase_ahead: 2.0, eye: (-0.235, 0.862, -0.34)),
         speedometer: (to: 250, step: 25), // the scale on photographs, as her model has it; the 240 PS engine runs past it, to 263
+        // [km/h] The test of 1975 (above).
+        top_speed_kmh: 237,
         // An evenly firing six. The weights are la Zeppa's: assumed, no recording was used and nobody has listened.
         voice: (orders: (0.58, 0.3, 0.16, 0.0), edge: 1.5, hiss: 0.12, volume: 0.15, pulse: 0.0),
         model: (needs: ["steering_wheel", "needle_revs", "gear_lever"]),

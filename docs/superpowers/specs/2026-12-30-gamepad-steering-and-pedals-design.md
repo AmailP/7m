@@ -27,7 +27,7 @@ The car gives three numbers (`Grip`), worked out in `car_grip.rs` from its weigh
 | --- | --- |
 | Best cornering | 0.98 of what the weaker axle holds in a steady bend on dry asphalt, with the load moved to the outer wheels |
 | Slip | the front tyres' slip angle less the rear's at that cornering |
-| Second lock | the share of the pedal at which a second wheel would lock now, from the load, the side force and the ground of each wheel; the axle a pulled handbrake holds is left out |
+| Second lock | the share of the pedal at which a second wheel would lock now, from the load, the side force and the ground of each wheel; the axle a pulled handbrake holds is left out, and while the driver steers a wheel that carries less than 7 % of the car's weight |
 
 ## The stick
 
@@ -54,7 +54,12 @@ its pedal, half the brake's 18 % of its end.
 | Aids off | the whole pedal |
 | Aids on | 93 % of the second lock; it eases off at once and follows a growing grip in 0.06 s |
 
-Decided on 30 December 2026: with the aids one wheel may lock, two may not.
+Decided on 30 December 2026: with the aids one wheel may lock, two may not; in a bend a wheel under 7 % of the car's weight does not
+count. It is the inner rear one. It locks at next to no pedal, and while it counted it kept the other three from braking.
+
+Whether the car is in a bend goes by the stick: a car that brakes straight can pull aside by itself (il Camoscio with 0.45 g),
+so its own forces do not tell the two apart. A straight stop stays as it was. When fewer than two wheels would be left to count,
+over a crest or with the handbrake pulled, the hanging ones count too.
 
 A finger on the touch screen goes the same way, without the dead zone and with an even throttle.
 
@@ -86,8 +91,8 @@ Decided on 30 December 2026: one plain curve for each plot; what an older game s
 
 ## Checks
 
-- Every car in the folder is driven by stick and triggers: one locked wheel at most with the aids, on dry, wet and loose ground and
-  in a bend; the whole stick corners at 85 % of the best or more, in la Berta and la Gipippa while the tail slides (`pad_drive_tests.rs`).
+- Every car in the folder is driven by stick and triggers: one locked wheel at most with the aids in a straight stop, on dry, wet and loose ground;
+  in a bend a second one only while the lighter of the two carries under 7 %; the whole stick corners at 85 % of the best or more, in la Berta and la Gipippa while the tail slides (`pad_drive_tests.rs`).
 - Rolling backwards the steering opens on the side against the slide, and one wheel at most locks with the aids.
 - The keyboard's and the wheel's records stay the same to the bit.
 
@@ -98,7 +103,7 @@ to 33 % of the first swing at 200 km/h (20 % in the game before), and dies out; 
 
 ## Assumed
 
-0.98 of the axle's cornering; a wheel counts as locked beyond a slip of -0.25; 93 %, 0.06 s and 1° were chosen by driving and by
+0.98 of the axle's cornering; 7 % of the weight, about what the inner rear wheel carries at most as it locks in a bend; a wheel counts as locked beyond a slip of -0.25; 93 %, 0.06 s and 1° were chosen by driving and by
 the scripted stops; the brake with aids never goes below 3 % of the pedal.
 
 ## Non-goals

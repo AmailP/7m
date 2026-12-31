@@ -253,7 +253,7 @@ pub fn fit_hud(
 }
 
 /// Shows the overlay on a touch and hides it on other input: a key, a pad button, a stick
-/// pushed past the left-stick deadzone `gather_input` uses (0.08). The stick counts when it
+/// pushed past 0.08 of its travel. The stick counts when it
 /// crosses that line, not while it rests beyond it: a drifting stick or a wheel axis that
 /// rests off centre would otherwise hide the overlay again the frame after every touch.
 /// When the window loses focus (app to the background, Control Center) every finger lets

@@ -52,24 +52,29 @@ pub struct CarSide {
     /// Road-wheel angle at full lock [deg, positive] for the current rack travel, from the
     /// physics.
     pub full_lock_deg: f64,
+    /// Its top speed [m/s], from the car's file (`Game::top_speed`).
+    pub top_speed: f64,
     /// Wheelbase [m], from the car's parameters (the stick's corner is the car's own).
     pub wheelbase_m: f64,
     /// Forward speed [m/s], negative in reverse, from the telemetry.
     pub speed: f64,
-    /// Mean front slip angle [rad], from the telemetry.
-    pub front_alpha: f64,
     /// Mean rear slip angle [rad], from the telemetry: how far the tail is out.
     pub rear_alpha: f64,
     /// The larger slip ratio of the driven wheels (positive = wheelspin), from the
     /// telemetry.
     pub rear_slip: f64,
-    /// Body-slip rate [rad/s]: yaw rate (positive left) minus the turn rate of the path
-    /// ([`slip_rate_of`] the telemetry).
-    pub slip_rate: f64,
+    /// What it can do on its tyres. Worked out while a gamepad or a finger drives (`car_grip`); at
+    /// rest for the others, which do not read it.
+    pub grip: Grip,
 }
 
-/// Body-slip rate [rad/s] from the yaw rate [rad/s, positive left], the lateral
-/// acceleration [g, positive to the right as in the telemetry] and the speed [m/s].
-pub fn slip_rate_of(yaw_rate: f64, lat_g: f64, speed: f64) -> f64 {
-    yaw_rate + lat_g * 9.81 / speed.abs().max(3.0)
+/// What a car can do on its tyres, as the stick and the triggers use it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Grip {
+    /// Its best cornering on a dry road [g].
+    pub best_g: f64,
+    /// The front tyres' slip angle less the rear ones' at it [deg].
+    pub slip_deg: f64,
+    /// The pedal at which a second wheel would lock now, 0..1: on this ground, in this bend.
+    pub second_lock: f64,
 }

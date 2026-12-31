@@ -1,6 +1,6 @@
 //! Setup drawer: an egui side drawer on the right edge (Tab or the edge handle) where the
 //! driver sees and tunes every parameter of the tunables registry, grouped in tabs, plus an
-//! Engine / Setups tab, the Controller tab (wheel, pedals, curves) and the Keyboard tab
+//! Engine / Setups tab, the Controller tab (gamepad, wheel, pedals) and the Keyboard tab
 //! (key bindings, `keymap`). Changes go through the same single apply path as the MCP control
 //! channel (`control::apply_changes` -> `SimCar::apply_params`).
 //!
@@ -11,9 +11,10 @@
 use crate::cars::CarKind;
 use crate::control::{self, ControlUi, Ctx};
 use crate::controls::bindings;
-use crate::controls::figures::{FigureGroup, Shown, GROUPS};
+use crate::controls::figures::{FigureGroup, Shown, CONTROLLER, GROUPS};
 use crate::controls::function::{Function, KEYBOARD_GROUPS};
 use crate::controls::settings;
+use crate::gamepad_page;
 use crate::keymap::{self, KeyMap, Outcome};
 use crate::sim::Sim;
 use crate::tuning::{self, Group, Tunable};
@@ -209,7 +210,7 @@ impl Tab {
     fn figure_groups(self) -> impl Iterator<Item = &'static dyn FigureGroup> {
         GROUPS.iter().copied().filter(move |g| match g.shown() {
             Shown::KeyboardTab => self == Tab::Keyboard,
-            Shown::ControllerTab | Shown::Player => self == Tab::Controller,
+            Shown::ControllerTab | Shown::GamepadPage | Shown::Player => self == Tab::Controller,
         })
     }
 }
@@ -807,7 +808,9 @@ pub(crate) fn drawer_ui(
         } else {
             (screen.height() - TOP - BOTTOM).max(260.0)
         };
-        let width = WIDTH.min(screen.width() - 16.0);
+        let page = model.tab == Tab::Controller && gamepad_page::shown(&wheel);
+        let width = if page { gamepad_page::WIDTH } else { WIDTH };
+        let width = width.min(screen.width() - 16.0);
         egui::Area::new(egui::Id::new("setup_drawer"))
             .anchor(egui::Align2::RIGHT_TOP, [-8.0, TOP])
             .order(egui::Order::Foreground)
@@ -1048,12 +1051,12 @@ fn drawer_contents(
                 .max_height(body_h)
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
+                    controller_tab(ui, model, wheel, ffb, sim, now, (persist_car, &mut *toasts));
+                    ui.add_space(6.0);
                     // What is the player's and not a device's (the players and their layouts will
                     // join it).
                     ui.label(egui::RichText::new("Player").color(DIM));
                     figure_groups(ui, Shown::Player, model, sim, persist_car, toasts);
-                    ui.add_space(6.0);
-                    controller_tab(ui, wheel, ffb, sim, now);
                     ui.add_space(6.0);
                     figure_groups(ui, Shown::ControllerTab, model, sim, persist_car, toasts);
                 });
@@ -1103,6 +1106,9 @@ fn drawer_contents(
                 "A gamepad drives by its built-in map, listed under Bindings; its buttons cannot be changed yet.",
             )
             .color(DIM),
+            (None, None) if gamepad_page::shown(wheel) && !wheel.devices.is_empty() => {
+                egui::RichText::new("Hover a value for its description. Yellow = changed from default.").color(DIM)
+            }
             (None, None) => egui::RichText::new(format!(
                 "\"bind\" then move the control: the input that moves most is taken, with its rest and full positions. Saved per device in {}.",
                 wheel.path.display()
@@ -1290,13 +1296,34 @@ fn figure_groups(
                 .default_open(changed || asked)
                 .show(ui, |ui| figure_group(ui, g, false, model, sim, persist, toasts));
             if asked && model.shown_group.is_some_and(|s| s.1) {
-                // (The player's are at the tab's top, under their heading: no scrolling.)
-                if at != Shown::Player {
-                    header.header_response.scroll_to_me(Some(egui::Align::TOP));
-                }
+                header.header_response.scroll_to_me(Some(egui::Align::TOP));
                 model.shown_group = Some((g.key(), false));
             }
         }
+    }
+}
+
+/// A group's figures in `set` back to the game's, the player's file moved aside with `persist`.
+fn reset_group(
+    g: &dyn FigureGroup,
+    set: &mut crate::controls::settings::Settings,
+    persist: bool,
+    toasts: &mut Vec<String>,
+) {
+    // (Not without the copy: the figures now in use would be saved over the file.)
+    let aside = if persist {
+        g.move_aside(&crate::paths::dirs().config)
+    } else {
+        Ok(None)
+    };
+    match aside {
+        Ok(to) => {
+            g.reset(set);
+            toasts.extend(
+                to.map(|to| format!("{}: reset; yours is kept as {}", g.title(), to.display())),
+            );
+        }
+        Err(e) => toasts.push(format!("{}: not reset: {e}", g.title())),
     }
 }
 
@@ -1321,15 +1348,7 @@ fn figure_group(
         }
         let reset = ui.small_button("reset all to the game's");
         if reset.on_hover_text("your file is kept beside, under another name").clicked() {
-            // (Not without the copy: the figures now in use would be saved over the file.)
-            let aside = if persist { g.move_aside(&crate::paths::dirs().config) } else { Ok(None) };
-            match aside {
-                Ok(to) => {
-                    g.reset(&mut set);
-                    toasts.extend(to.map(|to| format!("{}: reset; yours is kept as {}", g.title(), to.display())));
-                }
-                Err(e) => toasts.push(format!("{}: not reset: {e}", g.title())),
-            }
+            reset_group(g, &mut set, persist, toasts);
         }
     });
     // A foldable part for each of the group's (`FigureGroup::parts`). A part with a figure of
@@ -1803,15 +1822,50 @@ fn setups_tab(
 
 fn controller_tab(
     ui: &mut egui::Ui,
+    model: &mut DrawerModel,
     w: &mut WheelState,
     ffb: &mut crate::ffb::FfbRes,
-    sim: &Sim,
+    sim: &mut Sim,
     now: f64,
+    (persist, toasts): (bool, &mut Vec<String>),
 ) {
+    // The gamepad's page asked for by its key (`show_group`): its device is chosen.
+    let page = CONTROLLER.key();
+    if model.shown_group == Some((page, true)) {
+        let pad = w.devices.iter().find(|d| w.shows_the_pad_map(&d.name));
+        w.ui_device = pad.map(|d| d.entity);
+        model.shown_group = Some((page, false));
+    }
+    ui.horizontal_wrapped(|ui| devices_row(ui, w));
+    if gamepad_page::shown(w) {
+        let done = gamepad_page::page(ui, w, sim);
+        model.figure = done.hovered.or(model.figure);
+        if let Some(changed) = done.changed {
+            model.refused = changed.err();
+        }
+        if done.reset {
+            let mut set = *sim.cars[0].controller.hands().settings();
+            reset_group(&CONTROLLER, &mut set, persist, toasts);
+            sim.set_settings(set);
+        }
+    } else {
+        response_section(ui, w, now);
+    }
+    // (The page alone, asked for while only a wheel is there: no device's rows to bind.)
+    if w.ui_device.is_some() || w.devices.is_empty() {
+        device_section(ui, w, ffb, sim, now);
+    }
+}
+
+/// The devices to choose from, the gamepad's page among them also while none is connected.
+fn devices_row(ui: &mut egui::Ui, w: &mut WheelState) {
     let small = |t: String| egui::RichText::new(t).size(12.0);
     ui.label(egui::RichText::new("Devices").color(DIM));
-    if w.devices.is_empty() {
-        ui.label(small("none detected: plug the wheel in (Linux: see README for permissions), or run with --pad-debug".into()).color(DIM));
+    if !w.devices.iter().any(|d| w.shows_the_pad_map(&d.name)) {
+        let none = ui.selectable_label(w.ui_device.is_none(), small("gamepad".into()));
+        if none.on_hover_text("none connected").clicked() {
+            w.ui_device = None;
+        }
     }
     for d in w.devices.clone() {
         let bound = w.profile(&d.name).is_some();
@@ -1836,26 +1890,20 @@ fn controller_tab(
             w.ui_device = Some(d.entity);
         }
     }
-    response_section(ui, w, now);
-    // Gamepad stick: flick steering.
-    ui.add_space(6.0);
-    ui.label(egui::RichText::new("Gamepad stick").color(DIM));
-    let mut flick = w.settings.flick_steer;
-    if ui
-        .checkbox(&mut flick, small("flick steering".into()))
-        .on_hover_text("A quick push of the stick to the edge turns the wheel steadily, like a key: a short flick is a small step, a long one a big step, and letting go returns it like a key. Off: the stick is always a plain angle.")
-        .changed()
-    {
-        w.settings.flick_steer = flick;
-        w.mark_dirty(now);
+}
+
+/// The chosen device: its live values, its bindings and the wheel's settings.
+fn device_section(
+    ui: &mut egui::Ui,
+    w: &mut WheelState,
+    ffb: &mut crate::ffb::FfbRes,
+    sim: &Sim,
+    now: f64,
+) {
+    let small = |t: String| egui::RichText::new(t).size(12.0);
+    if w.devices.is_empty() {
+        ui.label(small("none detected: plug the wheel in (Linux: see README for permissions), or run with --pad-debug".into()).color(DIM));
     }
-    ui.label(
-        small(
-            "Flicks to the edge steer like key taps; small and slow stick moves stay proportional."
-                .into(),
-        )
-        .color(DIM),
-    );
     let dev = w.ui_device.and_then(|e| w.device(e).cloned());
     let leading = w.capture.as_ref().and_then(|c| c.leading());
 
@@ -2345,61 +2393,39 @@ fn key_slot(ui: &mut egui::Ui, key: Option<keymap::Bind>, armed: bool) -> egui::
     r
 }
 
-/// Response curves of the device in use (plain gamepad or bound wheel / pedals): `max` and
-/// `curve` per control, a curve plot with the live input, and the half / three-quarter values.
+/// Response curves of a bound wheel or pedals (nothing without one): `max` and `curve` per control,
+/// a curve plot with the live input, and the half / three-quarter values.
 fn response_section(ui: &mut egui::Ui, w: &mut WheelState, now: f64) {
-    use crate::controls::shaping::curve::{Control, Response, Target};
+    use crate::controls::shaping::curve::{Control, Response};
     let small = |t: String| egui::RichText::new(t).size(12.0);
+    let Some(target) = w.response_target() else {
+        return;
+    };
     ui.add_space(6.0);
-    ui.label(egui::RichText::new("Response").color(DIM));
-    let target = w.response_target();
-    let devs = w.driving_devices();
-    // Which device is edited (a choice only when a wheel or pedals are bound).
-    let mut pick: Option<Target> = None;
+    ui.label(egui::RichText::new("Response of the wheel and pedals").color(DIM));
     ui.horizontal_wrapped(|ui| {
         ui.label(small("editing:".into()).color(DIM));
-        if ui
-            .selectable_label(target == Target::Gamepad, small("gamepad".into()))
-            .clicked()
-        {
-            pick = Some(Target::Gamepad);
-        }
-        for n in &devs {
+        for n in w.driving_devices() {
             let short: String = n.chars().take(30).collect();
-            let t = Target::Device(n.clone());
-            if ui
-                .selectable_label(target == t, small(short).color(YELLOW))
-                .on_hover_text(n.as_str())
-                .clicked()
-            {
-                pick = Some(t);
+            let label = ui.selectable_label(target == n, small(short).color(YELLOW));
+            if label.on_hover_text(n.as_str()).clicked() {
+                w.response_pick = Some(n);
             }
         }
     });
-    if let Some(p) = pick {
-        w.response_pick = Some(p);
-    }
-    let target = w.response_target();
-    let what = match &target {
-        Target::Gamepad => "stick (steering), RT (throttle), LT (brake)".to_string(),
-        Target::Device(n) => format!("bound device \"{n}\""),
-    };
+    let target = w.response_target().unwrap_or(target);
     ui.label(
         small(format!(
-            "Travel (x) to output (y): {what}. The keyboard is not affected."
+            "Travel (x) to output (y): bound device \"{target}\". The keyboard and the gamepad are \
+             not affected."
         ))
         .color(DIM),
     );
-    let mut resp = w.response.get(&target);
+    let mut resp = w.response.device(&target);
     let mut changed = false;
     for c in Control::ALL {
-        let live = match &target {
-            Target::Gamepad => Some(w.live_pad[c.idx()].abs()),
-            Target::Device(n) => w.live_wheel[c.idx()]
-                .as_ref()
-                .filter(|(d, _)| d == n)
-                .map(|(_, x)| x.abs()),
-        };
+        let live = w.live_wheel[c.idx()].as_ref();
+        let live = live.filter(|(d, _)| *d == target).map(|(_, x)| x.abs());
         let curve = resp.get_mut(c);
         ui.add_space(4.0);
         ui.horizontal(|ui| {
@@ -2408,7 +2434,7 @@ fn response_section(ui: &mut egui::Ui, w: &mut WheelState, now: f64) {
                 ui.label(egui::RichText::new(c.title()).size(13.0).color(TEXT));
                 ui.spacing_mut().slider_width = 110.0;
                 let hint = match c {
-                    Control::Steer => "Output at full travel. Steering: the largest request (with aids on the slip angle, aids off the lock).",
+                    Control::Steer => "Output at full travel. Steering: the largest share of full lock.",
                     _ => "Output at full travel: caps the pedal.",
                 };
                 changed |= ui
@@ -2417,7 +2443,7 @@ fn response_section(ui: &mut egui::Ui, w: &mut WheelState, now: f64) {
                     .changed();
                 changed |= ui
                     .add(egui::Slider::new(&mut curve.curve, 0.0..=1.0).step_by(0.01).fixed_decimals(2).text(small("curve".into())))
-                    .on_hover_text("Shape: 0 linear, 0.5 the gamepad default, 1 strongly progressive (gentle over most of the travel, the rest at the end).")
+                    .on_hover_text("Shape: 0 linear, 0.5 progressive, 1 strongly progressive (gentle over most of the travel, the rest at the end).")
                     .changed();
                 ui.label(small(format!("half travel = {:.0} %", 100.0 * curve.apply(0.5))).color(YELLOW));
                 ui.label(small(format!("three quarters = {:.0} %", 100.0 * curve.apply(0.75))).color(YELLOW));
@@ -2438,14 +2464,12 @@ fn response_section(ui: &mut egui::Ui, w: &mut WheelState, now: f64) {
             w.mark_dirty(now);
             changed = false;
         }
-        let d = match target {
-            Target::Gamepad => "default: curve 0.50, max 1.00".into(),
-            Target::Device(_) if default == Response::LINEAR => "default: linear, max 1.00".into(),
+        let d = if default == Response::LINEAR {
+            "default: linear, max 1.00".into()
+        } else {
             // (Each has the whole output: steering, throttle, brake.)
-            Target::Device(_) => {
-                let [s, t, b] = default.curves.map(|c| c.curve);
-                format!("default: curves {s:.2}, {t:.2}, {b:.2}")
-            }
+            let [s, t, b] = default.curves.map(|c| c.curve);
+            format!("default: curves {s:.2}, {t:.2}, {b:.2}")
         };
         ui.label(small(d).color(DIM));
     });
@@ -2934,7 +2958,7 @@ mod tests {
         assert_eq!(nudge(f("lsd.preload"), 31.0, true), 32.0);
         assert_eq!(nudge(f("lsd.preload"), 31.0, false), 30.0);
         assert_eq!(nudge(f("lsd.preload"), 0.0, false), 0.0);
-        // The keyboard's powers step by whole numbers; the gamepad's, 2.5, does not.
+        // The keyboard's powers step by whole numbers.
         for g in GROUPS {
             for (i, f) in g.rows().into_iter().enumerate() {
                 let whole = f.unit == "exponent" && g.shown() == Shown::KeyboardTab;
@@ -3310,6 +3334,7 @@ mod tests {
 mod keyboard_feel_tests {
     use super::*;
     use crate::controls::figures::find;
+    use crate::controls::settings::Settings;
 
     /// The groups at each of `at` drawn three times on a sim with the figures `to`: it changes
     /// nothing and says nothing.
@@ -3344,16 +3369,54 @@ mod keyboard_feel_tests {
         drawn(&[Shown::KeyboardTab], &to);
     }
 
-    /// The same for the Controller tab's groups: the aids', the gamepad's and the wheel's.
+    /// The same for the Controller tab's groups: the aids' and the wheel's. (The gamepad's: `gamepad_page`.)
     #[test]
     fn drawing_does_not_change_the_controller_tabs_figures() {
         let to = [
-            ("controller.stick.fast_allowance_at", 171.23456),
-            ("controller.flick.ends_within", 0.00123),
             ("wheel.handbrake.pull_speed", 7.654321),
             ("aids.traction.acts_above_slip", 0.1234567),
         ];
         drawn(&[Shown::Player, Shown::ControllerTab], &to);
+    }
+
+    /// The page asked for by its key chooses the gamepad, also beside a wheel, and leaves later
+    /// choices alone; its reset puts the figures back, and with nothing to be saved touches no file.
+    #[test]
+    fn the_gamepads_page_is_opened_and_reset() {
+        let mut sim = Sim::new();
+        let mut w = WheelState::load(std::env::temp_dir().join("m7-page-test-none.json"));
+        let mut world = World::new();
+        let (wheel, pad) = (world.spawn_empty().id(), world.spawn_empty().id());
+        w.connect(
+            wheel,
+            "G29 Driving Force Racing Wheel",
+            Some(0x046d),
+            Some(0xc24f),
+        );
+        w.connect(pad, "Plain Pad", None, None);
+        w.ui_device = Some(wheel);
+        assert!(!gamepad_page::shown(&w));
+        let (mut model, mut toasts) = (DrawerModel::default(), Vec::new());
+        let mut ffb = crate::ffb::FfbRes::default();
+        let ctx = egui::Context::default();
+        let mut draw = |model: &mut DrawerModel, w: &mut WheelState| {
+            let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
+                controller_tab(ui, model, w, &mut ffb, &mut sim, 0.0, (false, &mut toasts));
+            });
+        };
+        assert!(model.show_group("controller_feel") && model.tab == Tab::Controller);
+        draw(&mut model, &mut w);
+        assert_eq!(w.ui_device, Some(pad));
+        w.ui_device = Some(wheel);
+        draw(&mut model, &mut w);
+        assert_eq!(w.ui_device, Some(wheel));
+
+        let mut set = Settings::fixture();
+        let (g, i) = find("controller.steering.least").unwrap();
+        g.set(&mut set, &[(i, 40.0)]).unwrap();
+        reset_group(g, &mut set, false, &mut toasts);
+        assert_eq!(g.value(&set, i), g.game_value(i));
+        assert!(toasts.is_empty(), "{toasts:?}");
     }
 }
 

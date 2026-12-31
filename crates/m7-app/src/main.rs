@@ -19,6 +19,7 @@ mod brick_pictures;
 mod browser_tests;
 mod camera;
 mod car_files;
+mod car_grip;
 mod car_view;
 mod cars;
 mod challenge_file;
@@ -126,6 +127,7 @@ mod alloc_count {
 // (No HID on the web or iOS.)
 #[cfg_attr(any(target_arch = "wasm32", target_os = "ios"), allow(dead_code))]
 mod ffb;
+mod gamepad_page;
 mod ghost;
 mod globe;
 mod globe_ahead;
@@ -182,6 +184,8 @@ mod name_prompt;
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))] // (no files in the web build)
 mod notes;
 mod origin;
+#[cfg(test)]
+mod pad_drive_tests;
 #[cfg(test)]
 mod par;
 mod overrides;

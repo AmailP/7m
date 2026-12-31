@@ -122,7 +122,7 @@ fn nothing_under_controls_knows_a_car() {
 }
 
 /// The kinds of device, a shaping file each.
-const KINDS: [&str; 3] = ["keyboard", "stick", "wheel"];
+const KINDS: [&str; 3] = ["keyboard", "gamepad", "wheel"];
 
 /// A kind's shaping without its tests.
 fn kind(name: &str) -> Source {
@@ -191,8 +191,8 @@ fn offered(f: &Source) -> Vec<String> {
 
 /// A change to one kind of device leaves the others alone: outside its tests no kind
 /// imports another's file, nor a name of its by way of the parent module, which offers them
-/// all. (Figures two kinds have in common today, as the flick's rates and the keyboard's, or
-/// the handbrake's, are written in each one's file.)
+/// all. (Figures two kinds have in common today, as the
+/// handbrake's, are written in each one's file.)
 #[test]
 fn a_kind_imports_no_other_kind() {
     for name in KINDS {
@@ -246,9 +246,9 @@ fn the_pedals_do_not_name_the_traction_aid() {
         "Aids",
         "rear_slip",
     ];
-    let pedals = [read("controls/shaping/pedals.rs"), kind("keyboard")];
+    let pedals = [kind("keyboard")];
     assert!(
-        pedals[1].lines.iter().any(|l| l.contains("fn key_pedals(")),
+        pedals[0].lines.iter().any(|l| l.contains("fn key_pedals(")),
         "the keys' pedals are elsewhere"
     );
     let found = places(&pedals, |l| words(l).any(|w| AID.contains(&w)));
@@ -293,13 +293,12 @@ fn the_shaping_is_given_its_figures() {
 #[test]
 fn the_scripted_drivers_are_on_the_frozen_figures() {
     // (`read` fails on a file that is not there.)
-    const DRIVERS: [&str; 10] = [
+    const DRIVERS: [&str; 9] = [
         "selftest.rs",
         "course_tests.rs",
         "loop_tests.rs",
         "training.rs",
         "road_eval.rs",
-        "drift_eval.rs",
         "road_course_tests.rs",
         "setts_drive_tests.rs",
         "model_car.rs",
@@ -460,8 +459,8 @@ fn each_piece_is_defined_once() {
         ("fn hand_rate_for(", "controls/shaping/rate.rs"),
         ("fn curve_k(", "controls/shaping/curve.rs"),
         ("fn shape(x: f64, curve: f64)", "controls/shaping/curve.rs"),
-        ("fn unshape(", "controls/shaping/curve.rs"),
-        ("fn slip_rate_of(", "controls/mod.rs"),
+        ("fn power_for(", "controls/shaping/gamepad.rs"),
+        ("fn spread(", "controls/shaping/gamepad.rs"),
         ("fn throttle_cap(", "controls/shaping/traction.rs"),
     ] {
         let found = places(&all, |l| l.contains(piece));

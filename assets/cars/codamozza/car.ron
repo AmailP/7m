@@ -847,6 +847,8 @@
         // The driver sits on the left. The eye is the model's `camera_forward`.
         camera: (chase_back: 6.6, chase_up: 2.4, chase_look: 0.9, chase_ahead: 2.0, eye: (-0.175, 1.175, -0.33)),
         speedometer: (to: 180, step: 20), // she reaches 165
+        // [km/h] The databases' figure, 155 to 156 (above).
+        top_speed_kmh: 155,
         // An evenly firing small four. The weights are chosen by hand: assumed, no recording was used and nobody has listened.
         voice: (orders: (0.5, 0.4, 0.24, 0.05), edge: 1.6, hiss: 0.14, volume: 0.15, pulse: 0.0),
         parked: (

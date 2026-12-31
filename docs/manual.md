@@ -112,9 +112,9 @@ it at the start.
 
 What follows the car: the dials (il Camoscio's speedometer reads to 160 km/h, its rev
 counter to 7000 rpm, red from 5700), the engine note, the cameras (a taller chase view;
-the cockpit view from the left-hand seat), the steering (the keyboard and stick ask for the
-same road-wheel angles; the hands' 800 deg/s of steering wheel is the same, so il
-Camoscio's slower rack takes longer from lock to lock), the setup drawer's rows and its
+the cockpit view from the left-hand seat), the steering (the keyboard asks for the
+same road-wheel angles, the stick for what each car can use; the hands turn the steering wheel as fast,
+so il Camoscio's slower rack takes longer from lock to lock), the setup drawer's rows and its
 setups, and what it touches walls and cones with: its body and wheels as they are drawn.
 
 La Piera's HUD speedometer reads to 120 km/h and its rev counter to 6000 rpm, red
@@ -1951,19 +1951,19 @@ so with the line and the game's figures and keys are used; the next save keeps a
 The runs that only take pictures or measure use the game's figures and keys, and the self-test a fixed set of its own.
 
 The gamepad, the wheel and the driving aids have figures of the same kind, each in a file and a
-group of its own: [the gamepad's feel](#the-gamepads-feel), [the wheel's](#the-wheels-feel) and
+group of its own: [the gamepad's page](#the-gamepads-page), [the wheel's](#the-wheels-feel) and
 [the driving aids'](#the-driving-aids-figures). They are changed, saved, reset and read as the
 keyboard's are. Each file is read, and refused, on its own: a mistake in one leaves the others in
-use. The handbrake moves by the file of the device that gives the pedals at that moment: the
-gamepad's or the wheel's while it does, the keyboard's while a pedal key is held or nothing else
+use. The handbrake moves at the speed of the device that gives the pedals at that moment: the
+gamepad's own or the wheel's file's while it does, the keyboard's while a pedal key is held or nothing else
 gives the pedals.
 
 #### The driving aids' figures
 
 With aids on (T) the throttle key backs off when the driven wheels spin: the key only, a
 gamepad's trigger and a wheel's pedal give the throttle you ask for. How it does is yours, not a
-device's: the group **Driving aids** is at the top of the drawer's Controller tab, under
-**Player**; open it, then **Traction aid (throttle key)**. The figures are saved
+device's: the group **Driving aids** is in the drawer's Controller tab, under
+**Player**, below the devices; open it, then **Traction aid (throttle key)**. The figures are saved
 in `aids.json` in the folder `controls` beside `controls.json`. The aid sets the most throttle you
 get, brings that down while the wheels spin and gives it back when they grip.
 
@@ -1978,143 +1978,88 @@ get, brings that down while the wheels spin and gives it back when they grip.
 
 ### Gamepad
 
-The stick and both triggers have a progressive response by default: half travel gives
-about a quarter (24 %), three quarters about half (51 %), and the full value comes only at
-the end of the travel. That holds with aids on or off. Each of steering, throttle and brake
-can be changed in the Controller tab (F2), **Response**, like the curves tool of a photo
-editor: **max** is the output at full travel (0.10 to 1.00; on the stick it limits the
-request, so with aids on the largest road-wheel angle asked for at that speed, with aids off the lock) and
-**curve** the shape, from 0 (linear) through 0.50 (the default) to 1 (strongly
-progressive). A small plot shows the curve against the straight line, with a dot at the
-current stick or trigger position, and the read-out gives the output at half and three
-quarters of the travel. The output is `max x ((1 + k)^x - 1) / k` with `k = 100^curve - 1`
-(x the travel 0..1, steering mirrored about the centre):
+The stick and the triggers go by what the car can do. **T** switches the driving aids. In both
+ways a movement around the middle of the stick is finer than one near its end, and the hands take
+0.23 s for half a turn of the steering wheel: that is the only delay between the stick and the
+wheels. Let go, and the wheels come back straight.
 
-| curve | k | half travel | three quarters |
-| --- | --- | --- | --- |
-| 0 | 0 | 50 % | 75 % |
-| 0.25 | 2.2 | 36 % | 63 % |
-| 0.50 | 9 | 24 % | 51 % |
-| 0.75 | 31 | 15 % | 40 % |
-| 1 | 99 | 9 % | 31 % |
+**With aids on the stick goes by the grip.** The whole stick turns the wheels as far as the car
+needs to corner as hard as it can at the speed driven, so it is full lock when parking and less and
+less the faster you go. Half the stick gives 44 % of that. Each car has its own best cornering, worked out from its
+weights, its tyres and its setup for dry asphalt. Hold the whole stick for long and the tail goes first in
+two of them: la Berta slides, la Gipippa turns right round. Give them less of it. Three push wide with the front and stay under
+their best, which the game puts too high for them: il Soffione, la Cassapanca and la Briciola corner with 0.7 to 0.8 g, about
+a tenth to a fifth less than with the wheels turned further.
 
-The keyboard is not affected. **reset to defaults** brings the controller back to curve
-0.50 and max 1.00.
+**With aids off the stick goes by the speed.** The whole stick is full lock at a standstill and 35 % of
+it at the car's own top speed, in a straight line in between: a mark to steer by, not a limit on what the tyres can
+do. Half the stick gives 15 % of the whole one's.
 
-With aids on (T) the stick is a steering angle, like hands on a wheel: centred holds the
-front wheels straight, and full stick is a little more wheel than the car can use at the
-current speed: the road-wheel angle for a 1.2 g corner plus 6 deg for the tyres' slip up to
-100 km/h, the 6 falling to 2.5 at 170 km/h and 2 at 200 so that a full-stick flick does not
-set the car swinging (full lock up to about 25 km/h, 11 deg at 60 km/h, 8 at 100, 6 at 130,
-3 at 170; just past the grip peak up to about 110 km/h, short of it above), reached in about
-0.1 s. Hands off, the car therefore runs straight and its
-front axle keeps damping its yaw. Two things change that, both what a driver's hands do:
+**In a slide you do the countersteering**, with aids on or off. Against the slide the whole stick
+turns the wheels further by the angle the tail is out, up to full lock, so there is always enough.
 
-- When the tail slides (rear slip angle past 4 deg, fully from 8 deg) the hands go light
-  and the caster turns the wheels towards the front axle's path: opposite lock by itself.
-  The stick then sets how far the front tyres point away from that path (their slip
-  angle; full stick is 9 deg into the turn), so a held stick still asks for a corner or a
-  drift angle at any slip. The extra lock for this is always there (the limit grows by
-  the tail's slip angle when the stick points against the slide).
-- The hands catch the car's rotation relative to its path (the body-slip rate): 4 deg of
-  steering against each rad/s of it. In a slide that unwinds the countersteer as the car
-  swings back, so a slide is caught without a tank-slapper; in normal driving it acts
-  only at speed (fading in from 90 to 180 km/h), where the car's own yaw damping is low.
+**The throttle** gives 26 % of its pedal at half the trigger. No aid touches it.
 
-As a formula, with `w` the slide weight (0 below 4 deg of rear slip angle, 1 from 8 deg),
-`c = 4 deg x body-slip rate` and `a` the front slip angle, the road wheels move at
-`rate x (target - angle)` towards `target = (1 - w) x (stick x limit + c x fast) +
-w x (angle + 9 deg x stick + c - a)`, where `fast` fades from 0 at 90 km/h to 1 at
-180 km/h and `rate` is 12 /s, in a slide `12 x (59 km/h / forward speed)^2.5` above
-59 km/h (forward speed is along the car, so in a drift it stays near 12 /s). Below
-walking pace the stick is a plain steering angle. With aids off the stick is a raw
-steering angle up to full lock. Either way the stick turns the
-steering wheel no faster than hands can: 800 deg/s of steering wheel, about 0.4 s from
-straight to full lock (in a slide with aids on, the wheel's own self-centring keeps its rate). Keyboard keys keep working while a gamepad is connected.
+**The brake, aids off**, is the whole pedal: half the trigger gives 18 % of it. The wheels lock well before the end of
+the trigger, and sooner on a wet or a loose road.
 
-The keyboard and stick limits are road-wheel angles, so a setup with a longer steering
-rack (more lock) gets the same steering on the keyboard and the stick at speed and its
-extra lock only when parking or for opposite lock.
+**The brake, aids on**, stops short of locking the wheels: one may lock, two may not. While you steer, a wheel
+that carries less than 7 % of the car's weight does not count: the inner rear one hangs almost free when you
+brake in a bend, and may lock beside another. The brake goes by the
+grip of the moment, on this ground and in this bend, easing off at once when it falls and coming back
+most of the way in 0.06 s when it grows. The wheels a pulled handbrake holds do not count: the
+foot then goes by the other axle. The whole trigger gives 93 % of the pedal at which a second wheel would
+lock. That keeps the car steerable and does not make the shortest stop: from 100 km/h on dry asphalt
+it takes from 9 m less than the brakes locked (la Peperina) to 9 m more (il Camoscio), on loose
+soil 15 to 36 m more and on loose gravel 10 to 32 m more. A car that already
+slides when you brake is not caught by it: at 80 km/h with 85 % of the stick held la Berta and la Gipippa
+swing their tails out by more than 50 degrees. So does la Piera, by 41, at half the stick, braked with 85 % of
+the trigger. La Tozza and la Visiera carry most of their weight behind and can swing their tails out by 45 to 65 degrees
+when braked hard with half the stick or more, la Tozza on a wet road too. With 70 % of the stick or more even half the trigger does it in la Visiera,
+la Piera, la Berta, la Gipippa, la Zeppa, la Briciola and la Lepre. In a fast bend brake before you turn in. On loose
+gravel half the stick with the whole trigger is enough for la Gipippa and la Piera (about 50 degrees) and la Visiera (34).
 
-**Flick steering** (on by default). Holding a thumb at exactly "30 % stick" is hard, so
-most corrections on a pad are flicks: a quick push to the edge and back, like tapping a
-key. With flick steering on, a flick does not jump the wheels to the stick's angle: while
-the stick is at the edge (85 % of its travel or more), or on its way out there quickly,
-the wheels turn at the keyboard's steady rate towards the same angle the stick asks for,
-and when you let go they come back at the keyboard's centring rate. So a short flick is a
-small correction and a long one a big one, and a flick turns the wheels as far as a key
-tap of the same length would (about 2 deg for a tenth of a second at 60 km/h, 1.5 deg at
-100 km/h; the plain stick gives 8 and 6). Small and slow stick movements stay
-proportional exactly as before, and holding the stick at the edge still reaches the same
-lock, only at the keyboard's pace (full lock at 30 km/h in 0.75 s instead of 0.2). These
-are the keyboard's rates as the game has them: the flick keeps its own figures, in the
-controller's file (below), so a change in your own copy of the keyboard's file leaves the
-flick as it is. The
-key's centring is quicker than its turning in, so flicks far apart do not add up: each
-flick is its own small step and back, as with keys; to hold an angle, hold the stick
-(at the edge, or part way for the proportional angle). With the tail out (past 4 deg of rear slip angle) there are no
-flicks: the stick law above is unchanged, so catching a slide works as before. Turn it off
-in the Controller tab (F2), **Gamepad stick**, **flick steering** (saved in
-`controls.json`, the web build in the browser's storage); off, the stick is always the
-plain angle described above.
+Keyboard keys keep working while a gamepad is connected.
 
-#### The gamepad's feel
+#### The gamepad's page
 
-The figures behind all this are at the end of the drawer's Controller tab: open **Gamepad feel**,
-then a part of it (the stick, a slide, flicks, the throttle, the brake, the handbrake). They work as
-[the keyboard's](#the-keyboards-feel) do and are saved in `controller.json` in the folder
-`controls` beside `controls.json`. The response curves, the flick's switch and the bindings stay in
-`controls.json`. A thumb on the touch screen goes through the same steering and pedals, so the
-gamepad's figures are the touch screen's too. Its HANDBRAKE bar pressed with no pedal held moves at
-the keyboard's handbrake speeds.
+The drawer's Controller tab (F2) shows it while a gamepad is chosen under **Devices**, and also while nothing is
+connected. With a wheel alone, or with both, click **gamepad** or the device there to change between the page and the wheel's settings. The switch **driving aids** is **T**. Below it are four plots with a slider for each value. The yellow
+dot on a plot is where your thumb, your finger or the car's speed is now, so you can watch what a value does while
+you drive. Under each curve stands what half and three quarters of the travel give. A change acts at once, for every car. A value you have changed has a yellow name; **reset to defaults**
+puts all of them back.
 
-Some figures stay in order, the later one above the earlier: the speeds of the slip allowance
-(`allowance_whole_to`, `fast_allowance_at`, `top_allowance_from`), where a slide begins and is
-whole, and where the catch starts and is whole. A change that would pass the other one is not
-taken, a reset of one figure included, and the line at the bottom of the drawer says which; move
-that one first, or reset all.
+- **starts at** is the travel at the start that counts as none.
+- **curve** is what half the travel gives. 50 % is a straight line; less is gentler at the start and leaves more for the
+  end. The steering keeps two of them, one with the aids on and one with them off, and shows the one in use.
+- **max**, for the throttle and the brake, is what the whole trigger gives. At 100 % the brake is as described above; less
+  takes its share off all of it, so with less than 100 % the wheels lock later or not at all.
+- **Limit steering at higher speeds** is for the aids off: **most** of full lock **up to** one speed, **least** **from** another,
+  a straight line in between. The speeds are in % of the car's top speed, which stands beside the plot in km/h. With the aids on the grip decides, and these four rest. **from** stays above **up to**: a
+  change that would pass the other is not taken, and the line at the bottom of the drawer says so.
+
+The values are saved half a second after the last change in `controller.json` in the folder `controls` beside
+`controls.json`; a reset keeps a copy of that file beside it. A thumb on the touch screen goes through the same steering and
+pedals, but for the starts and the throttle's curve, which a finger does not need. Its HANDBRAKE bar pressed with no pedal
+held moves at the keyboard's handbrake speeds.
+
+What an older version saved for the gamepad is not used.
 
 | Figure | Game's | Unit | What it does |
 | --- | --- | --- | --- |
-| `stick.full_stick_corner` | 1.2 | g | with aids on, full stick turns the wheels as far as a corner of this many g needs at the speed driven, and by the slip allowance more |
-| `stick.slip_allowance` | 6 | degrees | how much further full stick turns the wheels than the corner needs, for the tyres' slip, before speed takes some of it away |
-| `stick.allowance_whole_to` | 100.8 | km/h | the slip allowance over speed, first point: up to this speed it is whole |
-| `stick.fast_allowance` | 2.5 | degrees | what is left of the slip allowance when driving fast; less of it keeps the car steadier |
-| `stick.fast_allowance_at` | 169.2 | km/h | the slip allowance over speed, second point: at this speed it has come down to the one when fast |
-| `stick.top_allowance` | 2 | degrees | what is left of the slip allowance at the highest speeds |
-| `stick.top_allowance_from` | 199.8 | km/h | the slip allowance over speed, third point: from this speed on it is the one at the top |
-| `stick.slide_front_slip` | 9 | degrees | in a slide: how far full stick points the front tyres away from where they are going |
-| `stick.follow_rate` | 12 | per second | how eagerly the wheels follow the stick: each second they would cover the distance left this many times |
-| `stick.follow_slows_from` | 59.4 | km/h | in a slide: the speed above which the wheels follow the stick more slowly |
-| `stick.follow_slows_sharpness` | 2.5 | exponent | in a slide: how sharply the wheels follow the stick more slowly as the speed grows; 0 is not at all |
-| `stick.fastest_turn` | 10 | full locks per second | the fastest the wheels turn to follow the stick |
-| `stick.hand_speed` | 800 | degrees of steering wheel per second | how fast the hands turn the steering wheel at most while the tail is in line |
-| `slide.begins_at` | 4 | degrees of rear slip | how far out the tail is when the wheels start to steer into the slide by themselves; from there on there are no flicks |
-| `slide.whole_at` | 8 | degrees of rear slip | how far out the tail is when the wheels steer into the slide fully |
-| `slide.catch` | 4 | degrees per rad/s | how much the hands steer against the car's rotation, for each rad/s of it |
-| `slide.catch_from` | 90 | km/h | with the tail in line: the speed at which steering against the car's rotation starts to come in |
-| `slide.catch_whole_at` | 180 | km/h | with the tail in line: the speed at which steering against the car's rotation is whole |
-| `slide.help_from` | 7.2 | km/h | with aids on: the speed from which steering into a slide and the catch come in |
-| `slide.help_whole_over` | 10.8 | km/h | with aids on: how much more speed it takes until they are whole |
-| `slide.counts_from` | 7.2 | km/h | the speed above which a tail that is out counts as a slide, in which there are no flicks |
-| `flick.edge` | 0.85 | share of stick travel | how far out the stick is at its edge; reaching it starts a flick |
-| `flick.starts_at` | 10 | stick travels per second | how fast an outward push of the stick has to be to start a flick |
-| `flick.ends_after` | 0.03 | seconds | how long the stick has to be slower than what starts a flick for the flick to end |
-| `flick.smoothing` | 0.02 | seconds | the time over which the stick's speed is measured |
-| `flick.ends_within` | 0.002 | share of full lock | how near the wheels have to be to the stick's own angle for a flick that reached the edge to end |
-| `flick.turn_in_speed` | 2.2 | full locks per second | how fast a flick turns the wheel, standing still |
-| `flick.turn_in_halves_at` | 36 | km/h | the speed at which a flick turns the wheel half as fast |
-| `flick.return_speed` | 3.5 | full locks per second | how fast a flick brings the wheel back, standing still; it never comes back slower than it turns in |
-| `flick.return_halves_at` | 90 | km/h | the speed at which a flick brings the wheel back half as fast |
-| `flick.reach_halves_at` | 50.4 | km/h | a flick's turning and return slow with its reach too: the speed at which that is half of what it is when parking |
-| `flick.least_reach` | 0.18 | share of full lock | the reach a flick's turning and return slow with is always at least this, however fast |
-| `flick.parking_lock_halves_at` | 14.4 | km/h | a car with more lock than the reference: the speed at which half of its extra lock is left in a flick's reach |
-| `throttle.press_speed` | 30 | pedal travels per second | how fast the throttle follows its trigger down; 30 is a thirtieth of a second for all of it |
-| `throttle.release_speed` | 40 | pedal travels per second | how fast the throttle comes up when its trigger is let go |
-| `brake.press_speed` | 20 | pedal travels per second | how fast the brake follows its trigger down |
-| `brake.release_speed` | 20 | pedal travels per second | how fast the brake comes up when its trigger is let go |
-| `handbrake.pull_speed` | 10 | lever travels per second | how fast the handbrake comes on |
-| `handbrake.release_speed` | 10 | lever travels per second | how fast the handbrake lets go |
+| `steering.starts_at` | 5 | % | the stick's movement around the centre that counts as none; more if the car wanders with the thumb off the stick |
+| `steering.curve` | 15 | % | aids off: what half the stick gives of the whole stick; 50 is a straight line, less is finer around the centre with more left for the end |
+| `steering.curve_aids` | 44 | % | aids on: what half the stick gives of the whole stick, which corners as hard as the car can at its speed; 50 is a straight line |
+| `steering.most` | 100 | % | aids off: how much of full lock the whole stick gives when slow |
+| `steering.up_to` | 0 | % | aids off: up to how much of the car's top speed the whole stick gives the most |
+| `steering.least` | 35 | % | aids off: how much of full lock the whole stick gives when fast; in between it goes in a straight line with the speed; less is calmer |
+| `steering.from` | 100 | % | aids off: from how much of the car's top speed the whole stick gives the least |
+| `throttle.starts_at` | 0 | % | the start of the throttle trigger's travel that counts as none |
+| `throttle.curve` | 26 | % | what half the trigger gives of the whole trigger; 50 is a straight line, less is gentler |
+| `throttle.max` | 100 | % | how much of the throttle the whole trigger gives |
+| `brake.starts_at` | 0 | % | the start of the brake trigger's travel that counts as none |
+| `brake.curve` | 18 | % | what half the trigger gives of the whole trigger; 50 is a straight line, less starts softer, more bites sooner |
+| `brake.max` | 100 | % | how much of the brake the whole trigger gives; with the aids on 100 lets one wheel lock, and in a bend one that hangs beside it |
 
 **Right stick.** Up shifts up, down shifts down, one gear per push: a push counts once the
 stick passes 60 % of its travel, and the next one only after it has come back under 30 %,
@@ -2124,9 +2069,8 @@ down reverse. Like the other shifts, none of this acts while paused.
 
 **On the iPad** a controller paired in the system's Bluetooth settings is read through
 Apple's GameController framework (any controller with two sticks and two triggers). The
-stick, the triggers and the buttons drive as on the computer, with the same response and
-flick steering; the Controller tab is not on the iPad, so they keep what `controls.json`
-holds (the defaults on a fresh install). The Menu button opens the touch menu instead of
+stick, the triggers and the buttons drive as on the computer, with the same feel;
+the Controller tab is not on the iPad, so they keep the game's figures. The Menu button opens the touch menu instead of
 the help (Help is one of its rows): the d-pad moves the outlined row, A picks it, B or Menu
 closes the menu. While the help shows, A or B closes it.
 
@@ -2161,10 +2105,22 @@ A wheel has no input shaping and no aids: the wheel angle maps 1:1 to the car's 
 ("wheel range" 900 deg and "rotation for full lock" 612 deg by default, about 1.7 turns
 lock to lock), the pedals are linear (optional brake gamma; a G29 has [its own defaults](#what-a-g29-starts-on)), and the clutch pedal drives
 the clutch directly (the automatic clutch still works with the pedal up). The
-**Response** section (see [Gamepad](#gamepad)) edits the bound wheel and pedals while they are
-connected (it says which device it edits, and the gamepad stays selectable); for them it
-starts linear with max 1.00, and stays so unless you change it (a G29 starts on curves of its own, below). The curve applies to the
-steering fraction of full lock and to each pedal after the brake gamma.
+**Response** section, shown while the wheel is chosen under **Devices**, edits the bound wheel and pedals while they are
+connected (it says which device it edits); it
+starts linear with max 1.00, and stays so unless you change it (a G29 starts on curves of its own, below). It works like the
+curves tool of a photo editor: **max** is the output at full travel (0.10 to 1.00) and **curve** the shape, from
+0 (linear) to 1 (strongly progressive), for the steering as a share of full lock and for each pedal after the brake gamma.
+A small plot shows the curve against the straight line, with a dot at the position now, and the read-out gives the
+output at half and three quarters of the travel. The output is `max x ((1 + k)^x - 1) / k` with
+`k = 100^curve - 1` (x the travel 0..1, steering mirrored about the centre):
+
+| curve | k | half travel | three quarters |
+| --- | --- | --- | --- |
+| 0 | 0 | 50 % | 75 % |
+| 0.25 | 2.2 | 36 % | 63 % |
+| 0.50 | 9 | 24 % | 51 % |
+| 0.75 | 31 | 15 % | 40 % |
+| 1 | 99 | 9 % | 31 % |
 
 #### What a G29 starts on
 
@@ -2210,8 +2166,8 @@ tab. It works as [the keyboard's](#the-keyboards-feel) does, is saved in `wheel.
 
 Bindings, wheel settings, force feedback and response curves are saved in `controls.json`
 (see [Where your files live](#where-your-files-live)) half a second after a change. Response curves are under
-`"response"`: `{"gamepad": {"steer": {"max": 1.0, "curve": 0.5}, "throttle": {...},
-"brake": {...}}, "devices": {"<device name>": {...}}}`. A file without that key loads with
+`"response"`: `{"devices": {"<device name>": {"steer": {"max": 1.0, "curve": 0.5}, "throttle": {...},
+"brake": {...}}}}`. A file without that key loads with
 the defaults; any keys the game does not know are kept.
 
 Force feedback works with Logitech wheels that speak the classic Logitech protocol: G29,
@@ -2305,9 +2261,8 @@ same time. `7m --touch` shows the same layout on a computer, for pictures.
 - **Steering.** Put the left thumb down anywhere on the left half of the screen (below
   MENU and HELP) and slide it sideways. What counts is how far it has moved from where it
   landed, not where it is on the screen: 220 pt either way (about 42 mm on the 11-inch
-  iPad) is full lock, half of that half lock, in a straight line (no response curve, and
-  no flick steering while a thumb steers). The travel goes through the stick law, so with
-  aids on it asks for a steering angle that depends on speed, as the stick does. The
+  iPad) is the whole stick, half of that half the stick. From there it goes as
+  [a gamepad's stick](#gamepad) does, with aids on and off. The
   220 pt was set from a drive on the iPad. A thumb put down closer than 220 pt to the left
   edge runs out of screen before full left lock: put it down a little way in from the
   edge. A soft horizontal track through the touch-down point shows the travel, from full
@@ -2709,22 +2664,6 @@ cornering speeds of the default (S-bend 93 km/h, sweeper 120 km/h), its body set
 pitch kick with 5 % overshoot and a heave kick with none, and a 10 % change to any of its
 values (brake bias 0.02) changes none of the results.
 
-A weave at speed with a gamepad stick (about 1.5 Hz, worse the faster you go) was not the
-setup but the stick law. It used to set the front slip angle everywhere, stick centred
-meaning "zero front slip": the front wheels trailed along their path, the front axle gave
-no yaw stiffness or damping, and the car swung on its rear axle alone. Slowing that law
-down at speed helped on the level but not on the real road, where the owner's drive (21)
-showed a growing swing hands-off at 100 km/h and a tank-slapper after a slide. The stick
-is now a steering angle with caster countersteer only when the tail slides (see
-[Gamepad](#gamepad)). Measured on the `road` setup (full-stick pulse, then hands off, on the
-straights at 14450 and 1950 and on level asphalt; `stick_pendulum_report` in
-`road_eval.rs`): the swing back at 80-100 km/h fell from 20-27 % of the first peak to
-under 6 %, nothing grows or spins from 30 to 200 km/h, after a stick tap at full throttle
-in 1st the car settles straight (largest yaw rate 1 deg/s, it used to keep turning at
-12-14), a 15 deg slide at 80 km/h with the stick centred is caught without a swing (it
-used to spin), and a half-stick step reaches 90 % of its lateral g in 0.26 / 0.36 s at
-50 / 100 km/h (0.35 / 0.42 before). `stick_law_damped` checks it on `road` and `drift`.
-
 **drift** changes two values:
 
 | Value | Default | drift | Why |
@@ -2733,8 +2672,8 @@ used to spin), and a half-stick step reaches 90 % of its lateral g in 0.26 / 0.3
 | Front caster adjust | 0 deg | +3 deg | more self-centring and camber gain at lock: with the extra lock alone the held drift swings 25-37 deg and runs wide (124 m mean radius on a 20 m target); with the caster too, 28-37 deg and 56 m |
 
 On a wheel the steering is also quicker: the same wheel movement turns the front wheels
-almost twice as far. The keyboard and the stick give the same road-wheel angles as on
-the default at speed. The diff, springs, dampers, brakes and tyres are the
+almost twice as far. The keyboard gives the same road-wheel angles as on
+the default at speed, and so does the stick with aids on; with aids off the stick has more lock at every speed. The diff, springs, dampers, brakes and tyres are the
 default's; the tyre grip coefficients are untouched.
 
 How it was checked: `drift_eval.rs` drives the default and `drift` on level asphalt (2.0
@@ -2756,12 +2695,7 @@ only spins the inside rear wheel (the near-open diff); holding a drift in 3rd (7
 circle) and the figure-of-eight switch both spin the car with this driver model; the held
 drift in 2nd runs on the rev limiter and drifts out to a wider circle than the one aimed
 for. A 10 % smaller rack travel or caster (both values sit at the top of their range)
-changes none of the results above. All of this is with the driver on a wheel: driving
-through the gamepad stick law instead (`drift_stick_report`), the same driver model starts
-slides on the handbrake (mean 19-23 deg at 60 / 80 km/h, never past straight the other
-way) but does not hold a drift on the stick: in the hold it straightens up to about 5 deg
-instead of holding 30-45 (with the stick law before this one it spun), its gentle lift
-straightens the car, and its power-over does not start.
+changes none of the results above. All of this is with the driver on a wheel.
 
 ## Tuning from a phone or tablet
 

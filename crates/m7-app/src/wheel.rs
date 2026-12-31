@@ -549,8 +549,6 @@ pub struct WheelSettings {
     pub lock_deg: f32,
     /// Brake pedal curve exponent (1 = linear).
     pub brake_gamma: f32,
-    /// Gamepad: flick steering (`controls::shaping::FlickLaw`), on by default.
-    pub flick_steer: bool,
 }
 
 impl Default for WheelSettings {
@@ -559,7 +557,6 @@ impl Default for WheelSettings {
             range_deg: 900.0,
             lock_deg: 612.0,
             brake_gamma: 1.0,
-            flick_steer: true,
         }
     }
 }
@@ -823,15 +820,16 @@ pub struct WheelState {
     pub ffb: BTreeMap<String, crate::ffb::FfbSettings>,
     /// HUD suffix (" FFB on" / " FFB off", as the switch is; empty without an FFB wheel or while it does not steer).
     pub ffb_label: String,
-    /// Response curves (gamepad and per bound device), saved with the bindings.
+    /// Response curves of the bound devices, saved with the bindings.
     pub response: crate::controls::shaping::curve::ResponseSet,
-    /// What the Response section edits (`None`: the device in use).
-    pub response_pick: Option<crate::controls::shaping::curve::Target>,
-    /// Gamepad travel before the response curve this frame: stick (−1..1), RT, LT.
-    pub live_pad: [f64; 3],
+    /// The device the Response section edits (`None`: the one in use).
+    pub response_pick: Option<String>,
     /// Bound-device travel before the response curve per control (steering as a fraction of
     /// full lock), with the device name.
     pub live_wheel: [Option<(String, f64)>; 3],
+    /// The gamepad's stick (-1..1) and its throttle's and brake's trigger (0..1) as they are now, for
+    /// the drawer's page; None without one.
+    pub live_pad: Option<[f64; 3]>,
     /// The keyboard's keys (the drawer's Keyboard tab); saved in the player's keyboard file, not
     /// here (`controls::settings::save_keys`).
     pub keys: crate::keymap::KeyMap,
@@ -859,8 +857,8 @@ impl Default for WheelState {
             ffb_label: String::new(),
             response: Default::default(),
             response_pick: None,
-            live_pad: [0.0; 3],
             live_wheel: Default::default(),
+            live_pad: None,
             keys: Default::default(),
             dpad: Dpad::default(),
             prev_held: [false; NFUNC],
@@ -910,10 +908,6 @@ impl WheelState {
                 range_deg: f("wheel_range_deg", d.range_deg),
                 lock_deg: f("full_lock_rotation_deg", d.lock_deg),
                 brake_gamma: f("brake_gamma", d.brake_gamma),
-                flick_steer: s
-                    .get("flick_steering")
-                    .and_then(|x| x.as_bool())
-                    .unwrap_or(d.flick_steer),
             };
         }
         if let Some(m) = v.get("ffb").and_then(|d| d.as_object()) {
@@ -939,7 +933,7 @@ impl WheelState {
                 devs.insert(name.clone(), p.to_json());
             }
         }
-        let mut settings = json!({ "flick_steering": self.settings.flick_steer });
+        let mut settings = json!({});
         let mut response = self.response.clone();
         // (Defaults are not saved: they are one wheel's, and may be tuned. Beside settings of the
         // player's own a wheel's curves are, or they would be read as linear: `connect`.)
@@ -1020,7 +1014,6 @@ impl WheelState {
         };
         self.settings = WheelSettings {
             brake_gamma: of(Func::Brake).brake_gamma,
-            flick_steer: self.settings.flick_steer,
             ..of(Func::Steer)
         };
     }
@@ -1302,25 +1295,13 @@ impl WheelState {
         }
     }
 
-    /// The device whose response the Controller tab edits: the user's pick while it is
-    /// still there, else the bound wheel providing steering (or the first bound driving
-    /// device), else the plain gamepad.
-    pub fn response_target(&self) -> crate::controls::shaping::curve::Target {
-        use crate::controls::shaping::curve::Target;
+    /// The bound device whose response the Controller tab edits: the user's pick while it is still
+    /// there, else the one that steers, else the first driven with.
+    pub fn response_target(&self) -> Option<String> {
         let devs = self.driving_devices();
-        match &self.response_pick {
-            Some(Target::Gamepad) => return Target::Gamepad,
-            Some(Target::Device(n)) if devs.contains(n) => return Target::Device(n.clone()),
-            _ => {}
-        }
-        match self
-            .providing(Func::Steer)
-            .map(|d| d.name.clone())
-            .or_else(|| devs.first().cloned())
-        {
-            Some(n) => Target::Device(n),
-            None => Target::Gamepad,
-        }
+        let picked = self.response_pick.clone().filter(|n| devs.contains(n));
+        let steers = || self.providing(Func::Steer).map(|d| d.name.clone());
+        picked.or_else(steers).or_else(|| devs.first().cloned())
     }
 
     pub fn start_capture(&mut self, func: Func, now: f64) {
@@ -1772,7 +1753,6 @@ mod tests {
             range_deg: 1080.0,
             lock_deg: 540.0,
             brake_gamma: 1.6,
-            flick_steer: false,
         };
         let e = dev(&mut w, 1, "Fancy Wheel \"Pro\"");
         let mut b = Binding::new(
@@ -1873,37 +1853,31 @@ mod tests {
 
     #[test]
     fn response_in_controls_file() {
-        use crate::controls::shaping::curve::{Control, Curve, Response, ResponseSet, Target};
+        use crate::controls::shaping::curve::{Control, Response, ResponseSet};
         let path =
             std::env::temp_dir().join(format!("m7-controls-response-{}.json", std::process::id()));
-        // An old file (no "response" key) loads with the defaults and keeps its other keys.
+        // An old file loads with the defaults and keeps its other keys.
         let old = r#"{"version": 1, "settings": {"wheel_range_deg": 1080.0}, "devices": {}, "other_tool": [1, 2]}"#;
         std::fs::write(&path, old).unwrap();
         let mut w = WheelState::load(path.clone());
         assert_eq!(w.response, ResponseSet::default());
         assert_eq!(w.settings.range_deg, 1080.0);
-        // Flick steering: on when the key is absent (files from before it).
-        assert!(w.settings.flick_steer);
         // Edit, save, reload.
-        w.response.gamepad.get_mut(Control::Throttle).max = 0.8;
-        w.response.gamepad.get_mut(Control::Steer).curve = 0.7;
         let mut r = Response::LINEAR;
         r.get_mut(Control::Brake).curve = 0.25;
-        w.response.set(&Target::Device("Some Wheel".into()), r);
+        w.response.set("Some Wheel", r);
         w.save().unwrap();
         let raw: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         assert_eq!(raw["other_tool"], json!([1, 2]));
-        assert_eq!(raw["response"]["gamepad"]["throttle"]["max"], 0.8);
         let l = WheelState::load(path.clone());
         assert_eq!(l.response, w.response);
-        assert_eq!(l.response.gamepad.get(Control::Brake), Curve::PAD);
         assert_eq!(l.settings, w.settings);
         let _ = std::fs::remove_file(&path);
     }
 
     #[test]
     fn bound_wheel_response_defaults_linear_and_applies() {
-        use crate::controls::shaping::curve::{Control, Curve, Target};
+        use crate::controls::shaping::curve::{Control, Curve};
         let mut w = WheelState {
             path: std::env::temp_dir().join("m7-unused.json"),
             ..Default::default()
@@ -1919,7 +1893,7 @@ mod tests {
         let mut thr = Binding::new(ax(GamepadAxis::LeftZ), 1.0, -1.0, Func::Throttle);
         thr.deadzone = 0.0;
         w.bind(e, Func::Throttle, thr, 0.0);
-        assert_eq!(w.response_target(), Target::Device("Wheel W".into()));
+        assert_eq!(w.response_target().as_deref(), Some("Wheel W"));
         assert_eq!(
             w.response.device("Wheel W").get(Control::Steer),
             Curve::LINEAR
@@ -1933,7 +1907,7 @@ mod tests {
         let mut r = w.response.device("Wheel W");
         r.get_mut(Control::Steer).curve = 0.5;
         r.get_mut(Control::Throttle).max = 0.6;
-        w.response.set(&Target::Device("Wheel W".into()), r);
+        w.response.set("Wheel W", r);
         let i = w.poll();
         assert!((i.steer.unwrap() + 0.2403).abs() < 1e-3);
         assert!((i.throttle.unwrap() - 0.3).abs() < 1e-6);
@@ -1942,9 +1916,9 @@ mod tests {
             n == "Wheel W" && (x + 0.5).abs() < 1e-6,
             "travel before the curve"
         );
-        // Unplugged: the gamepad is edited.
+        // Unplugged: nothing to edit.
         w.disconnect(e);
-        assert_eq!(w.response_target(), Target::Gamepad);
+        assert_eq!(w.response_target(), None);
     }
 
     #[test]
@@ -2140,7 +2114,7 @@ mod tests {
         assert_eq!((force.centring, force.slide_rumble), (0.084, 0.12));
         assert!(force.centring_on && force.rumble_on);
         let saved = w.to_json();
-        assert_eq!(saved["settings"], json!({ "flick_steering": true }));
+        assert_eq!(saved["settings"], json!({}));
         assert_eq!(saved["response"]["devices"], json!({}));
 
         // (The same name under the id a G29 shares with other wheels: `defaults_of`.)

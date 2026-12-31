@@ -392,7 +392,7 @@ pub const TABLE: [FunctionDef; NFUNCTION] = {
         row(F::Drawer, "drawer", Press, Shared, ALWAYS,
             "setup drawer", "setup drawer; Keyboard tab: keys"),
         row(F::ControllerTab, "controller_tab", Press, Shared, ALWAYS,
-            "controller tab", "controller: wheel, pedals, curves"),
+            "controller tab", "controller: gamepad, wheel, pedals"),
         row(F::Telemetry, "telemetry", Press, Shared, When::ALWAYS_AND_GLOBE,
             "telemetry plots", "telemetry plots"),
         // (On a computer only: `screen::CAN_FILL`.)

@@ -782,6 +782,8 @@
         camera: (chase_back: 5.2, chase_up: 1.9, chase_look: 0.7, chase_ahead: 2.0, eye: (-0.235, 1.106, -0.29)),
         // Top speed about 95 km/h; the car's own speedometer reads to 120.
         speedometer: (to: 120, step: 20),
+        // [km/h] A database's "over 95 km/h" (above).
+        top_speed_kmh: 95,
         // The air-cooled twin, both pistons rising together: one firing each crank revolution, so the note sits an octave under a
         // four's at the same speed, each beat heard on its own at low speed (the pulses), with the fan's and the valve gear's
         // clatter over it (more hiss), soft on load. Firing evenly: nothing at half the firing frequency.

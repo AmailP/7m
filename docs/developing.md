@@ -532,6 +532,7 @@ know is a fault.
 | --- | --- |
 | `label`, `order` | its name, and its place among the cars (O, the drawer) |
 | `engine_labels` | its engines' names for the player, by the engine's `id` |
+| `top_speed_kmh` | the car's top speed, the published figure or, where there is none for the car as it comes, the one its physics test measures: the gamepad's page counts speeds in % of it. A car without it, one of a player's own, takes the end of its speedometer |
 | `camera`, `speedometer`, `voice` | where the cameras sit, the dial's top and step (where no gap would stay between the numbers the HUD takes the next round step that leaves one: 40 for 240 by 20), the engine's sound. In `voice`, `turbo: (whistle: 0.08, rush: 0.25, back: 0.15, gate: 0.4, soft: 0.5)`, or some of them, is for a turbocharger heard differently from the usual strengths, which these are |
 | `own_colours` | its own paints, `[("coral_red", (0.76, 0.22, 0.17)), ...]`: a name in small letters, digits and `_`, and red, green and blue from 0 to 1 as a colour picker shows them. Up to 16, in the order they are chosen in. They take the palette's place for its `Paint` option, its flag, `--show-vehicle` and its parked self. Without them the palette's sixteen serve, or the first `colours` of them |
 | `parked` | its parked self, if it is parked: size, wheels, how often at the roadside and in the lot, in which colours, which stands there instead where it does not fit, its triangles |
@@ -775,7 +776,7 @@ The game can take setup commands from an AI assistant while you drive:
 | `drive_summary` | numeric analysis of the last N seconds (spins, wheelspin, lock-ups, balance, lift-off, g, speeds) |
 | `car_status` | live snapshot: gear, speed, inputs, g, per-wheel load / slip / camber, position (scene, road station and offset) |
 | `telemetry_trace` | raw 100 Hz rows for chosen channels |
-| `list_tunables` | setup parameters with value, default, unit, range, description; after them the driver's figures: `keyboard.steer.turn_in_speed` and so on (group `keyboard_feel`), `controller.stick.full_stick_corner` (`controller_feel`), `wheel.handbrake.pull_speed` (`wheel_feel`), `aids.traction.throttle_cut_speed` (`aids`), each with the name of its part of the group (`part`: "Stick steering", "Traction aid (throttle key)") |
+| `list_tunables` | setup parameters with value, default, unit, range, description; after them the driver's figures: `keyboard.steer.turn_in_speed` and so on (group `keyboard_feel`), `controller.steering.curve` (`controller_feel`), `wheel.handbrake.pull_speed` (`wheel_feel`), `aids.traction.throttle_cut_speed` (`aids`), each with the name of its part of the group (`part`: "Steering", "Traction aid (throttle key)") |
 | `set_tunables` | change several values at once (validated, all or nothing), the car's and the driver's; two figures that stay in order can move together |
 | `reset_setup` | back to the default setup (keeps the engine unless told, and leaves the driver's figures alone) |
 | `set_engine` | la Scheggia's `"2.0"` or `"1.6"`; la Peperina's `"1.6c"` or `"1.6f"`; la Lepre's `"1.3"`, `"1.1"` or `"1.3s"`, la Scatoletta's `"0.9"` or `"0.85"`, la Zeppa's `"3.0"` or `"2.5"`, la Codamozza's `"1.1"` or `"1.0"`, il Soffione's `"220"` or `"250"`, la Visiera's `"190"` or `"240"`, la Tozza's `"160"` or `"185"`, la Briciola's `"1275"`, `"1071"` or `"970"`, la Cassapanca's `"2.3"` or `"2.3hc"` (the other cars have one engine each: la Paciosa's is `"2.3v6"`, the minibus's `"1.5"`) |
@@ -1107,7 +1108,7 @@ Four files built into the game hold every figure of the input shaping, one to a 
 | File | Holds | Read into |
 | --- | --- | --- |
 | `assets/controls/keyboard.json` | the steering keys' rates and limit, the pedals' rates, how far the brake key presses, the handbrake's rates; and the game's keys (below) | `KeySettings`, `keyboard.rs`; `Bindings`, `bindings.rs` |
-| `assets/controls/controller.json` | the stick's angle law, the slide and its catch, the flick, the triggers' rates, the handbrake's | `ControllerSettings`, `stick.rs` |
+| `assets/controls/controller.json` | the values of the gamepad's page | `ControllerSettings`, `gamepad.rs` |
 | `assets/wheels/wheel.json` | the handbrake's rates | `WheelFeel`, `wheel.rs` |
 | `assets/controls/aids.json` | the traction aid | `AidSettings`, `traction.rs` |
 
@@ -1122,8 +1123,18 @@ m/s in the structs, rounded to six digits (`Figure::put`), so 169.2 km/h is 47 m
 four files are of the second form (`"format": 2`); one of the first is refused with a line that
 says so.
 
+The controller's file holds the values of the gamepad's page (`gamepad_page.rs`). What else the law goes by is a
+constant in `gamepad.rs`, or in `car_grip.rs`, with its basis beside it: the hands' speed, the pedals' and the handbrake's, the least slip, and
+how near the brake goes to the second lock.
+
+What the stick and the brake need of the car is its `Grip` (in `CarSide`): the cornering of its weaker axle, the front
+tyres' slip beyond the rear's at it, and the brake pedal at which a second wheel would lock now (while the driver steers, without a wheel under 7 % of the car's weight).
+`car_grip.rs` works it out from the car, its loads and the valve in its rear brake line, for whatever car is driven, and again when its setup changes.
+Assumed, not measured on a real car: a wheel counts as
+locked beyond a slip of -0.25, the best cornering is taken as 98 % of the weaker axle's, a wheel hangs in a bend below 7 % of the car's weight, and the brake never goes below 3 % of the pedal.
+
 The structs, in `crates/m7-app/src/controls/shaping/`, say each figure's unit; the manual says
-what each does ("The keyboard's feel", "The gamepad's feel", "The wheel's feel",
+what each does ("The keyboard's feel", "The gamepad's page", "The wheel's feel",
 "The driving aids' figures"). The touch layer has no file: it goes through the stick's law
 and the triggers' path, on the controller's figures (its handbrake with no pedal held: the
 keyboard's rates). The files are read through
@@ -1133,7 +1144,7 @@ curves are the player's saved settings in `controls.json` and stay in `curve.rs`
 game knows starts on (the G29: rotation, brake gamma, curves, force) is `wheel::defaults_of`, by USB id,
 and what it is bound to `wheel::default_profile`. Left in
 code are guards and shapes: the least speeds and lock that keep a division sound, gravity,
-the powers of the flick's fades and of the keys' rates.
+the powers of the keys' rates.
 
 To try a figure without a build, change it in the drawer, or copy the file to the same place in the folder of
 `controls.json` (`$M7_HOME/controls/keyboard.json`, `controls/controller.json`,
@@ -1146,7 +1157,7 @@ start the game again. What drives on what:
 | `--replay`, `--screenshot`, `--shots`, `--bench` | the game's files |
 | `--selftest`, the tests and their scripted drivers, the parity record below; `--where` and the model exports, which build a car and drive nothing | the frozen files in `assets/controls/fixtures/` (`Settings::fixture`) |
 
-The four files in `assets/controls/fixtures/` are copies of the game's whose values never change (a new figure is added to them),
+The files in `assets/controls/fixtures/` are copies of the game's whose values never change (a new figure is added to them; the controller's are of 30 December 2026, with its laws),
 so the self-test's lines, the tests' drives and the parity record stay the same when a figure
 is tuned. Whoever builds a `Sim` says which set its car is driven on
 (`Sim::with_settings`); `Sim::new`, for the tests alone, takes the frozen one, and the brake
@@ -1225,6 +1236,7 @@ Keys that an older game saved in `controls.json` under `"keyboard"` are moved on
 of a normal run (`controls/saved_keys.rs`): `controls.json` is copied to `controls-v1.json`
 (`controls-v1-2.json` and so on where that name has another text), the keys go into the player's
 keyboard file, and the section is taken out, once the copy has been read back the same.
+
 `controls.json` and the device files are written whole or not at all (`store::write_whole`: beside
 the file first, then put in its place).
 A keyboard file with keys of the player's own goes before the section; beside a refused one the
@@ -1294,7 +1306,7 @@ the command that writes them.
 ### The controls parity record
 
 `controls_parity` (`crates/m7-app/src/controls_parity.rs`) holds what the input shaping
-makes of scripted keys, stick, touch, wheel and pedals: per car and case, a hash of every
+makes of scripted keys, wheel and pedals, and of a change from one device to another (the gamepad's laws have their tests beside them in `gamepad.rs`): per car and case, a hash of every
 tick's `Controls` (their bits), with a few values beside it to read when one differs. It has
 no physics in it, so it changes only with the shaping. The record, each car's
 `controls_parity.json`, is compared on a macOS build on Apple silicon, where it was made; every

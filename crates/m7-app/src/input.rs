@@ -200,7 +200,7 @@ impl PadIn {
     /// How far it is moved, 0..1, for a function that is held: a button whole, a stick's push
     /// and a trigger by their travel past the rest.
     pub(crate) fn travel(self, pad: &Gamepad) -> f64 {
-        // (A little over the steering's deadzone, 0.08: here a drift would turn the earth for
+        // (Over the steering's start, 5 % as the game has it: here a drift would turn the earth for
         // as long as the globe is open. A choice.)
         let past = |v: Option<f32>| deadzone(v.unwrap_or(0.0), 0.12) as f64;
         match self {
@@ -397,8 +397,6 @@ pub(crate) fn gather_input(
     (mut globe, driver): (Option<ResMut<crate::globe::Hands>>, Option<ResMut<AtTheWheel>>),
 ) {
     let asked = seat.begin_frame();
-    // Flick steering switch (Controller tab, `controls.json`).
-    asked.flick = wheel.settings.flick_steer;
     // Paused (replaying): `act` holds still what would move the live car.
     asked.live = !flags.paused;
     // A tool run's presses (`--keys`), as if their keys were pressed in this frame (put
@@ -522,7 +520,7 @@ pub(crate) fn gather_input(
     } else {
         "keyboard".to_string()
     };
-    let mut live_pad = [0.0; 3];
+    let mut live_pad = None;
     if let Some(pad) = pad {
         // (The positions of the map's sticks and triggers; nothing mapped reads 0.)
         let at = |f: Function| {
@@ -534,27 +532,21 @@ pub(crate) fn gather_input(
             });
             found.flatten().unwrap_or(0.0)
         };
-        let sx = deadzone(at(Function::Steer), 0.08);
-        let thr = at(Function::Throttle);
-        let brk = at(Function::Brake);
-        live_pad = [
-            sx as f64,
-            (thr as f64).clamp(0.0, 1.0),
-            (brk as f64).clamp(0.0, 1.0),
-        ];
-        // Response curves (Controller tab; progressive by default: half stick asks for a
-        // quarter, full lock only at the end), before the stick law / pedal smoothing.
-        use crate::controls::shaping::curve::Control;
-        let resp = wheel.response.gamepad;
+        // The travel left between what is ignored at rest and the end; the laws are the shaping's.
+        let feel = &sim.0.cars[0].controller.hands().settings().controller;
+        let travel =
+            [Function::Steer, Function::Throttle, Function::Brake].map(|f| f64::from(at(f)));
+        live_pad = Some(travel);
         if !key_left && !key_right {
-            r.steer = resp.get(Control::Steer).apply_signed(live_pad[0]);
-            r.stick_travel = Some(live_pad[0]);
+            r.steer = feel.stick.travel(travel[0]);
             r.analog_steer = true;
             asked.from.steer = Some(DeviceKind::Controller);
         }
-        if !key_thr && !key_brk && (thr > 0.02 || brk > 0.02 || r.analog_steer) {
-            r.throttle = resp.get(Control::Throttle).apply(live_pad[1]);
-            r.brake = resp.get(Control::Brake).apply(live_pad[2]);
+        let thr = feel.throttle.curved(feel.throttle.travel(travel[1]));
+        let brk = feel.brake.travel(travel[2]);
+        if !key_thr && !key_brk && (thr > 0.0 || brk > 0.0 || r.analog_steer) {
+            r.throttle = thr;
+            r.brake = brk;
             r.analog_pedals = true;
             asked.from.pedals = Some(DeviceKind::Controller);
         }
@@ -602,13 +594,11 @@ pub(crate) fn gather_input(
     }
 
     // Touch (iOS, `--touch`): steering and pedals while a finger holds them, over the pad;
-    // keys still win. Linear, through the stick law and the analogue pedal path, with no
-    // flick steering while a finger steers.
+    // keys still win. Through the stick's law and the triggers'.
     let touch_steer =
         crate::touch::apply_to_raw(&touch.0, &mut r, key_left || key_right, key_thr || key_brk);
     let touch_pedals = touch.0.throttle.is_some() || touch.0.brake.is_some();
     if touch_steer {
-        asked.flick = false;
         asked.from.steer = Some(DeviceKind::Touch);
     }
     if touch_pedals && !key_thr && !key_brk {
@@ -709,9 +699,6 @@ pub(crate) fn act(
     ),
 ) {
     let asked = seat.frame();
-    if sim.0.aids.flick != asked.flick {
-        sim.0.aids.flick = asked.flick;
-    }
     if asked.pressed.is_empty() {
         return;
     }
@@ -1491,7 +1478,7 @@ mod tests {
         let config = &crate::paths::dirs().config;
         for (name, first, then) in [
             ("keyboard.brake.full_press", 0.4, 0.5),
-            ("controller.stick.full_stick_corner", 1.4, 1.5),
+            ("controller.steering.least", 25.0, 35.0),
         ] {
             let (g, i) = find(name).unwrap();
             let file = g.file(config);
@@ -2330,7 +2317,7 @@ mod tests {
     }
 
     /// The seat names the kind of device that steers and works the pedals: a finger over a
-    /// controller, a held key over both. While a finger steers there is no flick steering.
+    /// controller, a held key over both.
     #[test]
     fn the_seat_names_what_steers() {
         use crate::controls::{DeviceKind, Seat, Source};
@@ -2340,7 +2327,6 @@ mod tests {
             steer: Some(k),
             pedals: Some(k),
         };
-        let flick = |w: &World| w.resource::<crate::SimRes>().0.aids.flick;
         let mut w = world(crate::sim::Sim::new());
         assert_eq!(from(&w), Source::default());
         run_input(&mut w);
@@ -2348,7 +2334,6 @@ mod tests {
         w.spawn(Gamepad::default());
         run_input(&mut w);
         assert_eq!(from(&w), both(DeviceKind::Controller));
-        assert!(flick(&w));
         {
             let mut t = w.resource_mut::<crate::touch_view::TouchFrameRes>();
             t.0.steer = Some(0.5);
@@ -2356,13 +2341,11 @@ mod tests {
         }
         run_input(&mut w);
         assert_eq!(from(&w), both(DeviceKind::Touch));
-        assert!(!flick(&w), "a finger steers");
         w.resource_mut::<ButtonInput<KeyCode>>()
             .press(KeyCode::ArrowLeft);
         run_input(&mut w);
         assert_eq!(from(&w).steer, Some(DeviceKind::Keyboard));
         assert_eq!(from(&w).pedals, Some(DeviceKind::Touch));
-        assert!(flick(&w), "a key steers: the player's setting again");
     }
 
     /// A bound wheel steers directly, and the seat says so (the force feedback's gate asks
@@ -2400,25 +2383,35 @@ mod tests {
         assert!(!a.raw.direct_steer);
     }
 
+    /// What the gamepad gives the shaping: the travel left past what is ignored at the centre and at
+    /// rest, the throttle by its curve, a trigger near its end the whole of it.
     #[test]
-    fn pad_curve_is_progressive() {
-        // The gamepad's default response on all three controls.
-        use crate::controls::shaping::curve::{Control, ResponseSet};
-        let resp = ResponseSet::default().gamepad;
-        for c in Control::ALL {
-            let pad = resp.get(c);
-            assert!((pad.apply_signed(-0.5) + pad.apply(0.5)).abs() < 1e-12);
-            assert_eq!(pad.apply_signed(0.0), 0.0);
-            assert_eq!(pad.apply(0.0), 0.0);
-            assert!((pad.apply(1.0) - 1.0).abs() < 1e-12);
-            assert!((pad.apply(0.5) - 0.2403).abs() < 1e-3);
-            assert!((pad.apply(0.75) - 0.5137).abs() < 1e-3);
-            let mut last = 0.0;
-            for i in 1..=100 {
-                let y = pad.apply(i as f64 / 100.0);
-                assert!(y > last && y <= i as f64 / 100.0 + 1e-12);
-                last = y;
-            }
+    fn a_gamepads_travel() {
+        use crate::controls::Seat;
+        use bevy::prelude::*;
+        let mut w = world(crate::sim::Sim::new());
+        let pad = w.spawn(Gamepad::default()).id();
+        let mut at = |stick: f32, rt: f32, lt: f32| {
+            let mut e = w.entity_mut(pad);
+            let mut g = e.get_mut::<Gamepad>().unwrap();
+            g.analog_mut().set(GamepadAxis::LeftStickX, stick);
+            g.analog_mut().set(GamepadButton::RightTrigger2, rt);
+            g.analog_mut().set(GamepadButton::LeftTrigger2, lt);
+            run_input(&mut w);
+            let r = w.resource::<Seat>().frame().raw;
+            assert!(r.analog_steer && r.analog_pedals);
+            [r.steer, r.throttle, r.brake]
+        };
+        for (given, want) in [
+            ([0.04, 0.04, 0.04], [0.0; 3]),
+            ([-0.04, 0.0, 0.0], [0.0; 3]),
+            ([0.525, 0.525, 0.525], [0.5, 0.26, 0.5]),
+            ([-0.525, 0.0, 0.7625], [-0.5, 0.0, 0.75]),
+            ([-1.0, 1.0, 1.0], [-1.0, 1.0, 1.0]),
+        ] {
+            let got = at(given[0], given[1], given[2]);
+            let near = |(a, b): (&f64, &f64)| (a - b).abs() < 1e-6;
+            assert!(got.iter().zip(&want).all(near), "{given:?}: {got:?}");
         }
     }
 }

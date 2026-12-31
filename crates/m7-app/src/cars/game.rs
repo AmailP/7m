@@ -37,6 +37,10 @@ pub struct Game {
     pub engine_labels: BTreeMap<String, String>,
     pub camera: CarCamera,
     pub speedometer: Speedometer,
+    /// Its top speed [km/h], over which the gamepad's stick is limited (none: the end of its
+    /// speedometer).
+    #[serde(default)]
+    pub top_speed_kmh: Option<f64>,
     pub voice: EngineVoice,
     /// The steering wheel's turn, lock to lock [deg] (none: from the steering gear).
     #[serde(default)]
@@ -773,6 +777,11 @@ impl Game {
         told(file, text, game.faults(car)).map(|()| game)
     }
 
+    /// Its top speed [m/s].
+    pub fn top_speed(&self) -> f64 {
+        self.top_speed_kmh.unwrap_or(f64::from(self.speedometer.to)) / 3.6
+    }
+
     /// What is wrong, each with a word of the file by which its line is found.
     fn faults(&self, car: &CarFile) -> Vec<(String, String)> {
         let mut bad: Vec<(String, String)> = Vec::new();
@@ -786,6 +795,9 @@ impl Game {
         let s = self.speedometer;
         if !(s.step > 0.0 && s.to >= s.step && s.to <= MOST_NUMBERS * s.step) {
             say("speedometer", format!("speedometer: step is above 0, and to is 1 to {MOST_NUMBERS} of them"));
+        }
+        if self.top_speed_kmh.is_some_and(|v| !(v >= 10.0)) {
+            say("top_speed_kmh", "top_speed_kmh: it is at least 10".into());
         }
         if self.steering_wheel_deg.is_some_and(|d| d <= 0.0) {
             say("steering_wheel_deg", "steering_wheel_deg: it is above 0".into());

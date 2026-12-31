@@ -129,8 +129,13 @@ fn with_two_out(name: &str) -> Home {
 fn a_run_goes_on_without_the_cars_left_out() {
     let home = with_two_out("goes-on");
     let drive = home.0.join("drive.csv");
-    let head = "t,raw_steer,raw_throttle,raw_brake,raw_handbrake,analog,steer,throttle,brake,clutch,gear";
-    std::fs::write(&drive, format!("{head}\n0,0,0,0,0,1,0,0,0,0,1\n3,0.1,0.6,0,0,1,0,0,0,0,1\n")).unwrap();
+    let head =
+        "t,raw_steer,raw_throttle,raw_brake,raw_handbrake,analog,steer,throttle,brake,clutch,gear";
+    std::fs::write(
+        &drive,
+        format!("{head}\n0,0,0,0,0,1,0,0,0,0,1\n3,0.1,0.6,0,0,1,0,0,0,0,1\n"),
+    )
+    .unwrap();
     let out = home.run(&["--replay", drive.to_str().unwrap()]);
     let text = said(&out);
     assert!(out.status.success(), "{text}");

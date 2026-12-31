@@ -8,7 +8,7 @@ use crate::cars::CarKind;
 use crate::contact::{ContactForce, ContactState};
 use crate::controls::settings::Settings;
 use crate::controls::shaping::{Aids, RawInput};
-use crate::controls::{slip_rate_of, CarSide, Controller, Scripted};
+use crate::controls::{CarSide, Controller, Scripted};
 use crate::scene::SceneId;
 use crate::sim::{ContactStats, DT, FFB_CUTOFF_HZ};
 use m7_physics::nalgebra::{Point3, Vector3};
@@ -24,6 +24,8 @@ pub struct SimCar {
     pub car_gen: u32,
     /// What moves this car's controls, with its own shaping state.
     pub controller: Scripted,
+    /// What it can do on its tyres, kept while a stick or triggers drive it.
+    grip: crate::car_grip::CarGrip,
     /// Controls sent to the physics in the last tick.
     pub controls: Controls,
     pending_up: u32,
@@ -119,6 +121,7 @@ impl SimCar {
             kind,
             car_gen: 0,
             controller: Scripted::new(crate::controls::shaping::BASE_LOCK_DEG, settings),
+            grip: Default::default(),
             controls: Controls::default(),
             pending_up: 0,
             pending_down: 0,
@@ -266,12 +269,12 @@ impl SimCar {
         CarSide {
             wheel_turn_deg: self.kind.wheel_turn_deg(self.car.params()),
             full_lock_deg: self.car.info().full_lock_deg.abs(),
+            top_speed: self.kind.game().top_speed(),
             wheelbase_m: self.car.params().wheelbase,
             speed: t.speed,
-            front_alpha: 0.5 * (t.wheels[0].alpha + t.wheels[1].alpha),
             rear_alpha,
             rear_slip,
-            slip_rate: slip_rate_of(t.yaw_rate, t.lat_g, t.speed),
+            grip: self.grip.now(),
         }
     }
 
@@ -279,6 +282,11 @@ impl SimCar {
     /// tick's controls, with the shifts queued (`Sim::tick`).
     pub(crate) fn shape_input(&mut self, raw: &RawInput, aids: Aids) -> Controls {
         self.controller.set(raw, aids);
+        if raw.analog_steer || raw.analog_pedals {
+            // (A stick at rest gives exactly none: its travel starts past what is ignored.)
+            let (hand, bend) = (raw.handbrake > 0.0, raw.steer != 0.0);
+            self.grip.feel(&self.car, hand, bend, DT);
+        }
         let car = self.car_side();
         let mut c = self.controller.step(&car, DT);
         if self.pending_neutral {

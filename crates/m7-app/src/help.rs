@@ -239,7 +239,7 @@ pub const PANELS: Section = Section {
         ),
         row(
             &[Fixed(Function::ControllerTab)],
-            "controller: wheel, pedals, curves",
+            "controller: gamepad, wheel, pedals",
         ),
         desktop(
             &[Act(Function::Screenshot), Or, Fixed(Function::Screenshot)],
@@ -327,7 +327,7 @@ pub const GAMEPAD: Section = Section {
     title: "GAMEPAD",
     note: None,
     rows: &[
-        row(&[Word("left stick")], "steer, flick for small steps; click: map"),
+        row(&[Word("left stick")], "steer; click: map"),
         row(&[Cap("RT"), Cap("LT")], "throttle / brake"),
         row(&[Cap("B"), Or, Cap("RB")], "shift up"),
         row(&[Cap("A"), Or, Cap("LB")], "shift down"),
@@ -351,7 +351,7 @@ pub const IOS_PAD: Section = Section {
     title: "CONTROLLER",
     note: None,
     rows: &[
-        row(&[Word("left stick")], "steer, flick for small steps; click: map"),
+        row(&[Word("left stick")], "steer; click: map"),
         row(&[Cap("RT"), Cap("LT")], "throttle / brake"),
         row(&[Cap("B"), Or, Cap("RB")], "shift up"),
         row(&[Cap("A"), Or, Cap("LB")], "shift down"),

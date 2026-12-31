@@ -21,7 +21,7 @@ pub fn towards(x: f64, target: f64, up: f64, down: f64, dt: f64) -> f64 {
     }
 }
 
-/// The rate from `steer` towards `target`, on the keys and while the stick flicks: the
+/// The rate from `steer` towards `target`, on the keys: the
 /// centring rate (or the turn rate if faster) when the wheel moves back towards or through
 /// the centre.
 pub fn key_rate(steer: f64, target: f64, turn_rate: f64, centre_rate: f64) -> f64 {

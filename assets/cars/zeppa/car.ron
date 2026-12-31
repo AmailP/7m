@@ -947,6 +947,8 @@
         // The driver sits on the left. The eye is the model's `camera_forward`.
         camera: (chase_back: 7.0, chase_up: 2.3, chase_look: 0.85, chase_ahead: 2.0, eye: (-0.13, 1.0805, -0.36)),
         speedometer: (to: 240, step: 40), // she reaches 236
+        // [km/h] The period test's figure, 215.3 (above).
+        top_speed_kmh: 215,
         // An evenly firing six. The weights are chosen by hand: assumed, no recording was used and nobody has listened.
         voice: (orders: (0.58, 0.3, 0.16, 0.0), edge: 1.5, hiss: 0.12, volume: 0.15, pulse: 0.0),
         model: (needs: ["steering_wheel", "needle_revs", "gear_lever"]),

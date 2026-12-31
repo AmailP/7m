@@ -40,8 +40,8 @@ pub struct Settings {
     pub aids: AidSettings,
 }
 
-/// The frozen files, one of each kind: the game's as they were on 23 December 2026, on which
-/// the scripted drivers' results were recorded. Their figures are never edited: a figure is tuned in
+/// The frozen files, one of each kind: the game's as they were on 23 December 2026 (the controller's:
+/// on 30 December, with its laws), on which the scripted drivers' results were recorded. Their figures are never edited: a figure is tuned in
 /// the game's file. (Their keys are the game's, and follow it: no scripted driver presses one. A
 /// field new in the game's file is added here too, with the value that changes nothing.)
 pub(super) const KEYBOARD_FIXTURE: &str =
@@ -439,16 +439,16 @@ mod tests {
 
         // Another kind's goes the same way, each told of on its own.
         let old = edited(CONTROLLER.text, |v| {
-            v["settings"]["slide"]["catch"] = json!(3);
-            let flick = v["settings"]["flick"].as_object_mut().unwrap();
-            flick.remove("edge").unwrap();
+            v["settings"]["steering"]["least"] = json!(40);
+            let brake = v["settings"]["brake"].as_object_mut().unwrap();
+            brake.remove("curve").unwrap();
         });
         std::fs::write(paths::controller_file(&dir), &old).unwrap();
         let mut mine = Settings::built_in();
-        mine.controller.slide.catch = 3.0;
+        mine.controller.stick.least = 40.0;
         let (read, said) = Settings::with_player(&dir);
         assert_eq!((read, said.len()), (mine, 2), "{said:?}");
-        assert!(said[1].ends_with(": flick.edge"), "{said:?}");
+        assert!(said[1].ends_with(": brake.curve"), "{said:?}");
         assert_eq!(Settings::with_player(&dir), (mine, said[..1].to_vec()));
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -492,7 +492,7 @@ mod tests {
     fn figures_are_saved_whole() {
         for (word, name, x) in [
             ("keyboard", "steer.reach_halves_at", 61.5),
-            ("controller", "stick.fast_allowance_at", 171.3),
+            ("controller", "steering.from", 71.3),
         ] {
             let (g, i) = figures::find(&format!("{word}.{name}")).unwrap();
             let dir = std::env::temp_dir().join(format!("m7-{word}-save-{}", std::process::id()));
@@ -647,7 +647,7 @@ mod tests {
         write(
             "controls/controller.json",
             edited(CONTROLLER.text, |v| {
-                v["settings"]["flick"]["edge"] = json!(0.7)
+                v["settings"]["brake"]["curve"] = json!(40)
             }),
         );
         write(
@@ -662,7 +662,7 @@ mod tests {
                 v["settings"]["traction"]["acts_above_slip"] = json!(0.2)
             }),
         );
-        mine.controller.flick.edge = 0.7;
+        mine.controller.brake.curve = 40.0;
         mine.wheel.handbrake.rise = 5.0;
         mine.aids.traction.slip = 0.2;
         assert_eq!(Settings::with_player(&dir), (mine, Vec::new()));
