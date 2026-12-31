@@ -611,8 +611,9 @@ mod tests {
     }
 
     /// The marks one car lays, on five grounds, driving and spinning its wheels in turn: every
-    /// mark kept after each of 720 frames, hashed as raw bits. The figures are those of the
-    /// build before the marks moved into the shared list, so the move changed none of them.
+    /// mark kept after each of 720 frames, hashed as raw bits. The figures held when the marks
+    /// moved into the shared list, and were recorded anew on 31 December 2026, when the ground's hold
+    /// on the tyres changed and the cars went another way.
     /// The hashes are of a macOS arm64 build and compared there, as la Scheggia's trace: another
     /// maths library differs in the last digits. On every system the counts are the same and
     /// the averages of the values (`near.rs`) within `NEAR`: about ten times 2.6e-13 m, the most
@@ -630,16 +631,16 @@ mod tests {
                     [-31.7929028524402, -15.897510212791207],
                 ),
                 (
-                    5258410423797117224,
-                    [-20.570592889297124, -10.285444422950993],
+                    10977108043680806285,
+                    [-20.518510201880094, -10.259388698840281],
                 ),
                 (
                     6729175213048033197,
                     [-15.712743912220095, -7.855789235425487],
                 ),
                 (
-                    17147379014776264422,
-                    [-35.83462204047346, -17.9188075747013],
+                    11727911436914687484,
+                    [-35.81812921882207, -17.909537964443253],
                 ),
             ],
             [
@@ -652,16 +653,16 @@ mod tests {
                     [-33.560179048831884, -16.78000470301351],
                 ),
                 (
-                    12379254874323739015,
-                    [-20.813849831503315, -10.406881077125318],
+                    8483428540856576285,
+                    [-21.04859785758144, -10.524149541351793],
                 ),
                 (
                     8744871003853711541,
                     [-14.955909209842831, -7.478738420555012],
                 ),
                 (
-                    3850708122442899857,
-                    [-35.99516978662597, -17.99783222435506],
+                    1648690953791865758,
+                    [-35.98901446057378, -17.994564852433072],
                 ),
             ],
         ];
@@ -674,9 +675,9 @@ mod tests {
                 [
                     (0xa5b908b3f299e6c0, 78426, 214),
                     (0xd6cb4163c23ba458, 60633, 137),
-                    (0x16816903cbc87371, 32329, 60),
+                    (0xa1cf6b658f900499, 32675, 60),
                     (0x109e91a4be6ead32, 32139, 79),
-                    (0x8fba279e5e269d4c, 26518, 48),
+                    (0x1f3535120babd32e, 27575, 49),
                 ],
             ),
             (
@@ -684,9 +685,9 @@ mod tests {
                 [
                     (0x592d2288d604c1c1, 111939, 261),
                     (0xe47dc13df8a4cea7, 76531, 162),
-                    (0xc6419b8f31e61172, 37014, 65),
+                    (0x9207f429e5e71930, 38291, 69),
                     (0xc6585cfb5d81e0f7, 21103, 36),
-                    (0x9b016b778ab1b206, 31801, 54),
+                    (0x73cabee02421caf9, 32899, 56),
                 ],
             ),
         ];

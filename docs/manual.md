@@ -601,7 +601,7 @@ That is the deep sand of the off-road area's strip and ramps. A beach is easier:
 sand over firm, damp sand. The tyres go through the loose sand and stand on the firm: every car pulls away, gets
 going again after spinning its wheels, and climbs a gentle slope. There, give it gas: with a light foot most cars
 do not get up a 10 % slope. It is still slippery sand: grip in bends is
-low and stops are long. La Peperina's slicks have no grooves to
+low and stops are long, and it drags more the faster you go, as the tyres throw it aside. La Peperina's slicks have no grooves to
 bite with: off the road it is the worst of the cars, and on its road tyres (the drawer's
 **Tyres**) it does about as well as il Camoscio with the lever out. In deep mud every car bogs down and can settle on its floor. With the
 4x4 lever out, a wheel in the mud spins while the one on firm ground stands still: put

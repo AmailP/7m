@@ -111,6 +111,7 @@ impl Hash {
                     s.unload_a,
                     s.steel_mu,
                     s.depth,
+                    s.thrown,
                 ] {
                     self.f(v);
                 }
@@ -329,6 +330,8 @@ pub(crate) fn ground(t: &LotTerrain) -> Hash {
 /// took the name of il Bus: berta to bus in 15 lines, nothing else. And once more that day,
 /// when la Lepre took the size of her form, 3.886 m for 3.860: she stands 1.3 cm further along her bay (13 lines).
 /// And on 30 December 2026, when la Paciosa got the length of her series, 4.34 m: her 28 parked bodies stand 3.5 cm further in.
+/// `places` and `ground` moved on 31 December 2026, with the ground under the tyres and with no other part:
+/// a soil says what a rolling tyre throws aside.
 pub(crate) const GOLDEN: [(&str, u64); 9] = [
     ("obstacles", 0xadb7953b568019a2),
     ("cones", 0x203d9383c88c865a),
@@ -336,9 +339,9 @@ pub(crate) const GOLDEN: [(&str, u64); 9] = [
     ("starts", 0x3ed36ec0f7da7848),
     ("drawn", 0x6967e2e7715cd6c7),
     ("features", 0x5e20d962fb7b2fb9),
-    ("places", 0xf454ea227ae68e38),
+    ("places", 0xb3400fff95030f58),
     ("courses", 0x96d96dff148d2bf3),
-    ("ground", 0x36b8d176c5776d05),
+    ("ground", 0x520467921064de25),
 ];
 
 /// The same parts as averages, for every system (`near.rs`), of the build whose hashes hold.
@@ -376,8 +379,8 @@ const NEAR: [(&str, Kept); 9] = [
     (
         "places",
         (
-            12193595326671833895,
-            [3.4458213761089387, 1.7707807170036332],
+            2211380683513614938,
+            [3.5179762662926617, 1.6934093868114657],
         ),
     ),
     (
@@ -389,7 +392,10 @@ const NEAR: [(&str, Kept); 9] = [
     ),
     (
         "ground",
-        (3507790922470576801, [338.4341019533941, 169.2079828569616]),
+        (
+            10749032154145501713,
+            [325.1410872770995, 162.56496122379403],
+        ),
     ),
 ];
 /// How far the averages may be [m, mostly]: the last digit of a place past 512 m is 1.1e-13 m,

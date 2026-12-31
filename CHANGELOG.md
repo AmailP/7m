@@ -8,6 +8,7 @@
 - **The globe is a map close in.** Under some 400 km the coloured squares go over into the country itself: mountains, whole lakes,
   the coast and the main roads, and lower down the streets, tracks, fields and houses. A line shows where you can drive, green on this machine
   and orange online. The plate **light | dark** at the top left changes its colours; it starts dark.
+- Dry sand drags more the faster a car goes, as the tyres throw it aside.
 - Beaches are a thin layer of loose sand over firm, damp sand, no longer loose sand without a bottom. Every car pulls away
   on them, and gets going again after spinning its wheels; before, hardly any did. They roll more freely there; the
   five cars measured need 3 to 8 m more to stop from 50 km/h. The off-road area's sand is as deep as it was.

@@ -1327,6 +1327,17 @@ loam figure is reached at 19-20 degrees of slip angle, a slide no driver holds. 
 (nothing in the game sets it yet). Every scene soil but a dry beach's is taken as deeper
 than a wheel can reach.
 
+*Where every figure of the grounds comes from.* What makes a place easy or hard is its ground,
+by type, the same rule everywhere. MEASURED: read in the source named. DERIVED: worked out from measured
+figures. CHOSEN: ours, within a measured range. ASSUMED: nothing measured was found. "By eye" is read off a graph.
+
+| figure | value | basis |
+|---|---|---|
+| dry sand: strength and sinkage | n 1.1, k_c 0.99, k_phi 1528, c 1.04 kPa, 28° | MEASURED (Wong, Table 2.3), another sand than the beach's |
+| dry sand: shear modulus K | 2.5 cm | MEASURED (Wong, p. 148, and Fig. 2.44 by eye) |
+| dry sand: density thrown aside | 1540 kg/m³ | DERIVED: quartz 2648 x (1 - 0.42) = 1536, the pore space measured on another beach of fine sand (Coastal Engineering Manual, Part III-1, pp. 27, 28). A loose top may be lighter: 1320 at the 0.50 that natural sands reach. Loose sands in its table: 1430-1610 (p. 30) |
+| dry sand: factor λ of the throwing law | 1 | the paper's own for wheels, in poppy seeds; for a tyre in sand ASSUMED (its other shapes: 1.1 to 2.8) |
+
 *A dry beach is loose only on top.* 3 cm of the dry sand (`terrain::BEACH_DRY`) over a
 rigid bottom, wherever the cover is `Sand`; the wet beach stays the LETE sand, without a
 bottom. A design choice: on dry sand without a bottom hardly a car pulls away (the
@@ -1377,6 +1388,12 @@ sideways acceleration held with the car within 15 degrees of its path. On 10 % t
 two driven wheels need gas: a foot holding the wheels at 25 % slip moves them less than
 half a metre or lets them roll back, but for la Piera (6 m).
 
+*Dry sand drags with speed* (`Soil::thrown`; module notes of `soil.rs`, "Speed"). A
+tyre throws the sand aside, a stress of λ ρ v² on its front (Agarwal, Karsai, Goldman and Kamrin 2021; λ and ρ: table above).
+Without it the drag hardly changes with speed: il Camoscio 0.10, 0.10 and 0.11 of his weight at 10, 30 and
+60 km/h; with it 0.10, 0.17 and 0.33 (a scratch probe, on 5 cm of the sand). Left out: the same force sideways, and the rear wheels running in the
+front ones' ruts.
+
 What comes out (tests `soil.rs`, numbers printed there). Motion resistance at each
 car's static loads: dry sand 0.12-0.16 of the load, against the 0.30 published for car
 tyres on sand (Wong, after Bekker): a miss, about half. What the model leaves out that
@@ -1389,8 +1406,8 @@ gives 0.12-0.16 of the load at each tyre's own sinkage, tread width and static l
 (4-7 cm, 0.10-0.22 m, 1.1-3.0 kN): of the order of the gap (an estimate of what the gap
 could be, not added to the model; z² in it moves the figure by about 30 % per
 centimetre, and the unit weight scales it). Also left out: the
-lateral bulldozing of a wheel sliding sideways, the rut's side walls, and the soil's
-dependence on speed. Sandy loam 0.05-0.06 and clayey soil similar, against 0.08 for
+lateral bulldozing of a wheel sliding sideways, the rut's side walls, and the
+strength's dependence on speed. Sandy loam 0.05-0.06 and clayey soil similar, against 0.08 for
 medium-hard soil.
 
 Drawbar pull of one driven wheel, against slip (gross traction over load in brackets;
@@ -1462,7 +1479,7 @@ the digging held to a 5 mm layer dragged out at half the slip speed (estimate, t
 for every soil); the rubber holds to the soil below the interface's strength
 (assumption);
 no side walls of the rut and no lateral bulldozing; no lug thrust, no tread clogging,
-no camber thrust on soil; no speed dependence of the soil; the aligning moment keeps
+no camber thrust on soil; no speed dependence of the soil's strength; the aligning moment keeps
 the tarmac pneumatic trail; the tread factors and the 2/3 φ interface angle are
 estimates; the dry-sand motion resistance is about half the published car-tyre figure.
 A held car creeps (no static stick in the rut; the static hold is taken equal to the

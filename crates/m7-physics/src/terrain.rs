@@ -94,6 +94,9 @@ pub struct Soil {
     /// Depth of the soft layer over firm ground [m] (infinite: no firm bottom within
     /// reach of a wheel). A tyre that reaches it bears on the firm bottom.
     pub depth: f64,
+    /// Density of the soil a rolling tyre throws aside [kg/m³], 0 where that is left out
+    /// (see `soil`, "Speed").
+    pub thrown: f64,
 }
 
 impl Soil {
@@ -218,6 +221,12 @@ impl SoilKind {
             unload_a: 503_000e3,
             steel_mu: steel,
             depth: f64::INFINITY,
+            // Worked out: quartz, 2648 kg/m³, with the pore space measured in place on a beach of
+            // fine sand, 0.42: 2648 x 0.58 = 1536 (Coastal Engineering Manual EM 1110-2-1100,
+            // Part III, ch. 1, pp. III-1-27 and 28). Another beach than ours. The
+            // same manual's table of loose dry sands has 1430, 1590 and 1610 (p. III-1-30). The law
+            // is for dry grains: the soils that hold together are left without it.
+            thrown: if self == SoilKind::DrySand { 1540.0 } else { 0.0 },
         }
     }
 }

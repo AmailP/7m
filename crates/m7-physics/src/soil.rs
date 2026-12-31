@@ -72,6 +72,21 @@
 //!   describes it) put bulldozing only on the tyre's side, against lateral sliding, and
 //!   get the longitudinal resistance from the normal stress alone; followed here. The
 //!   lateral bulldozing is left out (limit).
+//! - **Speed.** A rolling tyre throws the soil it meets aside, which takes a stress
+//!   λ ρ v_n² on its front on top of the quasi-static one, v_n the speed at which the
+//!   surface moves into the soil (Agarwal, Karsai, Goldman and Kamrin, "Surprising
+//!   simplicity in the modeling of dynamic granular intrusion", Science Advances 7 (2021),
+//!   Eq. 5): v sin θ on the entry arc, along the radius. Its horizontal part is drag, its
+//!   vertical part carries load, so a fast tyre rides higher and its drag stops rising with
+//!   v². Only for dry sand (`Soil::thrown`). λ = 1 is the paper's own for wheels
+//!   (in poppy seeds; its other shapes were fitted with 1.1, 1.4 and 2.8): ASSUMED to hold for a
+//!   tyre in sand. The density: `SoilKind::soil`. Published tests of car tyres in dry sand
+//!   5, 13 and 18 cm deep at 2-18 m/s show that course, rising until the tyre planes, then
+//!   level or falling (Coutermarsh, J. Terramechanics 44 (2007) 275-291, read in others'
+//!   summaries: the values are not compared). Left out: the front wall of a hole the wheel has dug,
+//!   the wheel's own up and down speed,
+//!   a tyre pushed sideways, and the paper's second correction, the surface falling away
+//!   round a fast spinning wheel.
 //! - **Shear.** τ = (c + σ tan φ)(1 − e^(−j / K)) (Janosi and Hanamoto; Wong, Theory of
 //!   Ground Vehicles, p. 145, Eq. 2.56: K is the displacement at which the tangent at
 //!   the origin reaches τ_max, a third of the displacement at 95 % of it; the book gives
@@ -104,7 +119,7 @@
 //! pass over the same ground finds it fresh; the wheels behind do not follow the front
 //! ones' ruts); the side walls of the rut and the lateral bulldozing of a wheel slipping
 //! sideways; the lugs' thrust below the tread; camber thrust on soil; the vertical part
-//! of the shear stresses; the soil's dependence on speed.
+//! of the shear stresses; the soil's own strength changing with speed.
 
 use crate::terrain::Soil;
 
@@ -118,6 +133,9 @@ pub fn slip_sinkage_factor(i: f64) -> f64 {
     let i = i.clamp(0.0, 1.0);
     (1.0 + i) / (1.0 - 0.5 * i)
 }
+
+/// λ of the soil thrown aside (the paper's for wheels, see the module notes, "Speed").
+const THROWN_LAMBDA: f64 = 1.0;
 
 /// Thickness of the layer of soil a slipping tread drags out from under itself [m]: a
 /// shear band, in granular soil about 10-20 grain diameters thick (Roscoe, Géotechnique
@@ -248,6 +266,8 @@ pub struct SoilTyre {
     pub k_radial: f64,
     /// Share of the contact that shears soil on soil (`TyreParams::tread_soil`).
     pub tread: f64,
+    /// Speed along the wheel's heading [m/s] (see the module notes, "Speed").
+    pub speed: f64,
 }
 
 /// Soil pressure law: p = k z^n.
@@ -290,6 +310,18 @@ fn soil_force(law: &Law, r: f64, b: f64, pen: f64, d: f64) -> (f64, f64) {
     (b * (flat + arc), a)
 }
 
+/// What the soil thrown aside does to a tyre whose undeformed circle reaches `pen` below the
+/// surface and whose flat is `d` above the circle's lowest point (see the module notes,
+/// "Speed"): the load it carries and its drag [N], for `q` = λ ρ v² [Pa]. The stress q sin²θ
+/// along the radius at θ from the vertical, sin θ = x / r, over the entry arc, in closed form.
+fn thrown(q: f64, r: f64, b: f64, pen: f64, d: f64) -> (f64, f64) {
+    let pen = pen.min(r);
+    let d = d.clamp(0.0, pen);
+    let x3 = |h: f64| (2.0 * r * h - h * h).max(0.0).powf(1.5);
+    let up = |h: f64| h * h / r - h * h * h / (3.0 * r * r);
+    (b * q * (x3(pen) - x3(d)) / (3.0 * r * r), b * q * (up(pen) - up(d)))
+}
+
 /// The tyre `t` on soil `soil` with its undeformed circle `pen` below the soil's
 /// undisturbed surface [m], over its own rut `rut` (deepest compression so far, [m]) in
 /// ground dug out by `dug` [m] (see the module notes). Allocation-free.
@@ -309,8 +341,9 @@ pub fn wheel_on_soil_near(soil: &Soil, t: &SoilTyre, pen: f64, rut: f64, dug: f6
     let (r, b) = (t.radius, t.width);
     let law = Law { k: soil.k_c / b + soil.k_phi, n: soil.n };
     let rut = rut.max(0.0);
+    let q = THROWN_LAMBDA * soil.thrown * t.speed * t.speed;
     // The soil's force at tyre flat d: virgin below the rut, the unloading line above.
-    let force = |d: f64| -> (f64, f64) {
+    let still = |d: f64| -> (f64, f64) {
         let z = pen_s - d;
         if z >= rut || rut <= 0.0 {
             return soil_force(&law, r, b, pen_s, d);
@@ -326,6 +359,11 @@ pub fn wheel_on_soil_near(soil: &Soil, t: &SoilTyre, pen: f64, rut: f64, dug: f6
         // softer than that (shallow ruts) the soil gives back no more than it took.
         let virgin = soil_force(&law, r, b, pen_s, d).0;
         ((fv - ku * u).min(virgin).max(0.0), a)
+    };
+    // With what the soil thrown aside carries.
+    let force = |d: f64| -> (f64, f64) {
+        let (f, a) = still(d);
+        if q > 0.0 { (f + thrown(q, r, b, pen_s, d).0, a) } else { (f, a) }
     };
     // k_radial d = soil force: residual increases from −S(0) at d = 0 to k pen at d = pen.
     let res = |d: f64| t.k_radial * d - force(d).0;
@@ -419,7 +457,7 @@ pub fn wheel_on_soil_near(soil: &Soil, t: &SoilTyre, pen: f64, rut: f64, dug: f6
         sinkage: z + dug.max(0.0),
         compression: z,
         length,
-        resistance: compaction,
+        resistance: compaction + if q > 0.0 { thrown(q, r, b, pen_s, d).1 } else { 0.0 },
         shear: SoilShear { cohesion: soil.c * b * length, tan_phi: tp, tan_delta: ti, tread: t.tread, length, k: soil.k_shear },
         friction: t.tread * tp + (1.0 - t.tread) * ti,
     }
@@ -441,7 +479,7 @@ mod tests {
         // midpoint sum of the same arc integral (within 0.5 %), and against Bekker's
         // closed form, which expands the arc for z ≪ D and so reads up to about 8 % high
         // at z = D / 20 (within 10 % up to there).
-        let t = SoilTyre { radius: 0.3, width: 0.15, k_radial: 1e12, tread: 0.5 };
+        let t = SoilTyre { radius: 0.3, width: 0.15, k_radial: 1e12, tread: 0.5, speed: 0.0 };
         for kind in SoilKind::ALL {
             let s = kind.soil();
             let k = s.k_c / t.width + s.k_phi;
@@ -470,11 +508,46 @@ mod tests {
     }
 
     #[test]
+    fn sand_thrown_aside_drags_and_carries() {
+        // Closed forms against a fine sum over the arc; none at rest or on other soils; more
+        // speed, more drag, and less sinkage once it carries the wheel.
+        let (r, b, pen, d, q) = (0.28, 0.115, 0.06, 0.012, 3e4);
+        let (fz, fx) = thrown(q, r, b, pen, d);
+        let (x0, x1) = ((2.0 * r * d - d * d).sqrt(), (2.0 * r * pen - pen * pen).sqrt());
+        let (m, mut sz, mut sx) = (20_000, 0.0, 0.0);
+        for i in 0..m {
+            let x = x0 + (x1 - x0) * (i as f64 + 0.5) / m as f64;
+            let dz = b * q * (x / r).powi(2) * (x1 - x0) / m as f64;
+            sz += dz;
+            sx += dz * x / (r * r - x * x).sqrt();
+        }
+        assert!((fz / sz - 1.0).abs() < 1e-6 && (fx / sx - 1.0).abs() < 1e-6, "{fz} {sz} {fx} {sx}");
+        let at = |k: SoilKind, v: f64| {
+            let t = SoilTyre { radius: r, width: b, k_radial: 118e3, tread: 0.6, speed: v };
+            let s = k.soil().with_depth(0.05);
+            let (mut lo, mut hi) = (0.0, 0.25);
+            for _ in 0..80 {
+                let m = 0.5 * (lo + hi);
+                if wheel_on_soil(&s, &t, m, 0.0, 0.0).fz < 2000.0 {
+                    lo = m;
+                } else {
+                    hi = m;
+                }
+            }
+            wheel_on_soil(&s, &t, hi, 0.0, 0.0)
+        };
+        let w: Vec<_> = [0.0, 3.0, 8.0, 17.0, 28.0].map(|v| at(SoilKind::DrySand, v)).into();
+        assert!(w.windows(2).all(|p| p[1].resistance > p[0].resistance && p[1].compression <= p[0].compression + 1e-9));
+        assert!(w[4].resistance < 0.6 * 2000.0, "{}", w[4].resistance);
+        assert_eq!(at(SoilKind::SandyLoam, 17.0), at(SoilKind::SandyLoam, 0.0));
+    }
+
+    #[test]
     fn soft_tyre_flattens_and_holds_its_sinkage() {
         // On firm soil a soft tyre flattens (elastic mode): more load deflects it more
         // while the sinkage rises much less than a rigid wheel's.
         let s = SoilKind::WetSand.soil();
-        let soft = SoilTyre { radius: 0.28, width: 0.115, k_radial: 120e3, tread: 0.5 };
+        let soft = SoilTyre { radius: 0.28, width: 0.115, k_radial: 120e3, tread: 0.5, speed: 0.0 };
         let rigid = SoilTyre { k_radial: 1e12, ..soft };
         let at = |t: &SoilTyre, w: f64| {
             let (mut lo, mut hi) = (0.0, 0.25);
@@ -501,7 +574,7 @@ mod tests {
         // the stiff repetitive-loading line, so the load is gone within a small part of
         // the sinkage (little rebound); pressed again to the rut it carries the virgin
         // load again (continuous), deeper it follows the virgin curve.
-        let t = SoilTyre { radius: 0.3, width: 0.15, k_radial: 200e3, tread: 0.5 };
+        let t = SoilTyre { radius: 0.3, width: 0.15, k_radial: 200e3, tread: 0.5, speed: 0.0 };
         for kind in SoilKind::ALL {
             let s = kind.soil();
             let (mut lo, mut hi) = (0.0, 0.29);
@@ -575,7 +648,7 @@ mod tests {
         // From a good guess, a poor one, none, and a guess on the firm bottom: the same
         // deflection within the solver's tolerance, on fresh soil, in a rut (unloading
         // line), over dug-out ground and on a shallow layer over firm ground.
-        let t = SoilTyre { radius: 0.29, width: 0.17, k_radial: 180e3, tread: 0.3 };
+        let t = SoilTyre { radius: 0.29, width: 0.17, k_radial: 180e3, tread: 0.3, speed: 0.0 };
         for kind in SoilKind::ALL {
             for depth in [f64::INFINITY, 0.02] {
                 let s = kind.soil().with_depth(depth);

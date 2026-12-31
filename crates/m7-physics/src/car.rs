@@ -1104,7 +1104,7 @@ impl Model {
                         // or locked wheel is given none).
                         let wr = spin * tyre.radius;
                         let slip = ((wr.abs() - vx * wr.signum()) / (wr.abs() + tyre.v_low)).clamp(0.0, 1.0) * (wr.abs() / (wr.abs() + tyre.v_low));
-                        let st = SoilTyre { radius: tyre.radius, width: tyre.width, k_radial: tyre.k_radial, tread: tyre.tread_soil };
+                        let st = SoilTyre { radius: tyre.radius, width: tyre.width, k_radial: tyre.k_radial, tread: tyre.tread_soil, speed: vx };
                         let sw = wheel_on_soil_near(&soil, &st, pen, inp.soil_rut[w], x[DUG + w].max(0.0), cache.soil_d[w]);
                         cache.soil_d[w] = sw.deflection;
                         let vt = v_p - n * v_p.dot(&n);

@@ -47,8 +47,8 @@ use m7_physics::{BumpProfile, Edge, Feature, Ground, Soil};
 /// The record's first bytes.
 pub const MAGIC: [u8; 8] = *b"M7LOT\0\0\0";
 /// The record's format version: 2 since `STRT` and `CONE` hold the lot's own only (the
-/// challenges' come from their files).
-pub const VERSION: u32 = 2;
+/// challenges' come from their files), 3 since a soil says what a rolling tyre throws aside.
+pub const VERSION: u32 = 3;
 
 /// The sections, in their written order.
 const TAGS: [[u8; 4]; 7] = [
@@ -401,9 +401,10 @@ fn w_ground(w: &mut W, g: &Ground) {
                 unload_a,
                 steel_mu,
                 depth,
+                thrown,
             } = s;
             for v in [
-                n, k_c, k_phi, c, phi, k_shear, unload_k0, unload_a, steel_mu, depth,
+                n, k_c, k_phi, c, phi, k_shear, unload_k0, unload_a, steel_mu, depth, thrown,
             ] {
                 w.f(v);
             }
@@ -426,6 +427,7 @@ fn r_ground(r: &mut R) -> Result<Ground, String> {
             unload_a: r.f()?,
             steel_mu: r.f()?,
             depth: r.f()?,
+            thrown: r.f()?,
         }),
         t => return r.err(format!("soil {t}")),
     };

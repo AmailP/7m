@@ -104,7 +104,7 @@ fn peperina_on_road_tyres() -> CarParams {
 }
 
 fn soil_tyre(t: &TyreParams) -> SoilTyre {
-    SoilTyre { radius: t.radius, width: t.width, k_radial: t.k_radial, tread: t.tread_soil }
+    SoilTyre { radius: t.radius, width: t.width, k_radial: t.k_radial, tread: t.tread_soil, speed: 0.0 }
 }
 
 /// The wheel at rest on `soil` carrying `load` [N] (no slip).
@@ -211,9 +211,9 @@ fn coast_down_and_energy_on_loose_ground() {
     // 2 % of the weight times the deepest sinkage for what the shallowest ruts give back
     // (there the published unloading line is softer than the virgin curve, see `soil`;
     // seen: a few joules, against 150-300 J when the soil was stateless). Soil
-    // dissipates more than asphalt. The dry-sand band is 0.09-0.22: the cup hatchback on
-    // slicks needs its top (0.21: the heaviest front wheels, 65 mm deep, and the slick's
-    // own rolling resistance 0.016).
+    // dissipates more than asphalt. The dry-sand band is 0.09-0.26: the cup hatchback on
+    // slicks needs its top (0.24: the heaviest front wheels, 65 mm deep, the slick's
+    // own rolling resistance 0.016, and the sand thrown aside), the others give 0.14-0.21.
     println!("coast-down in neutral from 5 m/s: deceleration 4 to 3 m/s [g], energy lost in 8 s [J]");
     // (Each car in its own thread, built once for its run on every ground.)
     let grounds = [
@@ -264,7 +264,7 @@ fn coast_down_and_energy_on_loose_ground() {
         }
         let (a, s, l) = (rows[0], rows[1], rows[2]);
         assert!(s.2 > 2.0 * a.2 && l.2 > a.2, "{}: soil should dissipate more than asphalt", e.name);
-        assert!((0.09..=0.22).contains(&s.1), "{} on dry sand: {} (published 0.30: a miss)", e.name, s.1);
+        assert!((0.09..=0.26).contains(&s.1), "{} on dry sand: {} (published 0.30: a miss)", e.name, s.1);
         assert!((0.03..=0.16).contains(&l.1), "{} on sandy loam: {}", e.name, l.1);
     }
 }

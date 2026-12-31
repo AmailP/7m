@@ -500,13 +500,13 @@ pub(crate) fn every_car<T: Send>(f: impl Fn(usize) -> T + Sync) -> Vec<T> {
     })
 }
 
-/// Too fast into the bowl: every car asked 10 and 12 m/s round its sand (the careful
-/// driver's 7), so it slides wide into the berm. No car is left on it: each finishes its
-/// lap, with what it did printed.
+/// Too fast into the bowl: every car asked 10, 12 and 14 m/s round its sand (the careful
+/// driver's 7). At 14 it slides wide onto the berm. No car is left on it: each finishes
+/// its lap, with what it did printed.
 #[test]
 fn the_bowls_berm_gives_a_car_back() {
     let c = Circuit::shared();
-    for hot in [10.0, 12.0] {
+    for hot in [10.0, 12.0, 14.0] {
         let (_, mut plan) = lap_speeds(c, &CAREFUL);
         // (From 30 m before the sand to its end; the plan starts 15 m before the line.)
         let (a, b) = (
@@ -547,14 +547,12 @@ fn the_bowls_berm_gives_a_car_back() {
                 r.why
             );
         }
-        // (At the faster of the two the low cars did run wide there, 4 m off the way's
-        // line and more, out to the berm: the test is of the berm, not of a bend taken
-        // cleanly.)
-        if hot > 11.0 {
-            let low = ["la Scheggia", "la Piera", "la Peperina, slicks", "la Peperina, road tyres", "la Paciosa"];
-            for (n, r) in low.map(|name| (row(name), &rows[row(name)])) {
-                let in_bowl = (a..b + 20.0).contains(&(r.at[0] as f64));
-                assert!(r.off_line > 4.0 && in_bowl, "{}: {r:?}", LAPS[n].0);
+        // (At 14 m/s they do run wide there, 4 m off the way's line and more, out to the berm: the
+        // test is of the berm, not of a bend taken cleanly. La Codamozza is widest 38 m past the sand.)
+        if hot > 13.0 {
+            for (n, r) in rows.iter().enumerate() {
+                let in_bowl = (a..b + 50.0).contains(&(r.at[0] as f64));
+                assert!(r.off_line > 4.0 && r.off_s > 0.0 && in_bowl, "{} at {hot} m/s: {r:?}", LAPS[n].0);
             }
         }
     }
