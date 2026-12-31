@@ -141,7 +141,7 @@ Packages:
     | `loop_tests::the_bowls_berm_gives_a_car_back` | every car too fast into the bowl finishes its lap | 11 min |
     | `road_eval::road_setup_beats_default_on_the_road` | the road setup against the default on a made-up road | 8 min on the coast road it drove before; not timed since |
   - the slow street drives of a place (`M7_WORLD=DIR VILLAGE_NEAR=PLACE cargo test --release
-    -p m7-app -- --ignored village`): every street within `VILLAGE_RADIUS` m, 800 by default,
+    -p m7-app -- --ignored village::`): every street within `VILLAGE_RADIUS` m, 800 by default,
     of the place of that name in the bricks at DIR, both ways; with `VILLAGE_ONLY=NAME` only
     the drives whose name contains NAME, with `VILLAGE_PROGRESS=1` each drive's start and end
     on stderr. The driver's search for a way on ends after a number of poses
@@ -151,6 +151,8 @@ Packages:
   - what `low` draws in a real place (`M7_WORLD=DIR LOW_NEAR="PLACE;PLACE" cargo test --release
     -p m7-app -- --ignored --nocapture low_keeps_its_budget_round`): the most triangles from a car on any road
     within 500 m of each place, against the limit. The made-up places are counted on every push. And the other `#[ignore]` tests;
+  - the tests that read the made-up area's bricks (`M7_MADE_UP`): the full round leaves them out too.
+    `tools/test-made-up-area.sh` bakes the area and runs them; run it after a change to a baker, the join or the overrides;
   - linking the web build (`cargo check` only) and running it in a browser;
   - anything drawn: runners have no graphics device, so no screenshots and no frame rate;
   - macOS, Windows and iOS, which stay in `release.yml`.

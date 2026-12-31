@@ -90,7 +90,7 @@ begin selftest selftest
 finish selftest $!
 
 if [ -n "${VILLAGE_NEAR:-}" ]; then
-  begin village cargo test --release -p m7-app -- --ignored village
+  begin village cargo test --release -p m7-app -- --ignored village::
   finish village $!
 else
   echo "village: not run (VILLAGE_NEAR is not set)"
