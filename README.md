@@ -1,6 +1,6 @@
 # 7m
 
-A low-fi driving game with sim-level physics: fifteen very different cars on 29 km of real
+A low-fi driving game with sim-level physics: sixteen very different cars on 29 km of real
 Sicilian coast road, from Castel di Tusa to Cefalù, or in a parking lot full of kerbs and
 cones. A lightweight open-wheel roadster, a small 1980s hatchback 4x4, a 1960s
 rear-engined city car, a front-drive club racing hatchback on slicks, a family saloon, a
@@ -97,10 +97,10 @@ Drive with the arrow keys or W A S D, Space for the handbrake, K / M (or E / Q) 
 up / down. Press **H** in the game for every key; the setup drawer's **Keyboard** tab
 (Tab) changes them. Keyboard, gamepad and steering wheel with pedals all work.
 
-Fifteen cars, switched with O (or start with `7m --car camoscio`,
+Sixteen cars, switched with O (or start with `7m --car camoscio`,
 `7m --car piera`, `7m --car peperina`, `7m --car paciosa`, `7m --car berta`, `7m --car gipippa`,
 `7m --car lepre`, `7m --car scatoletta`, `7m --car zeppa`, `7m --car codamozza`, `7m --car soffione`,
-`7m --car visiera`,
+`7m --car visiera`, `7m --car tozza`,
 `7m --car briciola` or `7m --car cassapanca`):
 
 - **La Scheggia** (barchetta), the roadster: about 565 kg, rear drive, a limited-slip differential and two engines
@@ -139,6 +139,8 @@ Fifteen cars, switched with O (or start with `7m --car camoscio`,
   At 2000 rpm the push takes two seconds to come, at 5000 it is there almost at once. Two engines, two sizes of tyre, four paints.
 - **La Visiera** (berlinetta), the very short wedge coupé of the 1970s: a V6 across the car behind two seats, 190 PS, 1105 kg with its
   driver, 242 km/h. She turns in at once and asks for a quiet hand at speed. Two engines, two sizes of tyre, six paints.
+- **La Tozza** (berlinetta), the short wide hatchback of 1980: two seats and a turbocharged 1.4 behind them, rear drive, 160 PS and 211 km/h. Two
+  engines, two sets of tyres, three paints.
 - **La Briciola** (utilitaria sport), the smallest: a square two-door of 1964, three metres long, front drive, rubber cones for springs, 76 bhp and 715 kg with its
   driver. Three engines, two sizes of tyre, six paints.
 - **La Cassapanca** (familiare), the long square estate of 1987: a 2.3 litre four in front, a live axle on coils behind, 115 PS for 1450 kg with
@@ -180,6 +182,8 @@ Fifteen cars, switched with O (or start with `7m --car camoscio`,
 ![La Briciola in Cefalù](docs/img/briciola.png)
 
 ![La Cassapanca on the hill of Tusa](docs/img/cassapanca.png)
+
+![La Tozza in Finale](docs/img/tozza.png)
 
 Through the gate in the parking lot's west wall there is an off-road training area:
 strips of every ground from asphalt to deep mud, slope ramps up to 50 %, side slopes, an
