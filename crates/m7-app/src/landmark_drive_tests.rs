@@ -9,7 +9,7 @@ use crate::placed::{
 };
 use crate::sim::{Sim, DT};
 use m7_physics::nalgebra::Vector3;
-use m7_physics::{Car, Composite, Terrain};
+use m7_physics::{Composite, Terrain};
 use std::sync::Arc;
 
 /// La Scheggia in neutral among `obstacles`, no pedal and no wheel touched, set down at `at` (x, z) with
@@ -24,7 +24,7 @@ fn set_off(
     let mut sim = Sim::new();
     let mut p = crate::cars::CarKind::Scheggia.params();
     p.start_gear = 0;
-    sim.cars[0].car = Car::new(p);
+    sim.cars[0].car = crate::sim_car::built(p);
     sim.layout = Layout {
         grid: Some(ObstacleGrid::build(&obstacles)),
         obstacles,

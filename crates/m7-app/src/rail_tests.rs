@@ -10,7 +10,7 @@ use crate::layout::{Layout, Obstacle, ObstacleGrid, ObstacleKind, Shape, BARRIER
 use crate::scene::RoadScene;
 use crate::sim::{Sim, DT};
 use m7_physics::nalgebra::{UnitQuaternion, Vector3};
-use m7_physics::{Car, Composite};
+use m7_physics::Composite;
 use std::sync::Arc;
 
 pub(crate) fn none() -> RawInput {
@@ -26,7 +26,7 @@ fn car_of(sim: &mut Sim, kind: CarKind) {
     sim.set_car(0, kind);
     let mut p = sim.cars[0].car.params().clone();
     p.start_gear = 0;
-    sim.cars[0].car = Car::new(p);
+    sim.cars[0].car = crate::sim_car::built(p);
     sim.cars[0].car.set_terrain(sim.terrain.clone());
 }
 

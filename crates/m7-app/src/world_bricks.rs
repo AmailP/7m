@@ -810,7 +810,7 @@ pub(crate) mod tests {
     pub(crate) fn drive_through(t: &Arc<SceneTerrain>, layout: &crate::layout::Layout, ri: usize, s0: f64, s1: f64, kmh: f64, middle: bool) -> Result<(f64, f64, f64), (f64, String)> {
         use crate::controls::shaping::RawInput;
         let mut sim = crate::sim::Sim::new();
-        sim.cars[0].car = m7_physics::Car::new(crate::road_eval::road_setup());
+        sim.cars[0].car = crate::sim_car::built(crate::road_eval::road_setup());
         (sim.layout, sim.terrain) = (layout.clone(), t.clone());
         sim.cars[0].car.set_terrain(sim.terrain.clone());
         let way = if s1 < s0 { -1.0 } else { 1.0 };

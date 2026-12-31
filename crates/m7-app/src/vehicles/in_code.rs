@@ -6674,7 +6674,7 @@ mod tests {
             // at rest is the wheel's less half the axle's weight.)
             const DAMPER_RATIO: f64 = 1.016;
             let p = crate::cars::CarKind::Paciosa.params();
-            let car = m7_physics::Car::new(p.clone());
+            let car = crate::sim_car::built(p.clone());
             let rest =
                 car.info().design_loads[2] - 0.5 * p.rear.unsprung_mass() * 9.81;
             let c = &p.rear_coilover;

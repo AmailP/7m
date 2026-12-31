@@ -13,7 +13,7 @@ use crate::layout::{Layout, Obstacle, ObstacleGrid, ObstacleKind, Shape, BARRIER
 use crate::scene::RoadScene;
 use crate::sim::{Sim, DT};
 use m7_physics::nalgebra::{Point3, UnitQuaternion, Vector3};
-use m7_physics::{Car, Composite};
+use m7_physics::Composite;
 use std::sync::Arc;
 
 const G: f64 = 9.80665;
@@ -269,7 +269,7 @@ fn flat_sim(obstacles: Vec<Obstacle>) -> Sim {
     let mut sim = Sim::new();
     let mut p = crate::cars::CarKind::Scheggia.params();
     p.start_gear = 0;
-    sim.cars[0].car = Car::new(p);
+    sim.cars[0].car = crate::sim_car::built(p);
     sim.layout = Layout {
         grid: Some(ObstacleGrid::build(&obstacles)),
         obstacles,
@@ -385,7 +385,7 @@ fn beside_the_rail(road: &RoadScene, kmh: f64, angle: f64) -> Sim {
     let mut sim = Sim::on(road);
     let mut p = crate::cars::CarKind::Scheggia.params();
     p.start_gear = 4;
-    sim.cars[0].car = Car::new(p);
+    sim.cars[0].car = crate::sim_car::built(p);
     sim.cars[0].car.set_terrain(sim.terrain.clone());
     let (q, ry, level) = road.terrain.road_point(crate::made::road_at(&road.scene, 0.0), 200.0, 1.75);
     sim.teleport_level(0, q, ry - angle.to_radians(), level);
@@ -442,7 +442,7 @@ fn before_the_bends(road: &RoadScene, kmh: f64) -> Sim {
     let mut sim = Sim::on(road);
     let mut p = crate::cars::CarKind::Scheggia.params();
     p.start_gear = 4;
-    sim.cars[0].car = Car::new(p);
+    sim.cars[0].car = crate::sim_car::built(p);
     sim.cars[0].car.set_terrain(sim.terrain.clone());
     let (r, s) = crate::made::bends_at(&road.scene, 0.0);
     let (q, yaw, level) = road.terrain.road_point(r, s, 0.0);
@@ -489,7 +489,7 @@ fn impact_walls_ends_for_every_car() {
                     // its limiter at these speeds, and it would drive the car on into the wall.)
                     let mut p = kind.params();
                     p.start_gear = 0;
-                    sim.cars[0].car = Car::new(p);
+                    sim.cars[0].car = crate::sim_car::built(p);
                     sim.cars[0].car.set_terrain(sim.terrain.clone());
                     let [_, hi] = extent(sim.cars[0].outline());
                     // (`over`: how much of the car's width meets the end, 6 m on.)
@@ -559,7 +559,7 @@ fn impact_low_wall_holds_the_wheels() {
                 // (Out of gear, as in the hits of every car.)
                 let mut p = kind.params();
                 p.start_gear = 0;
-                sim.cars[0].car = Car::new(p);
+                sim.cars[0].car = crate::sim_car::built(p);
                 sim.cars[0].car.set_terrain(sim.terrain.clone());
                 let yaw = yaw_q(deg.to_radians());
                 let ahead = yaw * Vector3::x();
@@ -619,7 +619,7 @@ fn impact_free_ends_hold_or_slow_every_car() {
                 sim.set_car(0, kind);
                 let mut p = kind.params();
                 p.start_gear = 0;
-                sim.cars[0].car = Car::new(p);
+                sim.cars[0].car = crate::sim_car::built(p);
                 sim.cars[0].car.set_terrain(sim.terrain.clone());
                 sim.teleport(0, [-8.0, 0.0], 0.0);
                 run(&mut sim, 0.5, 0.5, none);
@@ -673,7 +673,7 @@ fn impact_a_free_end_carries_a_car_that_lies_on_it() {
             sim.set_car(0, kind);
             let mut p = kind.params();
             p.start_gear = 0;
-            sim.cars[0].car = Car::new(p);
+            sim.cars[0].car = crate::sim_car::built(p);
             sim.cars[0].car.set_terrain(sim.terrain.clone());
             let height = top.unwrap_or(RAIL_BEAM[1]);
             let still = Vector3::zeros();
@@ -805,7 +805,7 @@ fn impact_every_car_into_rail_wall_and_pole() {
                 // engine far over its limiter, and it would drive on into the wall.)
                 let mut p = kind.params();
                 p.start_gear = 0;
-                sim.cars[0].car = Car::new(p);
+                sim.cars[0].car = crate::sim_car::built(p);
                 sim.cars[0].car.set_terrain(sim.terrain.clone());
                 sim.teleport(0, [0.0, 0.0], 0.0);
                 run(&mut sim, 0.5, 0.5, none);
@@ -1259,7 +1259,7 @@ fn wall_sim(road: &RoadScene, s0: f64, along: bool, angle: f64, kmh: f64) -> Sim
         crate::control::setup_from_json("road", crate::control::builtin_setup("road").unwrap())
             .unwrap();
     p.start_gear = 3;
-    sim.cars[0].car = Car::new(p);
+    sim.cars[0].car = crate::sim_car::built(p);
     sim.cars[0].car.set_terrain(sim.terrain.clone());
     let ri = crate::made::road_at(&road.scene, 0.0);
     let (q, ry, level) = road.terrain.road_point(ri, s0, if along { 1.8 } else { -1.8 });

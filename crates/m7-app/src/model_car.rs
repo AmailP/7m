@@ -241,7 +241,7 @@ struct Rest {
 
 fn rest(kind: CarKind) -> Rest {
     // (The car alone, without a sim round it: it settles as it is built.)
-    let car = m7_physics::Car::new(kind.params());
+    let car = crate::sim_car::built(kind.params());
     let wheels: [Transform; 4] = std::array::from_fn(|i| wheel_at_rest(&car, i));
     let turned = |x: Vec3, y: Vec3, z: Vec3| Quat::from_mat3(&Mat3::from_cols(x, y, z));
     let axles = [0, 2].map(|i| {
@@ -2239,7 +2239,7 @@ mod tests {
                 .flat_map(|(_, t)| t)
                 .filter(|p| p.x.abs() < 0.9 && p.z.abs() > 0.5)
                 .fold(f32::MAX, |low, p| low.min(p.y));
-            let car = m7_physics::Car::new(kind.params());
+            let car = crate::sim_car::built(kind.params());
             let pose = car.chassis_pose();
             let own = crate::models::own_car(kind).own_frame.y;
             let drawn = pose.translation.vector.y + f64::from(own + low);

@@ -234,7 +234,7 @@ impl Hands {
 fn new_car(p: &CarParams, gear: i32) -> Car {
     let mut q = p.clone();
     q.start_gear = gear;
-    let mut car = Car::new(q);
+    let mut car = crate::sim_car::built(q);
     car.set_terrain(Arc::new(m7_physics::Flat::default()));
     car
 }

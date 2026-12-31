@@ -7,7 +7,7 @@ use crate::controls::shaping::RawInput;
 use crate::layout::{Layout, Obstacle, ObstacleKind, Shape};
 use crate::sim::{Sim, DT};
 use m7_physics::nalgebra::Vector3;
-use m7_physics::{Car, Composite};
+use m7_physics::Composite;
 use std::sync::Arc;
 
 /// Standard g [m/s^2].
@@ -137,7 +137,7 @@ pub fn crash_on(barrier: Barrier, kmh: f64, angle_deg: f64, piece: f64) -> Crash
     let mut sim = Sim::new();
     let mut p = crate::cars::CarKind::Scheggia.params();
     p.start_gear = 0;
-    sim.cars[0].car = Car::new(p);
+    sim.cars[0].car = crate::sim_car::built(p);
     sim.layout = layout;
     sim.terrain = Arc::new(Composite::new(0.0, &[]));
     sim.cars[0].car.set_terrain(sim.terrain.clone());

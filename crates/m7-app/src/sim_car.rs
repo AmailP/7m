@@ -73,6 +73,38 @@ pub struct SimCar {
     pub lamps: crate::lamps::Switches,
 }
 
+/// `Car::new`. Building a car takes a fifth to a third of a second (the frame's modes, and the time it settles), more
+/// than many a test's drive: so in the tests a car of the same figures is built once, and each caller gets a copy
+/// of it as it was built. The same car to the last bit (`tests::a_copy_is_the_car_as_built`).
+#[cfg(not(test))]
+pub(crate) fn built(p: CarParams) -> Car {
+    Car::new(p)
+}
+
+#[cfg(test)]
+pub(crate) fn built(p: CarParams) -> Car {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    /// So many kinds and setups are kept; what comes after them is built each time.
+    const KEPT: usize = 200;
+    static CARS: Mutex<Option<HashMap<String, Arc<OnceLock<Car>>>>> = Mutex::new(None);
+    // (Every figure, written so that it reads back as the same number.)
+    let figures = format!("{p:?}");
+    let one = {
+        let mut all = CARS.lock().unwrap();
+        let all = all.get_or_insert_default();
+        if all.len() >= KEPT && !all.contains_key(&figures) {
+            None
+        } else {
+            Some(all.entry(figures).or_default().clone())
+        }
+    };
+    match one {
+        Some(one) => one.get_or_init(|| Car::new(p)).clone(),
+        None => Car::new(p),
+    }
+}
+
 impl SimCar {
     /// A car of `kind` on its default setup on `terrain`, at its rest pose (not yet put
     /// anywhere: `Sim::reset_to_start`). `settings`: the figures its controller keeps.
@@ -80,7 +112,7 @@ impl SimCar {
         let p = kind.params();
         // (As its file has it, until it is chosen.)
         let shift_assist = p.driveline.crash_box.as_ref().is_none_or(|c| c.assist);
-        let mut car = Car::new(p);
+        let mut car = built(p);
         car.set_terrain(terrain);
         SimCar {
             car,
@@ -309,5 +341,62 @@ impl SimCar {
         self.steer_rate += (rate - self.steer_rate) * k;
         self.steer_torque += (self.car.telemetry().rack_torque - self.steer_torque) * k;
         self.controls = c;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every figure of a car as she stands, written so that two that differ in a bit differ here.
+    fn figures(car: &Car) -> String {
+        let wheels: [_; 4] = std::array::from_fn(|w| car.wheel_pose(w));
+        format!(
+            "{:?} {wheels:?} {:?} {:?} {:?} {:?}",
+            car.chassis_pose(),
+            car.velocity(),
+            car.energy(),
+            car.telemetry(),
+            car.info()
+        )
+    }
+
+    /// Two seconds of driving that ask something of every part: away under full throttle, a change of gear, a turn,
+    /// the brakes and the handbrake.
+    fn drive(car: &mut Car) -> Vec<String> {
+        let mut out = vec![figures(car)];
+        for i in 0..2000 {
+            let t = f64::from(i) * 0.001;
+            car.step(
+                0.001,
+                &Controls {
+                    throttle: if t < 1.4 { 1.0 } else { 0.0 },
+                    steer: (4.0 * t).sin(),
+                    brake: if t > 1.5 { 0.8 } else { 0.0 },
+                    handbrake: if t > 1.8 { 1.0 } else { 0.0 },
+                    shift_up: i == 900,
+                    ..Default::default()
+                },
+            );
+            if i % 20 == 19 {
+                out.push(figures(car));
+            }
+        }
+        out
+    }
+
+    /// The tests drive copies of cars built once (`built`): each is the car a new build gives, to the last bit, as she stands
+    /// and all through a drive, and what one copy goes through leaves the next as it was. Every car.
+    #[test]
+    fn a_copy_is_the_car_as_built() {
+        crate::par::par_map(&CarKind::ALL, |&kind| {
+            let new = drive(&mut Car::new(kind.params()));
+            let mut first = built(kind.params());
+            let mut second = built(kind.params());
+            assert_eq!(drive(&mut first), new, "{kind:?}, the first copy");
+            assert_eq!(drive(&mut second), new, "{kind:?}, one that waited while the first drove");
+            assert_eq!(drive(&mut built(kind.params())), new, "{kind:?}, one taken after");
+            assert_ne!(new[0], new[100], "{kind:?} did not move");
+        });
     }
 }

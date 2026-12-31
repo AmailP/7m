@@ -490,7 +490,7 @@ mod tests {
     #[test]
     fn every_cars_links_fit_the_record() {
         for kind in crate::cars::CarKind::ALL {
-            let car = m7_physics::Car::new(kind.params());
+            let car = crate::sim_car::built(kind.params());
             let mut links = Vec::new();
             car.links(&mut links);
             println!("{}: {} links", kind.label(), links.len());

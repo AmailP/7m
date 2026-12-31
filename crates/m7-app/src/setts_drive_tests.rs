@@ -30,7 +30,7 @@ fn drive(t: &Arc<SceneTerrain>, kind: CarKind, ri: usize, s0: f64) -> Felt {
     let mut sim = Sim::new();
     if kind == CarKind::Scheggia {
         // (its road setup, as the village drives)
-        sim.cars[0].car = m7_physics::Car::new(crate::road_eval::road_setup());
+        sim.cars[0].car = crate::sim_car::built(crate::road_eval::road_setup());
     } else {
         sim.set_car(0, kind);
     }

@@ -73,7 +73,7 @@ fn a_car_drives_from_the_street_onto_a_yard() {
     let root = set("yard-drive", true);
     let mut sim = in_world(&root, None);
     let m = middle(cell());
-    sim.cars[0].car = m7_physics::Car::new(crate::road_eval::road_setup());
+    sim.cars[0].car = crate::sim_car::built(crate::road_eval::road_setup());
     sim.cars[0].car.set_terrain(sim.terrain.clone());
     let w = sim.world.clone().unwrap();
     assert!(w.read_round(m, &mut sim.layout), "no ground there");

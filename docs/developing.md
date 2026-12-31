@@ -898,6 +898,11 @@ all checkouts of one user (`~/.cache/7m-slots`, or `M7_SLOTS`); a killed run giv
 slot back by itself, and stopping the script stops all that its command started.
 `tools/test-slot.py` tests both scripts without building anything.
 
+A car takes a fifth to a third of a second to build, more than many a test's drive. The game's tests therefore build
+each car once in a run and drive copies of it: `sim_car::built(params)`, which `Sim` uses too. A copy is the car as
+built, to the last bit, and `sim_car::tests::a_copy_is_the_car_as_built` holds that for every car. A test that is about
+the building itself calls `Car::new`.
+
 For a targeted test of the game use `--profile quick` with `--bin 7m` (`cargo test
 --profile quick -p m7-app --bin 7m course_tests::`), also where this document shows such
 a test with `--release`, but not for one that measures time. The profile (`Cargo.toml`)
