@@ -1,10 +1,11 @@
 # 7m
 
-A low-fi driving game with sim-level physics: eleven very different cars on 29 km of real
+A low-fi driving game with sim-level physics: fifteen very different cars on 29 km of real
 Sicilian coast road, from Castel di Tusa to Cefalù, or in a parking lot full of kerbs and
 cones. A lightweight open-wheel roadster, a small 1980s hatchback 4x4, a 1960s
 rear-engined city car, a front-drive club racing hatchback on slicks, a family saloon, a
-minibus, an open 4x4, three small front-drive cars and a rear-drive sports saloon, each
+minibus, an open 4x4, three small front-drive cars, a rear-drive sports saloon, a
+mid-engined wedge, a tiny 1960s saloon on rubber springs and a big estate, each
 built from its own measurements, and each with an Italian nickname of our own. The cars are
 simulated, not scripted: RK4 at 1 kHz, a flexible chassis, link, strut, leaf-spring and
 swinging-arm suspension, Magic Formula tyres, and an engine, clutch, gearbox and
@@ -96,9 +97,11 @@ Drive with the arrow keys or W A S D, Space for the handbrake, K / M (or E / Q) 
 up / down. Press **H** in the game for every key; the setup drawer's **Keyboard** tab
 (Tab) changes them. Keyboard, gamepad and steering wheel with pedals all work.
 
-Twelve cars, switched with O (or start with `7m --car camoscio`,
+Fifteen cars, switched with O (or start with `7m --car camoscio`,
 `7m --car piera`, `7m --car peperina`, `7m --car paciosa`, `7m --car berta`, `7m --car gipippa`,
-`7m --car lepre`, `7m --car scatoletta`, `7m --car zeppa`, `7m --car codamozza` or `7m --car soffione`):
+`7m --car lepre`, `7m --car scatoletta`, `7m --car zeppa`, `7m --car codamozza`, `7m --car soffione`,
+`7m --car visiera`,
+`7m --car briciola` or `7m --car cassapanca`):
 
 - **La Scheggia** (barchetta), the roadster: about 565 kg, rear drive, a limited-slip differential and two engines
   to choose from (L).
@@ -116,7 +119,7 @@ Twelve cars, switched with O (or start with `7m --car camoscio`,
   gears, rear drive through an open differential on a rigid axle. Soft and roomy: it
   rolls, it understeers a little, and full throttle out of a tight corner spins the
   inside rear wheel. Sixteen paints.
-- **La Berta**: a mid-1960s forward-control minibus with a row of side windows, a 44 PS
+- **La Berta** (pulmino): a mid-1960s forward-control minibus with a row of side windows, a 44 PS
   air-cooled flat four behind the rear axle, swing axles and torsion bars. You sit over
   the front wheels with the road right under the split screen. Slow and tall: it leans
   a lot, the tail rises and steps out if you corner it hard, and 113 km/h is all it has.
@@ -126,7 +129,7 @@ Twelve cars, switched with O (or start with `7m --car camoscio`,
   bend it leans a lot, and braking in one swings the tail out. Sixteen paints.
 - **La Lepre** (berlina sport), the sports saloon: a small boxy two-door of 1972, front drive, 67 PS from a 1.3 and four
   gears. Three engines (L), two sizes of tyre, six paints.
-- **La Scatoletta**, the box-shaped small hatchback of 1980: 45 PS, 740 kg with its driver, leaf springs behind and nothing to
+- **La Scatoletta** (utilitaria), the box-shaped small hatchback of 1980: 45 PS, 740 kg with its driver, leaf springs behind and nothing to
   stop it leaning. Two engines, two sizes of tyre, eight paints.
 - **La Zeppa** (berlina sport), the wedge saloon of 1987: a 3.0 litre V6 in front, the gearbox and a limited-slip differential at the rear
   axle, 236 km/h. Two engines, two sizes of tyre, three paints.
@@ -134,6 +137,12 @@ Twelve cars, switched with O (or start with `7m --car camoscio`,
   sizes of tyre, seven paints.
 - **Il Soffione** (coupé), the turbocharged 2+2 of 1986: a 2.5 litre four in front, the gearbox at the rear axle, 220 PS and 255 km/h.
   At 2000 rpm the push takes two seconds to come, at 5000 it is there almost at once. Two engines, two sizes of tyre, four paints.
+- **La Visiera** (berlinetta), the very short wedge coupé of the 1970s: a V6 across the car behind two seats, 190 PS, 1105 kg with its
+  driver, 242 km/h. She turns in at once and asks for a quiet hand at speed. Two engines, two sizes of tyre, six paints.
+- **La Briciola** (utilitaria sport), the smallest: a square two-door of 1964, three metres long, front drive, rubber cones for springs, 76 bhp and 715 kg with its
+  driver. Three engines, two sizes of tyre, six paints.
+- **La Cassapanca** (familiare), the long square estate of 1987: a 2.3 litre four in front, a live axle on coils behind, 115 PS for 1450 kg with
+  its driver, and a good deal of lean. Two engines, two sizes of tyre, eight paints.
 
 ![Il Camoscio in Finale](docs/img/camoscio.png)
 
@@ -166,6 +175,11 @@ Twelve cars, switched with O (or start with `7m --car camoscio`,
 ![La Codamozza above the sea at Sant'Ambrogio](docs/img/codamozza.png)
 
 ![Il Soffione on the coast road at Sant'Ambrogio](docs/img/soffione.png)
+![La Visiera on the coast road at Finale](docs/img/visiera.png)
+
+![La Briciola in Cefalù](docs/img/briciola.png)
+
+![La Cassapanca on the hill of Tusa](docs/img/cassapanca.png)
 
 Through the gate in the parking lot's west wall there is an off-road training area:
 strips of every ground from asphalt to deep mud, slope ramps up to 50 %, side slopes, an

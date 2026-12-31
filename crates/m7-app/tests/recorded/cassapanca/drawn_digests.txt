@@ -1,0 +1,6 @@
+cassapanca, at rest | ae2e895a914f6c80 331e766e2469a2f8
+cassapanca, see-through | 959fbf00c84a691a 6627f739bbc9b710
+cassapanca, moved | 6219e05d8063da6b d82364f5139e2a52
+cassapanca, 70 tyres, at rest | c58e072ab212587d d7c40e024842570b
+cassapanca, 70 tyres, see-through | 6f6f97d7ed4dab9e 046ec3256a4507c6
+cassapanca, 70 tyres, moved | aac099377e329bb3 d017f7f4c7fbeb91

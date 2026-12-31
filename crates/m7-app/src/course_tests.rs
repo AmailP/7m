@@ -1514,7 +1514,7 @@ fn off_a_windrow(kind: CarKind, lever: bool, road: bool) -> Option<f64> {
 /// unloaded driven wheel spinning or the floor carrying the car). It goes by the place: the
 /// windrows' height wanders along the way (`circuit::ROW_VARY`, and the field's 1 m cells),
 /// 0.33 m where the test stands, at 629 m of the lap. A choice: it stands, R brings them back.
-const BEACHED_ASTRIDE: [&str; 3] = ["la Peperina, slicks", "la Paciosa", "la Zeppa"];
+const BEACHED_ASTRIDE: [&str; 5] = ["la Peperina, slicks", "la Paciosa", "la Zeppa", "la Visiera", "la Cassapanca"];
 
 #[test]
 fn a_car_left_on_a_windrow_gets_off() {

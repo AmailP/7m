@@ -714,9 +714,9 @@ candela by angle, for the low and the high beam, on angles of the file's own. Wi
 
 | Beam | What it is | Cars |
 | --- | --- | --- |
-| `halogen-1985` | low beam measured: the median of 37 European headlamps of the early and middle 1980s; high beam derived from `halogen-2000` | la Scheggia, la Paciosa, la Zeppa, il Soffione (assumed) |
+| `halogen-1985` | low beam measured: the median of 37 European headlamps of the early and middle 1980s; high beam derived from `halogen-2000` | la Scheggia, la Paciosa, la Zeppa, il Soffione, la Visiera, la Cassapanca (assumed) |
 | `halogen-2000` | measured: the median of the headlamps of Europe's 20 best-selling cars of 2000 | la Peperina; the game's own beam, for a car that names none |
-| `tungsten-1960` | derived from `halogen-2000` by the approval rules' limits for the two kinds of lamp; no measurement was found | la Piera, la Berta |
+| `tungsten-1960` | derived from `halogen-2000` by the approval rules' limits for the two kinds of lamp; no measurement was found | la Piera, la Berta, la Briciola (assumed) |
 | `tungsten-1985` | derived from `halogen-1985` the same way | il Camoscio; la Gipippa, la Lepre, la Scatoletta, la Codamozza (assumed) |
 
 Each file says in words where its figures come from and what is assumed.
@@ -778,8 +778,8 @@ The game can take setup commands from an AI assistant while you drive:
 | `list_tunables` | setup parameters with value, default, unit, range, description; after them the driver's figures: `keyboard.steer.turn_in_speed` and so on (group `keyboard_feel`), `controller.stick.full_stick_corner` (`controller_feel`), `wheel.handbrake.pull_speed` (`wheel_feel`), `aids.traction.throttle_cut_speed` (`aids`), each with the name of its part of the group (`part`: "Stick steering", "Traction aid (throttle key)") |
 | `set_tunables` | change several values at once (validated, all or nothing), the car's and the driver's; two figures that stay in order can move together |
 | `reset_setup` | back to the default setup (keeps the engine unless told, and leaves the driver's figures alone) |
-| `set_engine` | la Scheggia's `"2.0"` or `"1.6"`; la Peperina's `"1.6c"` or `"1.6f"`; la Lepre's `"1.3"`, `"1.1"` or `"1.3s"`, la Scatoletta's `"0.9"` or `"0.85"`, la Zeppa's `"3.0"` or `"2.5"`, la Codamozza's `"1.1"` or `"1.0"`, il Soffione's `"220"` or `"250"` (the other cars have one engine each: la Paciosa's is `"2.3v6"`, the minibus's `"1.5"`) |
-| `set_tyres` | la Piera's set of tyres: `"radial"` or `"cross-ply"`; la Peperina's `"slick"` or `"road"`; la Lepre's `"145"` or `"165"`; la Scatoletta's `"135"` or `"145"`; la Zeppa's `"60"` or `"55"`; la Codamozza's `"135"` or `"155"`; il Soffione's `"55"` or `"50"` |
+| `set_engine` | la Scheggia's `"2.0"` or `"1.6"`; la Peperina's `"1.6c"` or `"1.6f"`; la Lepre's `"1.3"`, `"1.1"` or `"1.3s"`, la Scatoletta's `"0.9"` or `"0.85"`, la Zeppa's `"3.0"` or `"2.5"`, la Codamozza's `"1.1"` or `"1.0"`, il Soffione's `"220"` or `"250"`, la Visiera's `"190"` or `"240"`, la Briciola's `"1275"`, `"1071"` or `"970"`, la Cassapanca's `"2.3"` or `"2.3hc"` (the other cars have one engine each: la Paciosa's is `"2.3v6"`, the minibus's `"1.5"`) |
+| `set_tyres` | la Piera's set of tyres: `"radial"` or `"cross-ply"`; la Peperina's `"slick"` or `"road"`; la Lepre's `"145"` or `"165"`; la Scatoletta's `"135"` or `"145"`; la Zeppa's `"60"` or `"55"`; la Codamozza's `"135"` or `"155"`; il Soffione's `"55"` or `"50"`; la Visiera's `"70"` or `"50"`; la Briciola's `"145"` or `"165"`; la Cassapanca's `"185"` or `"70"` |
 | `set_transfer` | the 4x4 lever: `place` is `"2wd"`, `"4wd"` or, with a low range, `"4wd_low"` (`true` and `false` are 4wd and 2wd); an error says why the low range does not go in or out. `car_status` gives `transfer`, `transfer_places` and, as before, `four_wheel_drive` |
 | `save_setup`, `load_setup`, `list_setups` | named setups in the setups folder above; of a car with a low range they keep the lever's place, and `transfer_not_moved` in the reply to `load_setup` says why it could not go there yet |
 | `reset_car` | reset in place, or back to the start with `to_start` |

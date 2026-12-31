@@ -1,0 +1,15 @@
+blender 5.3.1
+in   9395fb68e7d0e2f9e2b83e88932cfe2c80e8bde6c8a3ccbb7c735aa0dbb99fcc  models/build.sh
+in   8dd23173a54bc3dc634a70de48724a5da9bec7d1582514ef20697e0b91a7254a  models/cars/paciosa/start.glb
+in   4362fd07d45c992ccf0758e38dc9cc5846d5751454a02d820309a242a159557a  models/cars/visiera/build/001-build.py
+in   429db51a4c3ae0e192b9499d318bbb602d6bb729c20fe45e936bc6bad7a0db36  models/cars/visiera/build/002-people.py
+in   0d71fff8bb24b4d976fe8fe2d18b128f3d706ab53a2fc58d127d8bb59c1d685c  models/shared/check.py
+in   99c65ea13f0c3ca6f5b5b97947ead7fce5843e25744f0967d4becce10f051129  models/shared/clean.py
+in   19c863c83d3147f152e800c3fc5b71cc88e705010aa312ea64a282f045d523f0  models/shared/frame.py
+in   21588c983ee1895ea3606ff747e25851b9d21e274169cdce5fe7b33698218b6d  models/shared/game.py
+in   edc62510fd735df284233a1caf978a9c685687ba5ff7137d9765f4eee3b79da5  models/shared/helpers.py
+in   288477a99d443595915f9e7a68a1fa5e3b3cb1ddd78b5b21e7011565b1029310  models/shared/identity.py
+in   9e733999d1eea928cf88a716d687987707b9300773ee1fa282095e28d7019232  models/shared/people.py
+in   7acadadc4abb6c64003f29c6b9582972ed014845487b0d048a5ea84b1f9ae8ea  models/shared/start.py
+card dbd1b4271efa1216e0f028ec8af90be4afd588297837bbc90d1f469f9032ac25  models/cars/visiera/README.md
+out  cd12db43ad7b366c3e5939d0c7710f3a5d7f4693db2c63afe7b48a09c7ca9d83  assets/cars/visiera/visiera.glb

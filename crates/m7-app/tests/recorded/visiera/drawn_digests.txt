@@ -1,0 +1,6 @@
+visiera, at rest | 092e952a6a11c117 688741fb2484c80d
+visiera, see-through | b74cd000eddf2b2c 6f17a64a3cbedf93
+visiera, moved | 0a6839c33911e43b b420dbc753ef7b69
+visiera, 50 tyres, at rest | ea22715af8bc7baf 5e84109c02c6abe7
+visiera, 50 tyres, see-through | d7c5b62d9d3457f3 19ead7f629022a39
+visiera, 50 tyres, moved | 84681bcf5ed42deb 195f5b2813fcf487

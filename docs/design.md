@@ -742,6 +742,28 @@ published figures.
 - He is slower than the tests from rest (6.6 s to 60 mph beside 6.30 and 5.9) and has less grip on a circle than owners say (0.84 g beside
   0.88 to 0.91).
 
+## Vehicle data (la Visiera, la Briciola, la Cassapanca)
+
+Original designs inspired by the cars of their time, each with a design note of its own that has the sources and what comes out beside the
+published figures: `docs/superpowers/specs/2026-12-29-<key>-design.md`.
+
+- **La Visiera**, a mid-engined two-seater of 1974: the V6 lies across the car, double wishbones in front, struts on three rods behind.
+  Sizes, gears, engine and brakes are from a homologation form; springs, bars, dampers, joints and drag are estimates. No valve in the
+  rear brake line was found, and she has none. From rest she is beside her road test to 100 km/h (6.9 s, 6.8) and quicker
+  to 160 (14.8 s, 16.0); she is faster at the top (242 km/h beside 237 and 225). At 235 km/h she steadies by herself after a small nudge of the steering; a harder one
+  spins her (`she_steadies_after_a_nudge_at_speed`).
+- **La Briciola**, a two-door saloon of 1964, 3.05 m long: engine and gearbox across the front, wishbones with the cone on the upper arm,
+  trailing arms behind (`SemiTrailing` with its pivots in line). The cones' loads and rates are a supplier's published ones
+  (`tests/briciola.rs`), sizes and gears a homologation form's; the arms' lengths, the dampers and the tyres' forces are
+  estimates. The valve in her rear brake line is in a parts listing, its figures are assumed. She is too fast at the top: 164 km/h beside a
+  road test's 156, with the 1071 162 beside 149, and too quick to 60 mph, 10.5 s beside 11.2. First gear has synchromesh here, which such a car lacks.
+- **La Cassapanca**, a five-door estate of 1987: struts in front, a live axle on trailing arms with a Panhard rod (`PanhardAxle`). Sizes, weight
+  and gears are from an owner's manual; the joints, the dampers and the drag's source are weak. A valve holds her rear brakes back
+  from 50 bar on (workshop manual). Her handbrake holds the laden car on 18 % and does not lock the
+  rear wheels. She turns in 10.5 m where the manual says 9.8, and reaches 100 km/h in 12.8 s, where tables without a source have 12.0
+  to 13.0. From 100 km/h she stops in 45.3 m, 6.2 more than a road
+  test of 2009, whose tyres are not said: about 18 % more grip would make it. No named road test with five speeds was found.
+
 ## Car description (`params`, `axle`, `driveline`, `car_file`)
 
 A car is data: `CarParams`, read from its file `assets/cars/<key>/car.ron` (`car_file::CarFile`).
@@ -750,7 +772,8 @@ RON gives every figure back to the bit, so the file holds the very figures the p
 worked out from others has its working in the comment, and the car's tests work it out again
 with the general formulas (`springs`). What a part's figures follow when a player changes them
 is a law named in the file with its own figures: a tyre's pressure (`tyre::Inflation`), a coil
-spring on a lever (`CoilOver::lever`), a bar inside a twist beam (`axle::InnerBar`). The parts:
+spring on a lever (`CoilOver::lever`), a bar inside a twist beam (`axle::InnerBar`). A spring of
+rubber is a law of its file too (`params::Rubber`, below). The parts:
 
 - **Body** (`Body`): a `FrameDef` (nodes, members, panels, lumped masses: the engine's
   position is its lumped mass, the node pairs for the torsional-stiffness load case),
@@ -764,7 +787,8 @@ spring on a lever (`CoilOver::lever`), a bar inside a twist beam (`axle::InnerBa
   has one. Every wheel has one coordinate, its centre's travel: an independent kind gives
   one assembly per wheel, a beam axle one assembly with both wheels. The kinds:
   `DoubleWishbone` (5 links, 1 coordinate per corner; the tie rod moves with the rack on
-  the front axle), `DeDion` (4 links, 2 coordinates; an anti-roll bar if `bar_nodes` says what takes it), `MacPherson` (lower arm as two
+  the front axle; its spring on the lower or the upper ball joint, `spring_at`, with the damper in it
+  or by itself, `damper`), `DeDion` (4 links, 2 coordinates; an anti-roll bar if `bar_nodes` says what takes it), `MacPherson` (lower arm as two
   links, tie rod, and the strut's top mount held on the strut axis by two plane rows; 1
   coordinate), `LeafAxle` (rigid axle on two longitudinal leaves, with the fixed eye ahead
   of it or behind; 2 coordinates), `SteeredLeafAxle` (the same axle with steered wheels:
@@ -774,8 +798,10 @@ spring on a lever (`CoilOver::lever`), a bar inside a twist beam (`axle::InnerBa
   wishbones; 1 coordinate per corner), `SemiTrailing` (an arm turning about the axis
   through two body pivots; 1 coordinate per corner), `TwistBeam` (two trailing arms
   joined by a beam soft in torsion; one assembly per half, held at its bush, 1 coordinate
-  each, the two halves solved together: see Suspension) and `FourLink` (a live axle on
-  two lower trailing arms and two upper arms angled inward; 4 links, 2 coordinates).
+  each, the two halves solved together: see Suspension), `FourLink` (a live axle on
+  two lower trailing arms and two upper arms angled inward; 4 links, 2 coordinates) and
+  `PanhardAxle` (a live axle on two trailing arms, torque rods and a Panhard rod; 4 links,
+  2 coordinates).
   Spring/damper rates and stops (`front_coilover`, `rear_coilover`) and bar rates
   (`front_arb`, `rear_arb`) are per axle; the kind says where they act. A kind may give
   more units than one per wheel: each unit has a law (coil-over: spring, damper and stops;
@@ -802,9 +828,10 @@ spring on a lever (`CoilOver::lever`), a bar inside a twist beam (`axle::InnerBa
 - A pressure-reducing valve in the rear brake line (`BrakeParams::rear_valve`): the whole line pressure up to a cut-in and a share
   of the rise beyond it; the cut-in is fixed, or goes with the rear wheels' mean travel, which is how a part with a lever on the axle
   feels the load. `rear_max` is then the torque at the full line pressure. La Lepre's follows the load; la Scatoletta's, la Zeppa's, la
-  Codamozza's, la Gipippa's and il Soffione's are fixed. His figures, 18 bar and 0.46, are relayed from the workshop manual by an owners' forum. No figures of the others' were found: the share, 0.4, is
+  Codamozza's, la Gipippa's, il Soffione's and la Briciola's are fixed. Il Soffione's figures, 18 bar and 0.46, are relayed from the workshop manual by an owners' forum. No figures of the others' good enough to take were found: the share, 0.4, is
   assumed between two of other cars (0.36, from a workshop manual, and 0.46, relayed from one by an owners' forum), and the cut-in is worked out from one assumption, both axles at the grip together in a stop of 0.85 g, the driver alone
-  (`tests/brakes/mod.rs`). What comes out is in the four cars' [design note](superpowers/specs/2026-12-29-four-more-cars-design.md).
+  (`tests/brakes/mod.rs`). La Cassapanca's
+  cut-in, 50 bar, is a workshop manual's; the same assumption would give 54. What comes out is in the four cars' [design note](superpowers/specs/2026-12-29-four-more-cars-design.md).
 - The handbrake (`BrakeParams::handbrake_max`, per wheel of `handbrake_axle`, the rear on
   every car) adds to the foot brake's capacity on those wheels in proportion to the
   lever. On the cars with rear drums the torque comes from an estimated
@@ -994,7 +1021,14 @@ Each unsprung assembly is a rigid body located by pin-ended links to chassis pic
   Coil-over from the lower wishbone to the frame; a spring seated on the lower arm
   inboard of the ball joint (`coilover_second`) acts at the joint with its rate referred
   there, its reaction shared between its top and the arm's inner bush by the seat's
-  lever ratio. The anti-roll bar couples left and right.
+  lever ratio. With `spring_at: Upper` the same is said of the upper arm, and `damper` gives the
+  damper, with the stops, its own two ends. The anti-roll bar couples left and right.
+- **Rubber springs** (`CoilOver::rubber`, on any kind whose springs are the axle's `springs`): the
+  unit's `rate` is the one under the given `load`, and the rate grows in proportion to the load, so
+  the force goes as F = load e^(rate x / load), x the compression from the length under that load.
+  Rubber cones are shaped to this, for one ride frequency at any load. The perch is set for the car at rest as a
+  coil's is, the energy held is F load / rate, and the drawer's spring rate scales the whole curve. The rubber's
+  own damping, creep and set are left out.
 - **Rear de Dion (×1)**: axle tube carrying both rear wheels, located by an A-frame and
   two radius arms; 2 generalised coordinates (heave, roll). Two coil-overs.
 - **Strut front corner (×2)**: the strut and hub are one assembly located by the lower
@@ -1089,6 +1123,20 @@ Each unsprung assembly is a rigid body located by pin-ended links to chassis pic
   node and the arm's pivot node (weight −(1 − f)/f) so the body takes the spring's load
   at its seat and the arm's pivot its reaction. Separate dampers from the axle. The final
   drive sits in the axle (`DiffMount::Axle`).
+- **Panhard-rod live axle (×1)** (`PanhardAxle`): the axle tube with the differential and
+  both hubs is one assembly on four pin-ended links: a trailing arm a side under it, one
+  link in the middle over it, which stands for the pair of near-parallel torque rods, and
+  a Panhard rod across, given as it stands and not mirrored: 2 coordinates (heave, roll).
+  The arms and the torque rods fix its fore-aft place, its pitch and its yaw, the Panhard
+  rod alone its place across: the axle swings sideways on the rod's arc as it heaves, and
+  rolls about a line parallel to the arms through the point where the rod crosses the
+  car's middle. With arms and torque rods level there is no roll steer and no
+  anti-squat. A real pair of rods lets the axle roll only by its bushes' give; what that
+  adds to the roll stiffness is left out. Coil spring and damper stand on the trailing
+  arm, each a unit at the arm's axle end with its rate times f² (f its lever along the
+  arm, above 1 behind the axle), its top a point weighted between its own top node and
+  the arm's pivot: the body takes the unit's force at its top and f − 1 of it at the
+  pivot. The final drive sits in the axle (`DiffMount::Axle`).
 - **Semi-trailing arm (×2)**: the arm, hub and wheel turn about the axis through two body
   pivots: three plane rows (normals x, y, z) hold the inner pivot, two with normals
   square to the axis hold the outer one on it (a revolute joint). Camber and toe change
@@ -1368,6 +1416,9 @@ and faster and faster; every wheel locked from 50 km/h):
 | la Zeppa | 0.58 / 0.59 | 0.54 / 0.55 | 0.50 / 0.54 | 0.39 / 0.39 | 0.46 / 0.56 |
 | la Codamozza | 0.56 / 0.60 | 0.53 / 0.56 | 0.49 / 0.55 | 0.39 / 0.39 | 0.46 / 0.57 |
 | il Soffione | 0.59 / 0.61 | 0.56 / 0.56 | 0.52 / 0.55 | 0.41 / 0.39 | 0.46 / 0.56 |
+| la Visiera | 0.61 / 0.62 | 0.58 / 0.58 | 0.54 / 0.56 | 0.42 / 0.40 | 0.43 / 0.55 |
+| la Briciola | 0.56 / 0.61 | 0.52 / 0.57 | 0.49 / 0.56 | 0.39 / 0.40 | 0.46 / 0.56 |
+| la Cassapanca | 0.54 / 0.60 | 0.50 / 0.55 | 0.47 / 0.54 | 0.38 / 0.39 | 0.47 / 0.56 |
 
 *A dry beach is loose only on top.* 5 cm of the dry sand (`terrain::BEACH_DRY`) over a
 rigid bottom, wherever the cover is `Sand`; the wet beach stays the LETE sand, without a
@@ -1413,10 +1464,13 @@ drag in g, the probe above):
 | la Zeppa | 29.2 | 25.7 | 15.8 | 0.34 | 0.63 | 0.09, 0.15, 0.31 |
 | la Codamozza | 40.0 | 29.6 | 16.8 | 0.36 | 0.62 | 0.09, 0.16, 0.33 |
 | il Soffione | 39.0 | 31.2 | 20.3 | 0.36 | 0.62 | 0.09, 0.15, 0.28 |
+| la Visiera | 44.0 | 31.2 | 31.1 | 0.29 | 0.64 | 0.10, 0.16, 0.28 |
+| la Briciola | 36.6 | 25.3 | 14.0 | 0.33 | 0.65 | 0.11, 0.19, 0.37 |
+| la Cassapanca | 41.1 | 32.0 | 19.1 | 0.38 | 0.61 | 0.08, 0.13, 0.29 |
 
 Up 10 % la Scheggia hardly moves.
 
-*The locked stop on a beach is ASSUMED, not confirmed.* From 56 km/h it is 0.64 to 0.70 g, about as short as on packed gravel, and it follows from figures measured on something else: another sand's strength,
+*The locked stop on a beach is ASSUMED, not confirmed.* From 56 km/h it is 0.63 to 0.70 g, about as short as on packed gravel, and it follows from figures measured on something else: another sand's strength,
 rubber on loam, and the throwing factor of wheels in poppy seeds. No published stop of a car on dry sand, and no
 force of a locked wheel in sand, was found; Wong (p. 115) shows the wedge
 of sand a locked wheel pushes before it, without a force. What it is made of, for il
@@ -1462,7 +1516,7 @@ at 7.5, 10 and 20 %; the fit 0.43, 0.53 and 0.78) and faster on the sandy loam (
 dry-sand records of wheeled vehicles collected by Mason et al. (2018) gross
 traction is largest beyond 10 % slip. On the dry sand the pull
 of one driven wheel is largest near 20-30 % slip, little more than what a
-2WD car's undriven wheels need (0.11-0.16 each): most 2WD cars on the deep dry sand get 3 to 16
+2WD car's undriven wheels need (0.11-0.16 each): most 2WD cars on the deep dry sand get 3 to 21
 metres in ten seconds on the flat, the car's own figures agreeing (−2 to +5 %).
 
 Climbing from rest: the steepest grade on which the best of a driver feathering the throttle against wheelspin and
@@ -1487,6 +1541,9 @@ model's steady state, not a published figure). 30 % is the steepest tried.
 | la Zeppa | flat only (0 %) | 15 % (21 %) | 15 % (15 %) |
 | la Codamozza | flat only (0 %) | 15 % (26 %) | 10 % (19 %) |
 | il Soffione | flat only (0 %) | 20 % (22 %) | 15 % (16 %) |
+| la Visiera | 5 % (5 %) | 25 % (28 %) | 15 % (22 %) |
+| la Briciola | flat only (−1 %) | 15 % (27 %) | 10 % (20 %) |
+| la Cassapanca | flat only (1 %) | 20 % (23 %) | 10 % (17 %) |
 
 On the flat, metres in 10 s from rest:
 
@@ -1507,6 +1564,9 @@ On the flat, metres in 10 s from rest:
 | la Zeppa | 6.2 | 84 | 61 | 32 | 4.8 | 0.2 |
 | la Codamozza | 3.2 | 79 | 51 | 26 | 6.2 | 0.3 |
 | il Soffione | 6.6 | 77 | 67 | 39 | 7.7 | 0.2 |
+| la Visiera | 21 | 96 | 85 | 55 | 12 | 0.2 |
+| la Briciola | 3.8 | 90 | 56 | 29 | 4.7 | 0.2 |
+| la Cassapanca | 8.0 | 92 | 60 | 31 | 5.4 | 0.5 |
 
 In deep mud no car moves: the cars rest on their floors. La Peperina on her slicks
 is the worst of all on soft sand (no grooves, the heaviest wheel loads of the
@@ -1876,6 +1936,11 @@ camber's fraction of a rigid axle's, roll steer, roll centre; the beam's torsion
 printed), energy over the free-falling, spinning car's closed suspension cycles with the
 beam twisting (no damping; strut friction only dissipates), the tyres' curves and the
 slick's pressure dependence, the step cost against the other cars and abusive driving.
+
+`tests/panhard_axle.rs` checks the Panhard-rod axle by itself, on la Paciosa's car with
+such an axle in place of her own: its side travel in heave against the rod's arc, with
+the rod either way round, its roll centre and roll steer against the rods' geometry, the
+wheel rate against the spring's lever, energy conservation in the air and abusive driving.
 
 `tests/paciosa.rs` checks la Paciosa: rest state (mass against the kerb mass, distribution,
 corner loads, ride height, clearance, ride frequencies, torsional stiffness), the mass
@@ -2570,13 +2635,16 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   | la Zeppa | 2:25.8 | 27.8 s (+7.9 s) | 19.9 s |
   | la Codamozza | 2:27.7 | 28.3 s (+8.4 s) | 19.9 s |
   | il Soffione | 2:25.7 | 27.8 s (+7.9 s) | 19.8 s |
+  | la Visiera | 2:25.2 | 27.7 s (+7.9 s) | 19.8 s |
+  | la Briciola | 2:27.6 | 28.6 s (+8.7 s) | 19.9 s |
+  | la Cassapanca | 2:26.6 | 27.5 s (+7.6 s) | 20.0 s |
 
   The Trial's driver (`TRIAL_PACE`, choices) asks 6 m/s into the bog and up the climb and
   4 down; the Trial's and the carousel's times run from the fork to the join. Over the
   Trial every car that gets through but la Gipippa touches her floor (la Peperina
-  for 2.5 s on slicks and 1.4 s on road tyres, il Soffione for 1.4 s, la Paciosa for 1.1 s, la Zeppa for 0.7 s, the others for at most 0.24 s). Too fast into the bowl
+  for 2.5 s on slicks and 1.4 s on road tyres, la Visiera for 1.8 s, il Soffione for 1.4 s, la Paciosa for 1.1 s, la Zeppa for 0.7 s, the others for at most 0.26 s). Too fast into the bowl
   (`the_bowls_berm_gives_a_car_back`, the careful lap with the sand asked at 10, 12 and
-  14 m/s): at 10 m/s no car goes more than 1.8 m off its line; at 12 they hold the bend within 3.7 m; at 14 m/s
+  14 m/s): at 10 m/s no car goes more than 1.8 m off its line; at 12 they hold the bend within 3.9 m; at 14 m/s
   they slide 4.9 to 6.4 m wide onto the berm, off the way for up to 1.0 s, and
   come back; la Piera, who goes no faster than some 13 m/s there, stays within 3.6 m. None is left on it.
 - **Windrows driven** (`course_tests.rs`, all eight rows, beside the first straight of
@@ -2590,8 +2658,8 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   45°). Low cars scrape (la Paciosa with 61 kN on her
   floor square on). Left astride a windrow's crest, the floor on it
   (`a_car_left_on_a_windrow_gets_off`, `BEACHED_ASTRIDE`): most cars get off in 2.5 to 4.4 s,
-  la Berta in 10 s, la Gipippa with the lever out and il Soffione in 28 s; la Peperina on
-  slicks, la Paciosa and la Zeppa stay beached. The windrows'
+  la Berta in 10 s, la Gipippa with the lever out and il Soffione in 28 s, la Briciola in 33 s; la Peperina on
+  slicks, la Paciosa, la Zeppa, la Visiera and la Cassapanca stay beached. The windrows'
   crests as the field has them stand at 71 to 100 % of their height, by where its 1 m
   cells' nodes fall across the 2.5 m base: with `ROW_VARY`, about 0.15 to 0.39 m. No
   careful lap leaves a car on one; R brings it back.
@@ -2689,9 +2757,9 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   lap, so the way out runs inside the way in (entered and left on tangents); a lemniscate on
   the eight's two cones (its loops reach twice the cones' half spacing out); the stops placed
   for the nose: the longest nose of any car (the largest forward reach of the cars' own
-  contact outlines, as the timing finds the nose: the minibus's, 2.19 m ahead of the reference
-  point) at the stop box's middle and a third of the allowed 1.5 m short of the hill start's
-  line (the shortest nose, la Piera's 1.42 m, is then about 1.3 m short, inside); then past
+  contact outlines, as the timing finds the nose: la Cassapanca's, 2.30 m ahead of the reference
+  point) at the stop box's middle; at the hill start the noses, the longest's to the shortest's
+  (la Piera's, 1.42 m), in the middle of the allowed 1.5 m, 0.31 to 1.19 m short of the line; then past
   the parking gap on a lane 9 m out from the bay's middle (clear of the "PARK" paint) to 7 m
   beyond it, and a reverse curve into the bay. A centripetal Catmull-Rom through those points
   (through every one), a node every 0.4 m. `the_guide_does_what_the_challenges_ask` checks it:
