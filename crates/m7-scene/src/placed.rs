@@ -143,7 +143,8 @@ impl Tone {
             Cover::Rock => Tone::Rock,
             Cover::Paved => Tone::Paved,
             Cover::Ballast => Tone::Ballast,
-            Cover::Orchard => Tone::Orchard,
+            // (vines have an orchard's ground: one word colours both)
+            Cover::Orchard | Cover::Vineyard => Tone::Orchard,
             Cover::Wetland => Tone::Wetland,
             Cover::Gravel => Tone::Gravel,
         })
@@ -169,6 +170,7 @@ pub enum Ground {
     Trees,
     Rock,
     Orchard,
+    Vineyard,
     Wetland,
     /// A river's bed.
     Gravel,
@@ -728,7 +730,8 @@ mod tests {
     fn every_kind_of_ground_but_the_sea_has_a_name() {
         use crate::Cover;
         for c in Cover::ALL {
-            assert_eq!(Tone::of_cover(c).map(|t| t.name().to_string()), (c != Cover::Sea).then(|| format!("{c:?}").to_lowercase()));
+            let own = if c == Cover::Vineyard { Cover::Orchard } else { c };
+            assert_eq!(Tone::of_cover(c).map(|t| t.name().to_string()), (c != Cover::Sea).then(|| format!("{own:?}").to_lowercase()));
         }
         assert_eq!(Tone::ALL.map(Tone::name)[10..], ["hill", "steep"]);
         assert!(Tone::ALL.windows(2).all(|t| t[0] < t[1]));

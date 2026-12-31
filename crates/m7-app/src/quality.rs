@@ -147,7 +147,7 @@ impl Preset {
         use crate::{parking as p, road_view as r, scenery_view as s};
         let reach = &self.level().reach;
         match group {
-            3 => Some(reach.trees),
+            3 | crate::leaves_view::LAYER_LEAVES => Some(reach.trees),
             s::LAYER_PROPS => Some(reach.props),
             p::LAYER_VEHICLES | p::LAYER_VEHICLE_GLASS => Some(reach.parked),
             r::LAYER_VERGE => Some(reach.verges),

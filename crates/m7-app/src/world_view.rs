@@ -146,10 +146,11 @@ struct Mats {
     lake: Handle<StandardMaterial>,
     /// The scenes' one material of the setts (`setts_view::Look`).
     setts: Handle<StandardMaterial>,
+    leaves: Handle<StandardMaterial>,
 }
 
 impl Mats {
-    fn new(m: &mut Assets<StandardMaterial>, setts: Handle<StandardMaterial>) -> Mats {
+    fn new(m: &mut Assets<StandardMaterial>, setts: Handle<StandardMaterial>, images: &mut Assets<Image>) -> Mats {
         Mats {
             ground: m.add(StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 0.9, ..default() }),
             lamp: m.add(StandardMaterial { base_color: Color::WHITE, unlit: true, ..default() }),
@@ -158,6 +159,7 @@ impl Mats {
             water: m.add(StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 0.25, reflectance: 0.3, alpha_mode: AlphaMode::Blend, ..default() }),
             lake: m.add(StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 0.25, reflectance: 0.3, ..default() }),
             setts,
+            leaves: m.add(crate::leaves_view::material(images)),
         }
     }
     fn of(&self, group: u8) -> Handle<StandardMaterial> {
@@ -169,6 +171,7 @@ impl Mats {
             Surface::Glass => self.glass.clone(),
             Surface::Water => self.water.clone(),
             Surface::Setts => self.setts.clone(),
+            Surface::Leaves => self.leaves.clone(),
             Surface::Ground => self.ground.clone(),
         }
     }
@@ -620,7 +623,7 @@ pub(crate) fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Ti
     // (the pattern follows the quality in force; its handle stays the same)
     let setts = look.handle(preset, &mut materials, &mut images);
     if wv.mats.is_none() {
-        wv.mats = Some(Mats::new(&mut materials, setts));
+        wv.mats = Some(Mats::new(&mut materials, setts, &mut images));
     }
     let mats = wv.mats.as_ref().unwrap();
     // (Loaded round one place, the first car's as shown or a held one.)
@@ -944,7 +947,7 @@ mod tests {
         let (mut materials, mut images) = (Assets::<StandardMaterial>::default(), Assets::<Image>::default());
         let mut look = crate::setts_view::Look::default();
         let made = look.handle(Preset::Low, &mut materials, &mut images);
-        let mats = Mats::new(&mut materials, made);
+        let mats = Mats::new(&mut materials, made, &mut images);
         for preset in [Preset::Low, Preset::High] {
             let now = look.handle(preset, &mut materials, &mut images);
             assert_eq!(mats.of(crate::road_view::LAYER_SETTS), now, "{preset:?}");

@@ -1966,10 +1966,10 @@ tells every point and line that finds nothing.
 ### Which trees grow where
 
 Trees stand at the tops the lidar shows, and the code gives each its kind by chance (`join::things::trees`): in woods 12 % cypresses, of the tops
-over 9 m 45 % umbrella pines, the rest round; round outside woods; low tops scrub; rows in orchards. Two files of ours have a say in it.
+over 9 m 45 % umbrella pines, the rest round; round outside woods; low tops scrub; rows in orchards, pergolas in vineyards. Two files of ours have a say in it.
 
 No tree but a listed one stands on ground steeper than 60 degrees (`WALL` in `join/things.rs`; our choice): no top, nothing that grows where something
-flat stands, no orchard's row. The lidar shows a cliff's own height as a tree's where its two models put the edge a metre apart, and a
+flat stands, no orchard's or vineyard's row. The lidar shows a cliff's own height as a tree's where its two models put the edge a metre apart, and a
 brick's 2 m ground does not tell that from a tree on a ledge: real ones on a wall go too. The ground is drawn as rock from 48 degrees on
 (`STEEP`); between the two figures trees stand on rock. Of the trees round Arco and Riva 2.1 % go by it (13,116 of 625,665), on the coast 0.3 % (735 of 223,240).
 
@@ -2005,7 +2005,7 @@ A palm as tall as a tall top is a large one: at 22 m its fronds are 8 m long ([t
 `lat lon height kind`, then a tree a line; lines that begin with `#` are comments. At most 20,000 trees. The example is Arco's,
 [`arco-castle.trees.tsv`](../assets/overrides/open/arco-castle.trees.tsv).
 
-- In the outline the tall trees of the lidar go, and so does what grows where something flat stands that the map does not have. Low bushes and the orchards' rows stay.
+- In the outline the tall trees of the lidar go, and so does what grows where something flat stands that the map does not have. Low bushes and the orchards' and vineyards' rows stay.
 - A listed tree stands where a tall one of the lidar could: not on a road, within 3 m of a house, in water or on what a landmark keeps clear. On ground
   steeper than 60 degrees it does stand, where no other tree may: the list says so, and one that is wrong is put right in the list. Of Arco's 1,602 trees
   1,486 stand, 28 of them on such ground. It is
@@ -2025,16 +2025,16 @@ The example is the Busa's, [`assets/overrides/ours/busa.ron`](../assets/override
 | Field | |
 |---|---|
 | `label` | for the reader and the log |
-| `colours` | six hex digits (sRGB) by name: a kind of ground (`sand`, `grass`, `scrub`, `trees`, `rock`, `paved`, `ballast`, `orchard`, `wetland`, `gravel`), `hill`, the green of slopes, or `steep`, the bare earth of steep ground. What is not named keeps its colour |
+| `colours` | six hex digits (sRGB) by name: a kind of ground (`sand`, `grass`, `scrub`, `trees`, `rock`, `paved`, `ballast`, `orchard`, `wetland`, `gravel`), `hill`, the green of slopes, or `steep`, the bare earth of steep ground. `orchard` colours vineyards too. What is not named keeps its colour |
 | `fade_m` | how far inside the outline the colours are whole, 0 to 2,000 m; 40 where it is left out |
-| `ground` | the kind of ground that lies there: `Sand`, `Grass`, `Scrub`, `Trees`, `Rock`, `Orchard`, `Wetland`, `Gravel` (a river's bed), `Paved(Asphalt)` or `Paved(Stone)` (setts). `Paved(Gravel)` is a fault for now: a gravel yard is not built yet |
+| `ground` | the kind of ground that lies there: `Sand`, `Grass`, `Scrub`, `Trees`, `Rock`, `Orchard`, `Vineyard` (since 31 December 2026: a game of before leaves out the whole file that says it), `Wetland`, `Gravel` (a river's bed), `Paved(Asphalt)` or `Paved(Stone)` (setts). `Paved(Gravel)` is a fault for now: a gravel yard is not built yet |
 | `outline` | 3 to 4,096 corners in turn, latitude and longitude; not crossing itself, at most 60 degrees across |
 
 An entry has colours, a kind of ground, or both. Where areas lie over each other the smaller has the word. A name given twice is a fault.
 
 **A kind of ground** is laid over what the map has there, and everything follows by the join's own rules (`join::kinds`):
 
-- The colour, the grip and the soil are the kind's. No tree grows on sand, an orchard has rows, and ground steeper than 48 degrees is rock whatever an area says.
+- The colour, the grip and the soil are the kind's. No tree grows on sand, an orchard has rows, a vineyard pergolas, and ground steeper than 48 degrees is rock whatever an area says.
 - Paving is a paved square, as a car park of the map is, wherever it lies: asphalt or setts under the wheels, level with a street that runs into it, from whose
   edge it goes over to the ground within 5 m, and on the ground as measured where none is near. Its asphalt is drawn as dark as a road's; the map's own squares and car parks keep their paler paving.
 - It takes nothing of the map away: houses, walls and roads on it stay. A car park of the map that lies wholly under an area is gone; one covered in part

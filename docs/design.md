@@ -4102,6 +4102,40 @@ reach of the side roads).
     A bush of scrub has one of three greens by its key: the file says them (`m7_tones`) and the game picks as the code does. The game draws a face from its front
     alone, so a blade and a frond are there twice, looking either way, as in code. The trees joined from the bricks are of kinds 0 to 4: scrub and orchard trees are
     drawn from their models (11,273 and 105,737 within 1.5 km each way of Arco), and no citrus, reeds, palm or broom is yet. The clumps that dress a hillside stay in code.
+  - *Vines (`join/things.rs`, `format::BAYS`).* Land of the map that grows vines has rows of pergola, bay on bay, in place of an orchard's trees. The figures are those of
+    the growers' protocol of Trentino's wine sector (Protocollo d'intesa, 2009), of a region where most of the map's vineyards here are:
+
+    | | double | single | basis |
+    |---|---|---|---|
+    | from row to row | 5 m | 3 m | the protocol: 4.5 to 5 m, 2.6 to 3.0 m |
+    | the arms' heel | 0.90 m | 0.90 m | the protocol: 0.85 to 0.90 m; of the single one it gives none: assumed |
+    | an arm | 1.75 m out, 70 % | 2.20 m long, 25 degrees: 1.99 m out | the protocol: 70 to 100 %, 1.5 m left between two rows' arms; an arm of 2.20 m. 25 degrees: 20 to 30 in the trade's descriptions |
+    | its end over the ground | 2.125 m | 1.83 m | from the above |
+    | from post to post, a bay's length | 5 m | 5 m | estimate |
+
+    A field has single ones where the plane that fits its ground best rises 5 % or more, else double ones. The protocol has single ones on the hills and mostly
+    double ones on the valley floor and gives no slope: 5 % is our choice. Of 2,139 vineyards measured round Arco (29 December 2026) 76 % of the land is flatter. The
+    arm hangs out downhill: read out of the protocol, which has it flatter on steeper ground so that it can be reached, and not said there. That every vineyard is a
+    pergola is an assumption: the map does not say how vines are trained. A bay stands where both its ends and its middle are in the field and as clear of roads,
+    houses and walls as an orchard's tree. A field that a brick's edge cuts is one: its rows run by the
+    longest side of all its parts, and it is judged by its ground within 50 m of the line, which both bricks have, so that they say the same of it.
+    (Assumed: that no field lies in three bricks, or in two and near a third one's line, where two bricks could still differ. Of the 66 cut fields with vines on both sides
+    none does in the bricks of 29 December; a sure rule would need ground that every brick has over a whole field.)
+
+    How it is drawn (`road_view::pergola`, `leaves_view.rs`): a post, two arms or one, four stems, and leaves. The first tries were solid sheets, which looked like green
+    panels, and then clumps of faces. The leaves are now a picture painted in code, as the setts' pattern is: 5 m of canopy, 1024 by 512 texels, with leaves of 11 to 19 cm in six
+    greens, canes, gaps, and shoots that hang from the arms' ends. Between the leaves it is seen through (the engine's mask, no shader of ours), in the shadows too. A bay shows some
+    stretch of it, some way round, on two layers near and one lighter, and is up to 5 % higher or lower than its neighbours. A leaf is about twice a vine's, or none would
+    be seen from a car. Somewhat under a quarter of the picture is leaf, and each of its smaller copies has as much (the smallest more), or fields would thin out with the distance. It is painted once at the
+    world's start, in 15 ms. All of
+    this is by eye, chosen by the contributor among seven drafts; the season is summer, the game's one. The ground is earthier than an orchard's.
+    Lighter, a double bay has 12 triangles and a single one 8: for the ground they take less than an orchard's trees, 16 for 27.5 m². Near they have more, at most 50.
+    From far the map's land has no word of what grows on it: there a vineyard is an orchard, a little greener. (An area of ours says it from far too.)
+
+    What it costs (31 December 2026, Apple M5 Max; the set of 29 December): the brick with the most vineyards joins in 3.50 to 3.64 s for 3.43 to 3.50 s, with 105,669 double
+    and 24,266 single bays and 51,614 orchard trees for 167,028 orchard trees. `low`'s heaviest views within 500 m of five places among vineyards have 24 to 7,212
+    triangles fewer than before (863,000 to 1,179,000; all over the limit either way, #214). Offscreen at 1920x1080, low over the vines beside a road, the game's status lines
+    say 112 to 128 frames a second on `high` for 119 to 149 with the orchards, and 279 to 353 on `low` for 273 to 338: three readings each, a rough measure.
   - *What the overrides cost (28 December 2026).* The cypress's model was the one file there was, 4 kB, so these
     are a floor to measure later stages against. Arco, bricks of format v12, `--at Arco`, 1600x900 offscreen, 600 frames, one run each
     on an Apple M5 Max (128 GB, macOS 27.2.1) with no build beside it, though other programs kept the

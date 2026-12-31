@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Vineyards look like vineyards.** Where the map has vines the fields have rows of pergola, no longer the round trees of an orchard: double pergolas on
+  level ground, single ones on slopes, by the figures of Trentino's own growers, with leaves one sees through. The Busa on Lake Garda has some 2,300 such fields. A car drives through them, as through
+  every tree along the real roads. An area of one's own can be a vineyard too (`ground: Vineyard`).
 - **Every picture the game saves says where it was taken**: latitude, longitude and compass heading at the bottom edge, clear of
   the dials and cards, ready to paste into a map. The `.txt` beside a screenshot has them for the car, the camera and each
   note, and so has the line copied to the clipboard.

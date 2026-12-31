@@ -11,13 +11,14 @@ use super::roads::Roads;
 use super::{TreeArea, TreeList, Trees};
 use crate::shapes::DeckFrame;
 use crate::terrain::RAIL_TOP;
-use crate::format::{prop, Behind, roof, scenery, wall, Building, Cover, CoverGrid, Line3, Marks, Prop, RoadKind, Scenery, StructKind, Structure, Tree, Wall, COVER_TILE, STONE_WALLS};
+use crate::format::{prop, Behind, roof, scenery, wall, Building, Cover, CoverGrid, Line3, Marks, Prop, RoadKind, Scenery, StructKind, Structure, Tree, Wall, BAYS, COVER_TILE, STONE_WALLS};
 use crate::lattice::{Dense, Lattice};
 use m7_cells::object::LEVEL;
 use m7_cells::s2frame::S2Frame;
 use crate::ground::STATION;
-use m7_osm_format::{barrier, house, key, land, line, over, roof as said, thing, way, Brick, Line};
+use m7_osm_format::{barrier, grows, house, key, land, line, over, roof as said, thing, way, Brick, Line};
 use m7_open_format::{Top, NODE};
+use std::collections::HashSet;
 
 /// Plaster: whites, creams, ochres, pale pinks (as photographs of the coast's towns show
 /// them; our own choice of colours).
@@ -1280,13 +1281,19 @@ fn lands(map: &Brick) -> impl Iterator<Item = &m7_osm_format::Land> {
     map.land.iter().filter(|l| !matches!(l.kind, land::PITCH | land::POOL | land::CEMETERY))
 }
 
-/// What a kind of the map's land is to the car and the eye.
-fn cover_of(kind: u8) -> Cover {
-    match kind {
+/// Whether vines grow on a piece of the map's land.
+fn vines(l: &m7_osm_format::Land) -> bool {
+    l.kind == land::ORCHARD && l.tags.is(key::GROWS, grows::VINES)
+}
+
+/// What a piece of the map's land is to the car and the eye.
+fn cover_of(l: &m7_osm_format::Land) -> Cover {
+    match l.kind {
         land::SAND => Cover::Sand,
         land::GRASS | land::TOWN => Cover::Grass,
         land::TREES => Cover::Trees,
         land::ROCK => Cover::Rock,
+        land::ORCHARD if vines(l) => Cover::Vineyard,
         land::ORCHARD => Cover::Orchard,
         land::WETLAND => Cover::Wetland,
         land::GRAVEL => Cover::Gravel,
@@ -1309,7 +1316,7 @@ pub fn far_cover(map: &Brick, far: &Dense, wet: impl Fn(usize) -> bool) -> Dense
     let w = Win { i0: (far.x0 / far.cell).round() as i64, k0: (far.z0 / far.cell).round() as i64, ni: far.nx, nk: far.nz, cell: far.cell, off: 0.0 };
     let mut kind = vec![None; w.len()];
     for l in lands(map) {
-        fill(&rings(&l.rings), &w, |n| kind[n] = Some(cover_of(l.kind)));
+        fill(&rings(&l.rings), &w, |n| kind[n] = Some(cover_of(l)));
     }
     let class = |n: usize| {
         let h = far.h[n] as f64;
@@ -1349,7 +1356,7 @@ pub fn cover(map: &Brick, land: &Land) -> CoverGrid {
     let w = Win::over(b, CELL, 0.5, COVER_TILE as i64);
     let mut kind = vec![None; w.len()];
     for l in lands(map) {
-        fill(&rings(&l.rings), &w, |n| kind[n] = Some(l.kind));
+        fill(&rings(&l.rings), &w, |n| kind[n] = Some((l.kind, cover_of(l))));
     }
     let mut house = vec![1e9f32; w.len()];
     for h in &map.houses {
@@ -1368,12 +1375,12 @@ pub fn cover(map: &Brick, land: &Land) -> CoverGrid {
                     let slope = land.slope(p);
                     match kind[n] {
                         // (a yard or an alley; further from a house a garden)
-                        Some(land::TOWN) | None if house[n] < 5.0 => Cover::Paved,
-                        Some(land::PARKING | land::SQUARE) => Cover::Paved,
+                        Some((land::TOWN, _)) | None if house[n] < 5.0 => Cover::Paved,
+                        Some((land::PARKING | land::SQUARE, _)) => Cover::Paved,
                         _ if slope > STEEP => Cover::Rock,
                         // (green under the trees of a park or a garden)
-                        Some(land::TOWN | land::GRASS) if land.stands(p) > 0.0 => Cover::Scrub,
-                        Some(k) => cover_of(k),
+                        Some((land::TOWN | land::GRASS, _)) if land.stands(p) > 0.0 => Cover::Scrub,
+                        Some((_, c)) => c,
                         None if land.stands(p) > 0.0 => Cover::Trees,
                         None => bare(land.h[m] as f64, slope, p),
                     }
@@ -1451,8 +1458,111 @@ impl Ring {
     }
 }
 
+/// From this slope of a whole field on [rise over run] its pergolas are single. Our choice: the growers' protocol of Trentino's
+/// wine sector (2009) has single ones in the hillside vineyards and mostly double ones on the valley floor, and gives no slope. Of
+/// the vineyards round Arco three quarters of the land is flatter.
+const LEVEL_VINES: f64 = 0.05;
+
+/// A field that lies in more than one brick is judged by its ground this near the lines between them [m]: all of it that each of
+/// them has, which is [`super::MARGIN`] past its own line (64 m) but for the last nodes. (Assumed: that no field lies in three bricks,
+/// or in two and near a third one's line. Two bricks would then have other nodes of it and could still differ. Of the 66 cut fields
+/// with vines on both sides in the bricks of 29 December 2026 none does; a sure rule needs ground that every brick has over a whole field.)
+const SHARED: f64 = 50.0;
+
+/// Whether a side of a piece of land lies along the edge of a brick: the land was cut there.
+fn is_cut(frame: &S2Frame, (a, b): (P2, P2)) -> bool {
+    let (m, l) = ([0.5 * (a[0] + b[0]), 0.5 * (a[1] + b[1])], dist(a, b).max(1e-9));
+    let n = [(b[1] - a[1]) / l * 0.1, (a[0] - b[0]) / l * 0.1];
+    frame.cell(m[0] + n[0], m[1] + n[1], LEVEL) != frame.cell(m[0] - n[0], m[1] - n[1], LEVEL)
+}
+
+fn sides(r: &[Vec<P2>]) -> impl Iterator<Item = (P2, P2)> + '_ {
+    r.iter().flat_map(|r| (0..r.len()).map(|i| (r[i], r[(i + 1) % r.len()])))
+}
+
+/// The vineyards, each with the number of its first piece among the land: its pieces' rings. What a brick's edge cut is one
+/// field. (Of the land the first `cut` are the map's: an area of ours is whole.)
+fn vineyards(frame: &S2Frame, land: &[m7_osm_format::Land], cut: usize) -> Vec<(usize, Vec<Vec<Vec<P2>>>)> {
+    let mut out: Vec<(usize, Vec<Vec<Vec<P2>>>)> = Vec::new();
+    let mut seams: Vec<Vec<(P2, P2)>> = Vec::new();
+    for (n, l) in land.iter().enumerate().filter(|(_, l)| vines(l)) {
+        let (mut first, mut pieces) = (n, vec![rings(&l.rings)]);
+        let mut seam: Vec<(P2, P2)> = if n < cut { sides(&pieces[0]).filter(|s| is_cut(frame, *s)).collect() } else { Vec::new() };
+        // (the two parts' sides lie some centimetres apart: `round::over`)
+        let along = |s: &(P2, P2), t: &(P2, P2)| to_piece([0.5 * (s.0[0] + s.1[0]), 0.5 * (s.0[1] + s.1[1])], t.0, t.1) < 0.1;
+        for k in (0..out.len()).rev().filter(|_| !seam.is_empty()).collect::<Vec<_>>() {
+            if seams[k].iter().any(|s| seam.iter().any(|t| along(s, t) || along(t, s))) {
+                let (n, mut before) = out.remove(k);
+                before.append(&mut pieces);
+                (first, pieces) = (first.min(n), before);
+                seam.append(&mut seams.remove(k));
+            }
+        }
+        out.push((first, pieces));
+        seams.push(seam);
+    }
+    out
+}
+
+/// How the ground in a field rises as a whole, for a metre each way: that of the plane that fits its nodes best, so terraces,
+/// each of them level, are a slope. Level where too few nodes have ground. A field in two bricks is judged by the ground that both
+/// have, so that they say the same of it.
+fn rise(frame: &S2Frame, land: &Land, field: &[Vec<Vec<P2>>]) -> P2 {
+    let cell = |p: P2| frame.cell(p[0], p[1], LEVEL);
+    let shared = |p: P2| [[SHARED, 0.0], [-SHARED, 0.0], [0.0, SHARED], [0.0, -SHARED]].iter().any(|d| cell([p[0] + d[0], p[1] + d[1]]) != cell(p));
+    let mut corners = field.iter().flatten().flatten().map(|p| cell(*p));
+    let first = corners.next();
+    let whole = corners.all(|c| Some(c) == first);
+    let mut at = Vec::new();
+    for r in field {
+        fill(r, &land.win, |n| {
+            let p = land.win.place(n);
+            if land.h[n].is_finite() && (whole || shared(p)) {
+                at.push([p[0], p[1], land.h[n] as f64]);
+            }
+        });
+    }
+    let mean = [0, 1, 2].map(|k| at.iter().map(|v| v[k]).sum::<f64>() / at.len().max(1) as f64);
+    let sum = |a: usize, b: usize| at.iter().map(|v| (v[a] - mean[a]) * (v[b] - mean[b])).sum::<f64>();
+    let (xx, xz, zz, xy, zy) = (sum(0, 0), sum(0, 1), sum(1, 1), sum(0, 2), sum(1, 2));
+    let det = xx * zz - xz * xz;
+    // (nodes in one line, or none, say nothing of the slope across it)
+    if det <= 1e-6 * (xx + zz).powi(2) {
+        return [0.0; 2];
+    }
+    [(xy * zz - zy * xz) / det, (zy * xx - xy * xz) / det]
+}
+
+/// The places of a field planted in rows along its longest side, `every` metres [along a row, from row to row], those near box
+/// `b` alone: their numbers and the way of the rows. They are the frame's own places, so that two bricks agree. `field`: the rings
+/// of its pieces.
+fn in_rows(frame: &S2Frame, field: &[Vec<Vec<P2>>], b: [f64; 4], every: P2, mut plant: impl FnMut(i64, i64, P2)) {
+    let all: Vec<(P2, P2)> = field.iter().flat_map(|r| sides(r)).collect();
+    let longest = |v: &mut dyn Iterator<Item = &(P2, P2)>| v.max_by(|a, b| dist(a.0, a.1).total_cmp(&dist(b.0, b.1))).copied();
+    let Some((a, z)) = longest(&mut all.iter().filter(|s| !is_cut(frame, **s))).or_else(|| longest(&mut all.iter())) else { return };
+    // (to 5 degrees: an orchard's parts in two bricks have the same rows in most cases)
+    let turn = ((heading([z[0] - a[0], z[1] - a[1]]).to_degrees() / 5.0).round() * 5.0).rem_euclid(180.0);
+    let u = [turn.to_radians().cos(), -turn.to_radians().sin()];
+    let turned = |p: &P2| [(p[0] * u[0] + p[1] * u[1]) / every[0], (p[1] * u[0] - p[0] * u[1]) / every[1]];
+    // (the rows are laid out from all of it and walked in the box)
+    let here = bounds(&[[0, 2], [1, 2], [1, 3], [0, 3]].map(|[i, k]| turned(&[b[i], b[k]])));
+    for r in field {
+        let turned: Vec<Vec<P2>> = r.iter().map(|r| r.iter().map(turned).collect()).collect();
+        let e = bounds(turned.iter().flatten());
+        let e = [e[0].max(here[0]), e[1].min(here[1]), e[2].max(here[2]), e[3].min(here[3])];
+        if e[0] > e[1] || e[2] > e[3] {
+            continue;
+        }
+        let rows = Win::over(e, 1.0, 0.0, 1);
+        fill(&turned, &rows, |n| {
+            let (i, k) = rows.node(n);
+            plant(i, k, u);
+        });
+    }
+}
+
 /// Trees and bushes at the tops the lidar shows, where neither a road, a house, a wall, a
-/// track nor water is, nor what is kept `clear`, nor a wall of rock (but for listed ones); rows in the orchards. `ours`: which of them grow in an area of ours, and
+/// track nor water is, nor what is kept `clear`, nor a wall of rock (but for listed ones); rows in the orchards, pergolas in the vineyards. `ours`: which of them grow in an area of ours, and
 /// trees that stand in an outline in the place of the lidar's. `laid`: how many of the last pieces of the map's land are areas
 /// of ours ([`super::Records::kinds`]).
 #[allow(clippy::too_many_arguments)]
@@ -1498,7 +1608,7 @@ pub fn trees(frame: &S2Frame, map: &Brick, tops: &[Top], land: &Land, roads: &Ro
         let mut d = Draw::of([t.i, t.k, 2]);
         let p = [t.i as f64 * NODE + 1.2 * (d.next() - 0.5), t.k as f64 * NODE + 1.2 * (d.next() - 0.5)];
         let class = cover.at(p[0], p[1]);
-        if matches!(class, Cover::Sea | Cover::Sand | Cover::Ballast | Cover::Orchard) || t.low && matches!(class, Cover::Paved | Cover::Wetland) {
+        if matches!(class, Cover::Sea | Cover::Sand | Cover::Ballast | Cover::Orchard | Cover::Vineyard) || t.low && matches!(class, Cover::Paved | Cover::Wetland) {
             continue;
         }
         // (the edge of a deck or a roof, as high as the flat surface beside it, is no crown)
@@ -1533,7 +1643,7 @@ pub fn trees(frame: &S2Frame, map: &Brick, tops: &[Top], land: &Land, roads: &Ro
             _ => 0,
         };
         goes.push(!t.low && listed(p));
-        out.push(Tree { p: [p[0] as f32, y as f32, p[1] as f32], height: height as f32, kind });
+        out.push(Tree { p: [p[0] as f32, y as f32, p[1] as f32], height: height as f32, kind, row: None });
     }
     // Something flat stands in the lidar and the map has nothing there: growth, not bare ground. The
     // surface has no tops of its own there, or they are its edges': a tree in most places of a grid.
@@ -1551,59 +1661,58 @@ pub fn trees(frame: &S2Frame, map: &Brick, tops: &[Top], land: &Land, roads: &Ro
         let at = w.place(n);
         let p = [at[0] + 2.0 * (d.next() - 0.5), at[1] + 2.0 * (d.next() - 0.5)];
         let (stands, class) = (land.stands(at), cover.at(p[0], p[1]));
-        if stands == 0.0 || land.flat(at).is_none() || matches!(class, Cover::Sea | Cover::Sand | Cover::Ballast | Cover::Orchard | Cover::Paved | Cover::Wetland) {
+        if stands == 0.0 || land.flat(at).is_none() || matches!(class, Cover::Sea | Cover::Sand | Cover::Ballast | Cover::Orchard | Cover::Vineyard | Cover::Paved | Cover::Wetland) {
             continue;
         }
         if let Some(y) = clear(p, 1.5).filter(|_| !listed(p)) {
-            out.push(Tree { p: [p[0] as f32, y as f32, p[1] as f32], height: (stands as f32).min(MOST) * (0.7 + 0.3 * d.next() as f32), kind: 0 });
+            out.push(Tree { p: [p[0] as f32, y as f32, p[1] as f32], height: (stands as f32).min(MOST) * (0.7 + 0.3 * d.next() as f32), kind: 0, row: None });
         }
     }
     // The listed trees, where a tall one of the lidar's could stand, on a wall too, and as high as one may be.
     for (list, ring) in &lists {
         for (p, height, kind) in list.trees.iter().filter(|t| ring.holds(t.0)) {
             if let Some(y) = room(*p, 1.5) {
-                out.push(Tree { p: [p[0] as f32, y as f32, p[1] as f32], height: height.clamp(LOWEST, HIGHEST) as f32, kind: *kind });
+                out.push(Tree { p: [p[0] as f32, y as f32, p[1] as f32], height: height.clamp(LOWEST, HIGHEST) as f32, kind: *kind, row: None });
             }
         }
     }
-    // Orchards: rows along their longest side, 5.5 m apart, a tree every 5 m (as groves are
-    // commonly planted; estimate), on the frame's own places so that two bricks agree.
-    let window = b;
-    for (n, l) in map.land.iter().enumerate().filter(|(_, l)| l.kind == land::ORCHARD) {
-        let r = rings(&l.rings);
-        // (an area of ours has its own rows, whatever orchard lies under it)
-        let upper = &map.land[(n + 1).max(map.land.len() - laid)..];
-        let upper: Vec<Vec<P2>> = upper.iter().filter(|o| o.kind == land::ORCHARD).map(|o| metres(&o.rings[0])).collect();
-        // (a side along the edge of a brick is where the orchard was cut)
-        let own = |&(a, b): &(P2, P2)| {
-            let (m, l) = ([0.5 * (a[0] + b[0]), 0.5 * (a[1] + b[1])], dist(a, b).max(1e-9));
-            let n = [(b[1] - a[1]) / l * 0.1, (a[0] - b[0]) / l * 0.1];
-            frame.cell(m[0] + n[0], m[1] + n[1], LEVEL) == frame.cell(m[0] - n[0], m[1] - n[1], LEVEL)
-        };
-        let sides: Vec<(P2, P2)> = r.iter().flat_map(|r| (0..r.len()).map(|i| (r[i], r[(i + 1) % r.len()]))).collect();
-        let longest = |v: &mut dyn Iterator<Item = &(P2, P2)>| v.max_by(|a, b| dist(a.0, a.1).total_cmp(&dist(b.0, b.1))).copied();
-        let Some((a, b)) = longest(&mut sides.iter().filter(|s| own(s))).or_else(|| longest(&mut sides.iter())) else { continue };
-        // (to 5 degrees: its parts in two bricks have the same rows in most cases)
-        let turn = ((heading([b[0] - a[0], b[1] - a[1]]).to_degrees() / 5.0).round() * 5.0).rem_euclid(180.0);
-        let u = [turn.to_radians().cos(), -turn.to_radians().sin()];
-        let turned = |p: &P2| [(p[0] * u[0] + p[1] * u[1]) / 5.0, (p[1] * u[0] - p[0] * u[1]) / 5.5];
-        // (the rows are laid out from all of it and walked where this brick has ground: it may be as wide as a country)
-        let here = bounds(&[[0, 2], [1, 2], [1, 3], [0, 3]].map(|[i, k]| turned(&[window[i], window[k]])));
-        let turned: Vec<Vec<P2>> = r.iter().map(|r| r.iter().map(turned).collect()).collect();
-        let e = bounds(turned.iter().flatten());
-        let e = [e[0].max(here[0]), e[1].min(here[1]), e[2].max(here[2]), e[3].min(here[3])];
-        if e[0] > e[1] || e[2] > e[3] {
-            continue;
-        }
-        let rows = Win::over(e, 1.0, 0.0, 1);
-        fill(&turned, &rows, |n| {
-            let (i, k) = rows.node(n);
+    // Vineyards and orchards: rows along their longest side, walked where this brick has ground (a field may be as wide as a
+    // country). An area of ours has its own rows, whatever lies under it.
+    let upper = |n: usize| -> Vec<Vec<P2>> {
+        let over = &map.land[(n + 1).max(map.land.len() - laid)..];
+        over.iter().filter(|o| o.kind == land::ORCHARD).map(|o| metres(&o.rings[0])).collect()
+    };
+    for (n, field) in vineyards(frame, &map.land, map.land.len() - laid) {
+        let upper = upper(n);
+        let up = rise(frame, land, &field);
+        let single = up[0].hypot(up[1]) >= LEVEL_VINES;
+        let [long, apart, height] = BAYS[usize::from(single)];
+        let holds = |p: P2| field.iter().any(|r| r.iter().filter(|r| inside(r, p)).count() % 2 == 1) && !upper.iter().any(|r| inside(r, p));
+        // (parts lie a few centimetres over each other: a place in two of them is one)
+        let mut met = HashSet::new();
+        in_rows(frame, &field, b, [long, apart], |i, k, u| {
+            let at = |s: f64| [s * u[0] - k as f64 * apart * u[1], s * u[1] + k as f64 * apart * u[0]];
+            let of = [0.0, -0.5, 0.5].map(|e| at(long * (i as f64 + e)));
+            if !met.insert((i, k)) || cover.at(of[0][0], of[0][1]) != Cover::Vineyard || !of.iter().all(|p| holds(*p)) {
+                return;
+            }
+            let [Some(_), Some(a), Some(z)] = of.map(|p| clear(p, 2.0)) else { return };
+            // (right of the way u lies [-u1, u0]: a single one's arm hangs out downhill)
+            let way = if single && up[1] * u[0] - up[0] * u[1] > 0.0 { -1.0 } else { 1.0 };
+            let row = [u[0], (z - a) / long, u[1]].map(|v| (way * v) as f32);
+            out.push(Tree { p: [of[0][0] as f32, (0.5 * (a + z)) as f32, of[0][1] as f32], height: height as f32, kind: if single { 11 } else { 10 }, row: Some(row) });
+        });
+    }
+    for (n, l) in map.land.iter().enumerate().filter(|(_, l)| l.kind == land::ORCHARD && !vines(l)) {
+        let upper = upper(n);
+        // An orchard: rows 5.5 m apart, a tree every 5 m (as groves are commonly planted; estimate).
+        in_rows(frame, &[rings(&l.rings)], b, [5.0, 5.5], |i, k, u| {
             let mut d = Draw::of([i, k, 3]);
             let (s, t) = (5.0 * i as f64 + 0.35 * (d.next() - 0.5), 5.5 * k as f64 + 0.35 * (d.next() - 0.5));
             let p = [s * u[0] - t * u[1], s * u[1] + t * u[0]];
             if cover.at(p[0], p[1]) == Cover::Orchard && !upper.iter().any(|r| inside(r, p)) {
                 if let Some(y) = clear(p, 2.0) {
-                    out.push(Tree { p: [p[0] as f32, y as f32, p[1] as f32], height: (3.0 + 1.5 * d.next()) as f32, kind: 4 });
+                    out.push(Tree { p: [p[0] as f32, y as f32, p[1] as f32], height: (3.0 + 1.5 * d.next()) as f32, kind: 4, row: None });
                 }
             }
         });

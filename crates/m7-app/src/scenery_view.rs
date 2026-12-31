@@ -3656,7 +3656,7 @@ mod tests {
             let tree = |k: usize| {
                 let ll = feet[k];
                 let p = to(m7_scene::geo::latlon_to_utm(ll[0], ll[1], 33));
-                Tree { p: [p[0] as f32, 3.0, p[1] as f32], height: 4.0 + (k % 5) as f32, kind: (k % 10) as u8 }
+                Tree { p: [p[0] as f32, 3.0, p[1] as f32], height: 4.0 + (k % 5) as f32, kind: (k % 10) as u8, row: None }
             };
             let ks = order((0..feet.len()).collect());
             let trees: Vec<Tree> = ks.iter().map(|&k| tree(k)).collect();

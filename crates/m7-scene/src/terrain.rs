@@ -655,7 +655,7 @@ impl Surface {
         match self {
             Surface::Ground(Cover::Sand) => Some(if wet { SoilKind::WetSand } else { SoilKind::DrySand }),
             Surface::Ground(Cover::Grass) => wet.then_some(SoilKind::WetLoam),
-            Surface::Ground(Cover::Scrub | Cover::Trees | Cover::Orchard) => Some(if wet { SoilKind::WetLoam } else { SoilKind::SandyLoam }),
+            Surface::Ground(Cover::Scrub | Cover::Trees | Cover::Orchard | Cover::Vineyard) => Some(if wet { SoilKind::WetLoam } else { SoilKind::SandyLoam }),
             Surface::Ground(Cover::Wetland) => Some(if wet { SoilKind::Mud } else { SoilKind::Clay }),
             _ => None,
         }

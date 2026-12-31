@@ -5,7 +5,7 @@
 use crate::area_look::{local, near, size};
 use crate::landmarks::bounds;
 use crate::overrides::Places;
-use m7_osm_format::{land, surface};
+use m7_osm_format::{grows, land, surface};
 use m7_scene::join::{self, KindArea};
 use m7_scene::placed::{Ground, Paving};
 use m7_scene::s2cell::Cell;
@@ -28,21 +28,24 @@ struct One {
     wet: OnceLock<bool>,
 }
 
-/// The map's word for a kind of ground, and what it is paved with.
-fn of_map(g: Ground) -> (u8, Option<i32>) {
+/// The map's words for a kind of ground: what it is, what it is paved with, what grows there.
+fn of_map(g: Ground) -> (u8, Option<i32>, Option<i32>) {
+    let plain = |kind| (kind, None, None);
+    let paved = |with| (land::SQUARE, Some(with), None);
     match g {
-        Ground::Sand => (land::SAND, None),
-        Ground::Grass => (land::GRASS, None),
-        Ground::Scrub => (land::SCRUB, None),
-        Ground::Trees => (land::TREES, None),
-        Ground::Rock => (land::ROCK, None),
-        Ground::Orchard => (land::ORCHARD, None),
-        Ground::Wetland => (land::WETLAND, None),
-        Ground::Gravel => (land::GRAVEL, None),
-        Ground::Paved(Paving::Asphalt) => (land::SQUARE, Some(surface::ASPHALT)),
-        Ground::Paved(Paving::Stone) => (land::SQUARE, Some(surface::SETT)),
+        Ground::Sand => plain(land::SAND),
+        Ground::Grass => plain(land::GRASS),
+        Ground::Scrub => plain(land::SCRUB),
+        Ground::Trees => plain(land::TREES),
+        Ground::Rock => plain(land::ROCK),
+        Ground::Orchard => plain(land::ORCHARD),
+        Ground::Vineyard => (land::ORCHARD, None, Some(grows::VINES)),
+        Ground::Wetland => plain(land::WETLAND),
+        Ground::Gravel => plain(land::GRAVEL),
+        Ground::Paved(Paving::Asphalt) => paved(surface::ASPHALT),
+        Ground::Paved(Paving::Stone) => paved(surface::SETT),
         // (a file that says so is not taken in: `placed`)
-        Ground::Paved(Paving::Gravel) => (land::SQUARE, Some(surface::GRAVEL)),
+        Ground::Paved(Paving::Gravel) => paved(surface::GRAVEL),
     }
 }
 
@@ -53,7 +56,7 @@ impl Region {
         for (file, (_, f)) in &places.files {
             for (n, l) in f.look.iter().enumerate() {
                 let Some(ground) = l.ground.filter(|_| near(&l.outline, home)) else { continue };
-                let (kind, surface) = of_map(ground);
+                let (kind, surface, grows) = of_map(ground);
                 let name = format!("{file}: {}", l.label);
                 let outline = local(&l.outline, &frame);
                 if surface.is_some() && join::too_wide(&outline) {
@@ -61,7 +64,7 @@ impl Region {
                 }
                 let over = bounds(&outline);
                 // (the order of the ground's colours by area: `area_look`)
-                all.push(((-size(&l.outline).round() as i64, file, n), One { name, kind: KindArea { kind, surface, outline }, over, wet: OnceLock::new() }));
+                all.push(((-size(&l.outline).round() as i64, file, n), One { name, kind: KindArea { kind, surface, grows, outline }, over, wet: OnceLock::new() }));
             }
         }
         all.sort_by(|a, b| a.0.cmp(&b.0));
@@ -133,6 +136,14 @@ pub(crate) mod tests {
         let m = middle(cell());
         let near = |p: P2, x: f64, z: f64| (p[0] - m[0] - x).hypot(p[1] - m[1] - z) < 0.01;
         assert!(near(all[0].outline[0], -400.0, -300.0) && near(all[0].outline[2], 400.0, 300.0), "{:?}", all[0].outline);
+    }
+
+    /// A vineyard is an orchard of the map's words where vines grow.
+    #[test]
+    fn a_file_can_say_vineyard() {
+        let r = region(&[("vines.ron", file(&[("vines", "ground: Vineyard", boxed([-20.0, -20.0], [20.0, 20.0])), ("trees", "ground: Orchard", boxed([-10.0, -10.0], [10.0, 10.0]))]))]);
+        let all = r.kinds(cell(), 0.0, &dry).unwrap();
+        assert_eq!(all.iter().map(|a| (a.kind, a.grows)).collect::<Vec<_>>(), [(land::ORCHARD, Some(grows::VINES)), (land::ORCHARD, None)]);
     }
 
     /// A brick is given what comes near it, and no other.

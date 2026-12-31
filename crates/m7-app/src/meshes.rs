@@ -82,6 +82,9 @@ pub struct MeshBuilder {
     /// `setts_view::LAID`): a mesh of their own, drawn with the setts' pattern
     /// (`road_view::LAYER_SETTS`, where `road_view::Tiles::into_layers` files them).
     pub setts: Option<Box<MeshBuilder>>,
+    /// The vines' leaves met while building this mesh: a mesh of their own with a place on their picture for each corner
+    /// (`leaves_view`), filed in `LAYER_LEAVES`.
+    pub leaves: Option<Box<MeshBuilder>>,
 }
 
 impl MeshBuilder {

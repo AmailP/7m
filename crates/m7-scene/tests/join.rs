@@ -13,7 +13,7 @@ use on_paving::{crossings, standing};
 use m7_open_format::{frame_of, Area, Far, Ground, House, Nodes, Step, Top, NODE};
 use m7_cells::cut::Cutter;
 use m7_osm_format::{barrier, key, land, line, over, step, surface, thing, way, Brick, Land, Line, Road, Stretch, Tags, Thing, Water};
-use m7_scene::format::{flags, prop, roof, wall, RoadSample, StructKind, Tree, Wall, NO_SEA};
+use m7_scene::format::{flags, prop, roof, wall, RoadSample, StructKind, Tree, Wall, BAYS, NO_SEA};
 use m7_scene::join::{self, KindArea, Records, Rim, TreeArea, TreeList, Trees};
 use m7_scene::s2cell::Cell;
 use m7_scene::{Cover, Scene, SceneTerrain};
@@ -3088,7 +3088,7 @@ fn a_wall_over_two_bricks_has_a_lists_trees_alone_in_both() {
 
 /// An area of ours of a kind of ground, `land::*`.
 fn kind(kind: u8, outline: Vec<P2>) -> KindArea {
-    KindArea { kind, surface: None, outline }
+    KindArea { kind, surface: None, grows: None, outline }
 }
 
 /// A map on its ground with areas of ours laid over it.
@@ -3226,7 +3226,7 @@ fn an_areas_orchard_over_two_bricks_is_one() {
 
 /// Paving of ours, `surface::*`.
 fn yard(surface: i32, outline: Vec<P2>) -> KindArea {
-    KindArea { kind: land::SQUARE, surface: Some(surface), outline }
+    KindArea { kind: land::SQUARE, surface: Some(surface), grows: None, outline }
 }
 
 /// What a wheel finds at a place, from the brick's middle.
@@ -3506,5 +3506,265 @@ fn an_area_gives_the_ground_its_kind_from_far() {
             }
         }
         assert!((least..=most).contains(&n), "{n} nodes in it");
+    }
+}
+
+/// A field of vines, as the map says one: its corners in turn, in the brick's frame [m].
+fn vineyard(outline: &[P2]) -> Land {
+    let mut l = Land { kind: land::ORCHARD, tags: Tags::default(), rings: vec![outline.iter().map(|p| p.map(|v| (v * 100.0).round() as i32)).collect()] };
+    l.tags.set(key::GROWS, m7_osm_format::grows::VINES);
+    l
+}
+
+/// Land the map calls an orchard is a vineyard where vines grow on it, near and from far, and as in an orchard no tree of the
+/// lidar's stands there.
+#[test]
+fn a_vineyard_is_ground_of_its_own() {
+    let m = middle(cell());
+    let (vines, trees) = ([[-120.0, -60.0], [-20.0, 60.0]], [[20.0, -60.0], [120.0, 60.0]]);
+    let mut orchard = vineyard(&boxed(trees[0], trees[1]));
+    orchard.tags = Tags::default();
+    let map = Brick { land: vec![vineyard(&boxed(vines[0], vines[1])), orchard], ..Default::default() };
+    let mut g = ground(cell(), |_| Some(50.0), |_| 0.0, |_| None);
+    let node = m.map(|v| (v / NODE) as i64);
+    g.tops = [-35, 35].map(|i| Top { i: node[0] + i, k: node[1], dm: 90, low: false }).to_vec();
+    let s = joined(&map, &g);
+    let mut seen = [0; 2];
+    for (p, c) in cells(&s, 140) {
+        for (k, (b, want)) in [(vines, Cover::Vineyard), (trees, Cover::Orchard)].into_iter().enumerate() {
+            if within(p, b[0], b[1], 4.0) {
+                assert_eq!(c, want, "{p:?}");
+                seen[k] += 1;
+            }
+        }
+    }
+    assert!(seen[0] > 400 && seen[0] == seen[1], "{seen:?}");
+    assert!(s.trees.iter().all(|t| t.height < 9.0), "a tree of the lidar's");
+    let k = m.map(|v| (v / 16.0).round() as i64);
+    let own = Far { nodes: Nodes::of([k[0] - 20, k[1] - 20, k[0] + 20, k[1] + 20], |_, _| Some(5000)), ..Default::default() };
+    let far = join::coarse(&[(cell(), &map)], &own, &[], &[], &[], |_| None);
+    let of = |c: Cover| far.cover.h.iter().filter(|v| **v == c as u8 as f32).count();
+    assert!(of(Cover::Vineyard) >= 35 && of(Cover::Vineyard).abs_diff(of(Cover::Orchard)) <= 14, "{} and {}", of(Cover::Vineyard), of(Cover::Orchard));
+}
+
+/// To a wheel vines grow on the ground of an orchard.
+#[test]
+fn a_vineyard_is_an_orchard_to_the_wheel() {
+    use m7_physics::Moisture;
+    use m7_scene::Surface;
+    assert_eq!(Cover::Vineyard.mu(), Cover::Orchard.mu());
+    for m in [Moisture::Dry, Moisture::Wet] {
+        assert_eq!(Surface::Ground(Cover::Vineyard).soil_of(m), Surface::Ground(Cover::Orchard).soil_of(m));
+    }
+    assert_eq!(Cover::from_u8(Cover::Vineyard as u8), Cover::Vineyard);
+}
+
+/// The bays of vines: where their middles are from the brick's middle, and themselves.
+fn bays(s: &Scene) -> Vec<(P2, Tree)> {
+    trees_of(s).into_iter().filter(|t| t.1.row.is_some()).collect()
+}
+
+/// A bay's two ends, from the brick's middle: across the ground, and up.
+fn ends(b: &(P2, Tree)) -> [[f64; 3]; 2] {
+    let r = b.1.row.unwrap().map(f64::from);
+    [-0.5, 0.5].map(|k| [0, 1, 2].map(|i| [b.0[0], b.1.p[1] as f64, b.0[1]][i] + k * BAYS[0][0] * r[i]))
+}
+
+/// How far each bay's middle is from the next in its row and from the nearest row beside it [m].
+fn spacings(b: &[(P2, Tree)]) -> (f64, f64) {
+    let r = b[0].1.row.unwrap().map(f64::from);
+    let of = |p: P2| [p[0] * r[0] + p[1] * r[2], p[1] * r[0] - p[0] * r[2]];
+    let all: Vec<P2> = b.iter().map(|b| of(b.0)).collect();
+    let least = |along: usize| {
+        let gaps = all.iter().flat_map(|p| all.iter().map(move |q| [(p[0] - q[0]).abs(), (p[1] - q[1]).abs()]));
+        gaps.filter(|d| d[1 - along] < 0.05 && d[along] > 0.05).map(|d| d[along]).fold(f64::MAX, f64::min)
+    };
+    (least(0), least(1))
+}
+
+/// A made field from the brick's middle, `turn` degrees round, on ground that rises by `up` for a metre east and south.
+fn field_of(half: P2, turn: f64, up: P2) -> (Vec<P2>, Scene) {
+    let m = middle(cell());
+    let (s, c) = turn.to_radians().sin_cos();
+    let ring: Vec<P2> = [[-half[0], -half[1]], [half[0], -half[1]], half, [-half[0], half[1]]].map(|p: P2| [p[0] * c - p[1] * s, p[0] * s + p[1] * c]).to_vec();
+    let at: Vec<P2> = ring.iter().map(|p| [m[0] + p[0], m[1] + p[1]]).collect();
+    let g = ground(cell(), |p| Some(80.0 + up[0] * (p[0] - m[0]) + up[1] * (p[1] - m[1])), |_| 0.0, |_| None);
+    (ring, joined(&Brick { land: vec![vineyard(&at)], ..Default::default() }, &g))
+}
+
+/// Vines stand in rows along the longest side of their field, bay on bay, and no tree of an orchard is among them.
+#[test]
+fn a_vineyard_has_bays_in_rows() {
+    let (ring, s) = field_of([30.0, 20.0], 24.0, [0.0, 0.0]);
+    let b = bays(&s);
+    assert!((60..=96).contains(&b.len()), "{} bays on 2,400 m2", b.len());
+    assert_eq!(kinds(&s)[4], 0);
+    for (p, t) in &b {
+        let r = t.row.unwrap();
+        assert!((t.kind, t.height) == (10, BAYS[0][2] as f32) && r[1].abs() < 1e-6, "{t:?}");
+        let turn = (r[2] as f64).atan2(r[0] as f64).to_degrees().rem_euclid(180.0);
+        assert!((turn - 24.0).abs() <= 2.6 && (r[0].hypot(r[2]) - 1.0).abs() < 1e-5, "{turn}");
+        assert!((t.p[1] - 80.0).abs() < 0.02);
+        assert!(ends(&(*p, *t)).iter().all(|e| inside(&ring, [e[0], e[2]])), "{p:?} sticks out");
+    }
+    let (along, apart) = spacings(&b);
+    assert!((along - 5.0).abs() < 0.01 && (apart - 5.0).abs() < 0.01, "{along} and {apart}");
+}
+
+/// Whether a place lies in a ring.
+fn inside(ring: &[P2], p: P2) -> bool {
+    let sides = (0..ring.len()).map(|i| (ring[i], ring[(i + 1) % ring.len()]));
+    sides.filter(|(a, b)| (a[1] > p[1]) != (b[1] > p[1]) && p[0] < a[0] + (p[1] - a[1]) * (b[0] - a[0]) / (b[1] - a[1])).count() % 2 == 1
+}
+
+/// No bay stands where a road, a house or the field's end leaves it no room, along all of its length; a field too small for
+/// one has none.
+#[test]
+fn a_bay_keeps_to_its_field() {
+    let m = middle(cell());
+    let at = |p: P2| [m[0] + p[0], m[1] + p[1]];
+    let map = Brick {
+        roads: vec![road(at([-200.0, 0.0]), 400)],
+        houses: vec![Line { id: 1, kind: m7_osm_format::house::HOUSE, pts: ring(at([20.0, 30.0]), at([30.0, 40.0])), ..Default::default() }],
+        land: vec![vineyard(&boxed([-80.0, -70.0], [80.0, 70.0]))],
+        ..Default::default()
+    };
+    let b = bays(&joined(&map, &ground(cell(), |_| Some(20.0), |_| 0.0, |_| None)));
+    assert!(b.len() > 500, "{}", b.len());
+    for e in b.iter().flat_map(|b| ends(b).to_vec().into_iter().chain([[b.0[0], 0.0, b.0[1]]])) {
+        assert!(e[2].abs() > 5.0, "{e:?} on the road, 3 m each way");
+        assert!(!within([e[0], e[2]], [20.0, 30.0], [30.0, 40.0], -2.0), "{e:?} at the house");
+    }
+    for half in [[2.0, 30.0], [1.5, 1.5], [30.0, 1.0]] {
+        let (ring, s) = field_of(half, 0.0, [0.1, 0.0]);
+        assert!(bays(&s).iter().all(|b| ends(b).iter().all(|e| inside(&ring, [e[0], e[2]]))), "{half:?}");
+    }
+    assert!(bays(&field_of([1.5, 1.5], 0.0, [0.0, 0.0]).1).is_empty());
+}
+
+/// On a slope along its row a bay rises with the ground, and one begins where the one before it ends.
+#[test]
+fn bays_follow_a_slope() {
+    let (_, s) = field_of([40.0, 20.0], 0.0, [0.2, 0.0]);
+    let b = bays(&s);
+    assert!(b.len() > 60, "{}", b.len());
+    let mut met = 0;
+    for one in &b {
+        let r = one.1.row.unwrap();
+        assert!((r[1] - 0.2 * r[0]).abs() < 0.01, "{r:?}");
+        for other in b.iter().filter(|o| (o.0[1] - one.0[1]).abs() < 0.1 && ((o.0[0] - one.0[0]) - 5.0).abs() < 0.1) {
+            let [e, w] = [ends(one), ends(other)].map(|mut e| { e.sort_by(|a, b| a[0].total_cmp(&b[0])); e });
+            assert!((0..3).all(|k| (e[1][k] - w[0][k]).abs() < 0.05), "{e:?} and {w:?}");
+            met += 1;
+        }
+    }
+    assert!(met > 50, "{met}");
+}
+
+/// On level ground the pergolas are double; where a field rises as a whole they are single, in closer rows, with the arm, on the
+/// right of the row's way, on the downhill side. Terraces are a slope.
+#[test]
+fn a_slope_has_single_pergolas() {
+    let of = |up: P2| bays(&field_of([40.0, 25.0], 15.0, up).1);
+    let kinds = |b: &[(P2, Tree)]| b.iter().map(|b| b.1.kind).collect::<std::collections::BTreeSet<_>>().into_iter().collect::<Vec<_>>();
+    assert_eq!(kinds(&of([0.03, 0.0])), [10]);
+    for up in [[0.08, 0.0], [-0.08, 0.0], [0.0, 0.08], [0.0, -0.08], [0.3, 0.3]] {
+        let b = of(up);
+        assert!(b.len() > 180 && kinds(&b) == [11], "{up:?}: {} bays, {:?}", b.len(), kinds(&b));
+        for (_, t) in &b {
+            let r = t.row.unwrap();
+            assert_eq!(t.height, BAYS[1][2] as f32);
+            let right = [-r[2] as f64, r[0] as f64];
+            assert!(right[0] * up[0] + right[1] * up[1] < 0.0, "{up:?}: the arm points uphill, {r:?}");
+        }
+        let (along, apart) = spacings(&b);
+        assert!((along - 5.0).abs() < 0.01 && (apart - 3.0).abs() < 0.01, "{along} and {apart}");
+    }
+    // (terraces 6 m wide, each level, 1.2 m one over the other: a slope of 20 %)
+    let m = middle(cell());
+    let g = ground(cell(), |p| Some(80.0 + 1.2 * ((p[1] - m[1]) / 6.0).floor()), |_| 0.0, |_| None);
+    let b = bays(&joined(&Brick { land: vec![vineyard(&boxed([-40.0, -30.0], [40.0, 30.0]))], ..Default::default() }, &g));
+    assert!(b.len() > 100 && kinds(&b) == [11], "{} bays, {:?}", b.len(), kinds(&b));
+}
+
+/// A field without ground under it has no vines.
+#[test]
+fn no_vines_without_ground() {
+    let m = middle(cell());
+    let g = ground(cell(), |p| ((p[0] - m[0]).abs() > 60.0).then_some(20.0), |_| 0.0, |_| None);
+    let b = bays(&joined(&Brick { land: vec![vineyard(&boxed([-40.0, -30.0], [40.0, 30.0]))], ..Default::default() }, &g));
+    assert!(b.iter().all(|b| b.1.p[1].is_finite()));
+}
+
+/// A vineyard over the line between two bricks is one: all its bays, each once, of one kind and in unbroken rows, also where each
+/// brick's part has another longest side, or another slope, than the other's.
+#[test]
+fn a_vineyard_over_two_bricks_is_one() {
+    let a = cell();
+    let ([x, z], other) = east_side(a);
+    let f = frame_of(a);
+    // (how far it goes west, east, and to either side; how the ground rises to the south in the west and in the east)
+    for (west, east, half, up) in [(63.0, 58.0, 20.0, [0.0, 0.0]), (63.0, 58.0, 20.0, [0.1, 0.1]), (70.0, 30.0, 30.0, [0.0, 0.0]), (70.0, 30.0, 30.0, [0.1, 0.1]), (63.0, 58.0, 25.0, [0.0, 0.09]), (63.0, 58.0, 25.0, [0.12, 0.02])] {
+        let what = format!("{west} m and {east} m by {}, rising {up:?}", 2.0 * half);
+        let map = Brick { land: vec![vineyard(&[[x - west, z - half], [x + east, z - half], [x + east, z + half], [x - west, z + half]])], ..Default::default() };
+        let rise = move |p: P2| up[0] + (up[1] - up[0]) * ((p[0] - x) / 40.0 + 0.5).clamp(0.0, 1.0);
+        let (two, _) = side_by_side([a, other], &map, |p: P2| Some(50.0 + rise(p) * (p[1] - z)));
+        // (a brick draws what stands in its own cell)
+        let own: Vec<&Tree> = two.iter().zip([a, other]).flat_map(|(s, c)| s.trees.iter().filter(move |t| f.cell(t.p[0] as f64, t.p[2] as f64, c.level) == c)).collect();
+        assert!(own.iter().all(|t| t.row.is_some() && t.kind == own[0].kind), "{what}: two kinds");
+        let single = own[0].kind == 11;
+        if up[0] == up[1] {
+            assert_eq!(single, up[0] > 0.0, "{what}");
+        }
+        let way = own[0].row.unwrap();
+        assert!(own.iter().all(|t| t.row.unwrap()[0] * way[0] > 0.9), "{what}: a row turns");
+        let mut rows: std::collections::BTreeMap<i64, Vec<f64>> = Default::default();
+        for t in &own {
+            rows.entry((t.p[2] as f64 - z).round() as i64).or_default().push(t.p[0] as f64 - x);
+        }
+        assert!(rows.len() as f64 >= 2.0 * half / BAYS[usize::from(single)][1] - 1.5, "{what}: {} rows", rows.len());
+        for (k, mut r) in rows {
+            r.sort_by(f64::total_cmp);
+            assert!(r[0] < 7.5 - west && r[r.len() - 1] > east - 7.5, "{what}, row {k}: {r:?}");
+            assert!(r.windows(2).all(|w| (w[1] - w[0] - 5.0).abs() < 0.01), "{what}, row {k}: {r:?}");
+        }
+        // The two have the same bays in the strip that both hold.
+        for (s, o) in [(&two[0], &two[1]), (&two[1], &two[0])] {
+            for t in s.trees.iter().filter(|t| (t.p[0] as f64 - x).abs() < 40.0) {
+                assert!(o.trees.iter().any(|u| u.kind == t.kind && (0..3).all(|k| (u.p[k] - t.p[k]).abs() < 0.02)), "{what}: {t:?} in one alone");
+            }
+        }
+    }
+}
+
+/// An area of ours has its own plants and no others, vines over an orchard of the map as trees over its vineyard; outside it the
+/// map's stand.
+#[test]
+fn the_upper_area_has_the_plants() {
+    let g = ground(cell(), |_| Some(50.0), |_| 0.0, |_| None);
+    let (wide, small) = ([[-100.0, -60.0], [100.0, 60.0]], [[-40.0, -30.0], [40.0, 30.0]]);
+    let field = |b: [P2; 2], vines: bool| {
+        let mut l = vineyard(&boxed(b[0], b[1]));
+        if !vines {
+            l.tags = Tags::default();
+        }
+        l
+    };
+    for vines in [true, false] {
+        let area = KindArea { grows: vines.then_some(m7_osm_format::grows::VINES), ..kind(land::ORCHARD, boxed(small[0], small[1])) };
+        let s = laid(&Brick { land: vec![field(wide, !vines)], ..Default::default() }, &g, &[area]);
+        let (mut inside, mut outside) = (0, 0);
+        for (p, t) in trees_of(&s) {
+            // (a row may end up to a cover's cell from the outline)
+            if within(p, small[0], small[1], 4.0) {
+                assert_eq!(t.row.is_some(), vines, "{p:?}");
+                inside += 1;
+            } else if !within(p, small[0], small[1], -4.0) {
+                assert_eq!(t.row.is_some(), !vines, "{p:?}");
+                outside += 1;
+            }
+        }
+        assert!(inside > 90 && outside > 500, "{inside} in it, {outside} round it");
+        assert_eq!(s.cover.at(middle(cell())[0], middle(cell())[1]), if vines { Cover::Vineyard } else { Cover::Orchard });
     }
 }

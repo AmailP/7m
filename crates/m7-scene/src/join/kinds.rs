@@ -13,6 +13,8 @@ pub struct KindArea {
     pub kind: u8,
     /// `surface::*`, of paving, and always said there.
     pub surface: Option<i32>,
+    /// `grows::*`, of an orchard: vines make a vineyard of it.
+    pub grows: Option<i32>,
     /// Corners in turn, in the brick's frame [m].
     pub outline: Vec<P2>,
 }
@@ -23,6 +25,7 @@ pub fn lay(map: &mut Brick, kinds: &[KindArea]) {
     let piece = |a: &KindArea| {
         let mut tags = Tags::default();
         tags.say(key::SURFACE, a.surface);
+        tags.say(key::GROWS, a.grows);
         Land { kind: a.kind, tags, rings: vec![a.outline.iter().map(|p| p.map(|v| (v * 100.0).round() as i32)).collect()] }
     };
     map.land.extend(kinds.iter().map(piece));

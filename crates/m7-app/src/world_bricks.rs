@@ -635,7 +635,7 @@ pub(crate) mod tests {
             for k in k0..=k1 {
                 for i in i0..=i1 {
                     let (x, z) = (i as f64 * 500.0, k as f64 * 500.0);
-                    tr.push(Tree { p: [x as f32, hf(x, z), z as f32], height: 8.0, kind: 0 });
+                    tr.push(Tree { p: [x as f32, hf(x, z), z as f32], height: 8.0, kind: 0, row: None });
                 }
             }
         }
@@ -1493,7 +1493,7 @@ pub(crate) mod tests {
             let (a, b) = (q[0] + 1.7 * k as f64 - 9.0, q[1] + 11.3 * k as f64 - 60.0);
             s.buildings.push(Building { pts: vec![[a - 4.0, b - 3.0], [a + 4.0, b - 3.0], [a + 4.0, b + 3.0], [a - 4.0, b + 3.0]], foot: 0.0, floor: 0.0, height: 6.0, roof: 0, roof_h: 0.0, ridge: 0.0, wall_rgb: [0; 3], roof_rgb: [0; 3], marks: Default::default() });
             s.walls.push(Wall { pts: vec![[a, b + 5.0], [a + 6.0, b + 5.0]], foot: vec![0.0; 2], top: vec![1.0; 2], thick: 0.3, kind: 0, behind: None });
-            s.trees.push(Tree { p: [a as f32, 0.0, (b + 4.0) as f32], height: 6.0, kind: 0 });
+            s.trees.push(Tree { p: [a as f32, 0.0, (b + 4.0) as f32], height: 6.0, kind: 0, row: None });
         }
         let looks = |s: &Scene| {
             let geo = world::georef(s);
@@ -1739,7 +1739,7 @@ pub(crate) mod tests {
         let ring = crate::made::ring(a, b);
         let street = crate::made::road([m[0] - 205.0, m[1]], 200);
         let ground = crate::made::ground(c, |_| Some(20.0), |_| 0.0, |_| None);
-        let ours = KindArea { kind: land::SQUARE, surface: Some(surface::ASPHALT), outline: ring.iter().map(|p| p.map(|v| v as f64 * 0.01)).collect() };
+        let ours = KindArea { kind: land::SQUARE, surface: Some(surface::ASPHALT), grows: None, outline: ring.iter().map(|p| p.map(|v| v as f64 * 0.01)).collect() };
         let theirs = Land { kind: land::PARKING, tags: crate::made::tags(&[(key::SURFACE, surface::ASPHALT)]), rings: vec![ring] };
         let f = m7_open_format::frame_of(c);
         let tile = f.cell(m[0], m[1], TILE_LEVEL);

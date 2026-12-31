@@ -344,7 +344,10 @@ pub fn expand(o: &mut MeshObject, origin: [f64; 2]) -> usize {
                 None => unknown += 1,
             }
         }
-        for (g, b) in by_group {
+        for (g, mut b) in by_group {
+            if let Some(l) = b.leaves.take() {
+                add_part(&mut o.parts, crate::leaves_view::LAYER_LEAVES, &l, o.reference);
+            }
             add_part(&mut o.parts, g, &b, o.reference);
         }
     }));

@@ -304,6 +304,13 @@ impl<'a> Ctx<'a> {
         // Trees (crowns of bushes and reeds reach the body; trunks of the rest).
         for tr in &scene.trees {
             let p = [tr.p[0] as f64, tr.p[2] as f64];
+            // (a bay of vines all along, as far as its arms reach: 1.99 m at the most)
+            if let Some(row) = tr.row {
+                let end = |k: f64| [p[0] + k * row[0] as f64, p[1] + k * row[2] as f64];
+                let half = 0.5 * m7_scene::format::BAYS[0][0];
+                add(&mut cx, end(-half), end(half), 2.0);
+                continue;
+            }
             let r = match tr.kind {
                 3 | 5 => 1.2,
                 _ => 0.8,
@@ -1415,6 +1422,28 @@ pub(crate) mod tests {
             }
             // Its middle 5 m from the box's: over the box's edge or beside it.
             assert!(gone(start([p.c[0] + 3.0, p.c[1] + 4.0], far)).contains(&n));
+        }
+    }
+
+    /// No vehicle is parked in a pergola: a bay of vines is in the way all along, as far as its arms reach, a tree by its trunk.
+    #[test]
+    fn a_bay_of_vines_is_in_the_way_all_along() {
+        use m7_scene::format::{Tree, BAYS};
+        let mut s = crate::made::town().0.clone();
+        let at = crate::made::middle(crate::made::cell()).map(|v| v + 900.0);
+        let tree = Tree { p: [at[0] as f32, 0.0, at[1] as f32], height: 2.1, kind: 0, row: None };
+        // (2.4 m along its row from the middle, and 1.9 m to a side)
+        let places = [[2.4 * 0.6, 2.4 * 0.8], [-1.9 * 0.8, 1.9 * 0.6]].map(|d| [at[0] + d[0], at[1] + d[1]]);
+        for (tree, want) in [(tree, false), (Tree { kind: 10, height: BAYS[0][2] as f32, row: Some([0.6, 0.0, 0.8]), ..tree }, true)] {
+            s.trees = vec![tree];
+            let t = SceneTerrain::new(&s);
+            let cx = Ctx::new(&s, &t);
+            let on = |p: [f64; 2]| cx.blockers.values().flatten().any(|b| {
+                let (d, l2) = ([b.b[0] - b.a[0], b.b[1] - b.a[1]], (b.b[0] - b.a[0]).powi(2) + (b.b[1] - b.a[1]).powi(2));
+                let k = if l2 > 0.0 { (((p[0] - b.a[0]) * d[0] + (p[1] - b.a[1]) * d[1]) / l2).clamp(0.0, 1.0) } else { 0.0 };
+                (p[0] - b.a[0] - k * d[0]).hypot(p[1] - b.a[1] - k * d[1]) <= b.r
+            });
+            assert_eq!(places.map(on), [want; 2], "{tree:?}");
         }
     }
 
