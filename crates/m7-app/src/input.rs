@@ -37,6 +37,7 @@ impl Plugin for InputPlugin {
                 Update,
                 (
                     crate::wheel::track_raw,
+                    crate::arrival::tell,
                     gather_input,
                     act,
                     crate::globe_jump::arrive,
@@ -321,6 +322,8 @@ pub(crate) fn gather_input(
     let key_right = read.held.contains(Function::SteerRight);
     let key_thr = read.held.contains(Function::Throttle);
     let key_brk = read.held.contains(Function::Brake);
+    // (In a pause the same keys work the replay.)
+    wheel.key_drives = !paused && (key_left || key_right || key_thr || key_brk);
     r.steer = (key_right as i32 - key_left as i32) as f64;
     // (The pedal keys press as far as the settings of the hands they go to say.)
     let feel = &sim.0.cars[0].controller.hands().settings().keys;
@@ -2201,12 +2204,18 @@ mod tests {
         assert_eq!(a.from.steer, Some(DeviceKind::Wheel));
         assert_eq!(a.from.pedals, Some(DeviceKind::Keyboard));
         assert!(a.raw.direct_steer && a.raw.steer > 0.0);
+        assert!(!w.resource::<WheelState>().key_drives);
         w.resource_mut::<ButtonInput<KeyCode>>()
             .press(KeyCode::ArrowLeft);
         run_input(&mut w);
         let a = *w.resource::<Seat>().frame();
         assert_eq!(a.from.steer, Some(DeviceKind::Keyboard));
         assert!(!a.raw.direct_steer);
+        assert!(w.resource::<WheelState>().key_drives);
+        // (In a pause the arrows work the replay.)
+        w.resource_mut::<crate::UiFlags>().paused = true;
+        run_input(&mut w);
+        assert!(!w.resource::<WheelState>().key_drives);
     }
 
     /// What the gamepad gives the shaping: the travel left past what is ignored at the centre and at

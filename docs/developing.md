@@ -608,6 +608,8 @@ macOS may add when Finder opens the app, is ignored.
 | `--try-card FILE`, `--try "line; line"` | show a "Try this" card over the game at a normal start, for whoever opens the game for someone else. The file's first line is the card's subtitle, then up to 8 lines (what to look at, which keys); `--try` gives lines after a semicolon each, added after the file's. The card sits in the bottom right corner, just above the clock and inclinometer, 300 px wide with its text wrapped, clear of the road and of the tuning page's card at the top left (`try_card::Place`, from the HUD's own measures; on the touch layer it stays at the top centre). Keep the lines short: a subtitle and eight one-row lines (about 36 characters each) make it 234 px high, which fits under the minimap from a window about 840 px high; longer lines wrap, and a taller card or a lower window reaches up over the minimap. A click on the card, Enter or Esc closes it (Esc does not quit the game while it shows). It is the QR card's frame (`qr::card_frame`), drawn by `try_card`; not in `--screenshot`, `--shots` or bench runs unless `--try-card-shot` is given, not in the browser |
 | `--no-ffb` | no force feedback (no access to the wheel's HID device); it is off by itself in picture and bench runs and in every run that [reads no controller](#runs-that-read-no-controller) |
 | `--ffb-test [--invert]` | pull the wheel left, then right (1 s each at 20 %; a free rim turns some 40 degrees each way), print every report and whether it was written, and exit |
+| `--ffb-helper-test` | hold the wheel open, send it nothing, and let the helper process open it too and leave it clean, as after a crash; each says what it could do. Shows whether two processes can have the wheel at once on this system |
+| `--wheel-helper` | not to be given by hand: the game starts itself with it as the helper process that leaves the wheel clean after a crash ([below](#a-wheel-that-comes-and-goes)) |
 | `--ffb-record FILE` | while driving, write the force feedback's input per frame to a torque trace, overwriting the file if it exists (works without a wheel and with `--no-ffb`; see [Force-feedback traces](#force-feedback-traces)) |
 | `--ffb-trace FILE [--ffb-strength X] [--ffb-real]` | replay a torque trace through the force-feedback path into a fake G29 and exit; with `--ffb-real` into the wheel, a 2 ms sleep a step |
 | `--pad-debug` | log controller connections, what each device is bound to, raw axis changes and buttons; with it a picture or bench run reads the controllers too, unless its window is hidden |
@@ -2490,6 +2492,20 @@ for reading; `time_s` is what is read back. Rows that cannot be read are skipped
 taken as empty (and replaced by the next record). The driver's name is in
 `driver.json` (`{"driver": "Player"}`) next to `graphics.json`, the same name the yard's
 and the loop's "Who's driving?" offers and saves.
+
+## A wheel that comes and goes
+
+`arrival.rs` takes a controller from being plugged in to driving: it gets ready (what it reports is not the driver's), is ready
+(it may be set up), and drives. Every connection begins again, also the two a G29 makes as it changes its mode. The times
+and thresholds are at the top of the file, each with its basis; most are assumed. What being unplugged does to the game is one constant there, `UNPLUGGED`.
+`ffb/writer.rs` sends a wheel nothing before it is ready, then its range, and once it drives its own spring off and the force from zero; a wheel
+that is there as the game starts gets "no force" at once.
+
+At the first set-up the writer starts `ffb/helper.rs`: the same program with `--wheel-helper`, as a process of its own that
+hears from the writer ten times a second down a pipe. If the pipe closes without a goodbye, or is silent for a second, it opens the wheel
+and leaves it clean. Runs that read no controller (a hidden window, `--screenshot`, `--shots`, `--bench`) and those with `--no-ffb` open no wheel and
+start no helper. `ffb/leaving_tests.rs` really ends a process in each way (quit, panic, abort, kill, a thread that hangs) and reads from a
+file what the wheel was left with. The tests run on macOS and Linux; on Windows the helper has not been tried.
 
 ## Force-feedback traces
 

@@ -16,6 +16,11 @@
 - A run with a hidden window, and any run for pictures or the bench, no longer reads gamepads, wheels and pedals, nor opens a
   wheel's force feedback: what somebody holds in their hands does not drive its car. (With `--pad-debug`,
   for looking at what a device sends, a run whose window shows still reads them.)
+- **A wheel can be plugged in and out while you play.** Plugged in, it is left alone until it has found its middle, then set up,
+  and it drives once you turn it or press a pedal. Unplug the controller you drive with and the game pauses; nothing stays
+  pressed or turned.
+- **The wheel is left without force however the game ends**, also by a crash or when it is killed, with its whole range and its own
+  centring spring back.
 - **Every picture the game saves says where it was taken**: latitude, longitude and compass heading at the bottom edge, clear of
   the dials and cards, ready to paste into a map. The `.txt` beside a screenshot has them for the car, the camera and each
   note, and so has the line copied to the clipboard.

@@ -1,12 +1,29 @@
 //! The writer: a thread that sends the latest force to the wheel 500 times a second,
 //! never blocking a frame. What it does each step is `WriterCore::step` (pure: simulated
 //! time and a fake device drive it in the tests and the trace replay); the thread around
-//! it adds the clock, finding the wheel, reopening it after a failed write, and the stop at
-//! quit.
+//! it adds the clock, finding the wheel, reopening it after a failed write, and what it is left
+//! with at quit.
+//!
+//! A wheel is sent nothing until the frame side says that it is ready (`Command::ready`,
+//! `arrival`): it may still be turning by itself. Then it gets the whole set-up: its range, and once it
+//! drives its own spring off and the force, from nothing. One exception: a wheel that is there as the game starts gets
+//! "no force" at once, for a run that crashed may have left one in it.
+//!
+//! What the wheel is left with, by the way the program ends:
+//! - the quit card, the window closed, Cmd-Q, Ctrl-C, a panic of the game: the writer cleans it (`leave`),
+//!   also when the lock of the commands was held in a panic;
+//! - a panic of this thread or a hang of it, a crash in native code, the process killed: `helper` does.
+//! A main thread that hangs has the force taken away by the watchdog.
 
 use super::device::FfbDevice;
 use super::feel::{HARD_CAP, RUMBLE_HZ, RUMBLE_MAX};
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+use super::{
+    classic_hid::FindError,
+    helper::{self, Helper},
+};
 use bevy::platform::time::Instant;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
 /// Strength ramp-in after enabling / un-pausing [s].
@@ -15,6 +32,17 @@ pub const RAMP_S: f32 = 1.0;
 pub const SLEW: f32 = 12.0;
 /// Frames older than this zero the force [s].
 pub const WATCHDOG_S: f32 = 0.25;
+/// The range a wheel is left with [deg]: the whole one of this family, which the Linux driver
+/// gives a wheel it finds (`hid-lg4ff.c`, `lg4ff_init`). A fresh wheel's own was found in no source.
+pub const LEFT_RANGE_DEG: u16 = 900;
+/// A writer held up for so long [s] sets the wheel up again, for the helper may have cleaned it (it
+/// waits twice as long). And so long after, so that the helper is done. Both assumed.
+const HELD_UP_S: f32 = 0.5;
+const AFTER_HELPER_S: f32 = 0.5;
+/// The game's end waits so long for the writer, at most: one stuck in the system's HID call leaves the wheel
+/// to the helper. Assumed.
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+const LAST_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 /// Fastest change of the rumble amplitude [full scale / s] (no thumps at the onset).
 const RUMBLE_AMP_RATE: f32 = 1.5;
 
@@ -146,10 +174,14 @@ pub struct Command {
     /// Play the direction test (started at).
     pub test: Option<Instant>,
     pub quit: bool,
+    /// The wheel no longer turns by itself: it may be set up.
+    pub ready: bool,
+    /// Counts the wheels plugged in and out: at each the wheel is opened anew.
+    pub arrivals: u32,
 }
 
 impl Command {
-    /// Nothing asked for yet.
+    /// Nothing asked for yet, of a wheel that is ready (`Ffb::start` begins with one that is not).
     pub fn idle() -> Command {
         Command {
             target: 0.0,
@@ -162,6 +194,8 @@ impl Command {
             stamp: Instant::now(),
             test: None,
             quit: false,
+            ready: true,
+            arrivals: 0,
         }
     }
 }
@@ -217,6 +251,11 @@ impl WriterCore {
                 constant_force: c.constant_force,
             }
         });
+        if !cmd.ready {
+            // (What it was sent before counts for nothing: the whole set-up again.)
+            *self = WriterCore { caps: self.caps, ..Default::default() };
+            return Ok(StepOut { force: 0.0, testing: false, wrote: false });
+        }
         let mut wrote = false;
         if caps.range && self.sent_range != Some(cmd.range_deg) {
             self.sent_range = Some(cmd.range_deg);
@@ -268,11 +307,24 @@ impl WriterCore {
         })
     }
 
-    /// Leaving: no force, and the wheel's own centring spring back on.
-    pub fn quit(dev: &mut dyn FfbDevice) {
-        let _ = dev.stop();
-        let _ = dev.set_autocentre(true);
+    /// Something was sent that must not stay in the wheel.
+    pub fn is_set_up(&self) -> bool {
+        self.sent_range.is_some() || self.spring_off.is_some()
     }
+}
+
+/// Leaves the wheel as a fresh one: no force, its whole range, its own centring spring on. Each is sent
+/// whatever became of the others; the first error is returned.
+pub fn leave(dev: &mut dyn FfbDevice) -> Result<(), String> {
+    let caps = dev.caps();
+    let mut done = dev.stop().map(|_| ());
+    if caps.range {
+        done = done.and(dev.set_range(LEFT_RANGE_DEG).map(|_| ()));
+    }
+    if caps.autocentre {
+        done = done.and(dev.set_autocentre(true).map(|_| ()));
+    }
+    done
 }
 
 /// What the writer thread reports back.
@@ -288,55 +340,112 @@ pub struct Status {
     /// Force actually sent (right +).
     pub force: f32,
     pub testing: bool,
+    /// The wheel was there as the game started.
+    pub from_the_start: bool,
+    /// When it was opened.
+    pub opened: Option<Instant>,
 }
 
 struct Shared {
     cmd: Mutex<Command>,
     status: Mutex<Status>,
+    /// Counts the ranges the wheel was given, each before it is sent.
+    ranges: AtomicU32,
+}
+
+/// What a mutex holds, also after a panic with it locked: the commands and the status are
+/// plain values, whole at any moment, and the wheel must be left clean all the same.
+fn held<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// Handle to the writer thread; dropping it stops the force and restores the spring.
 pub struct Ffb {
     shared: Arc<Shared>,
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
     thread: Option<std::thread::JoinHandle<()>>,
 }
 
+/// Opens the wheel.
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+pub type Opener = Box<dyn FnMut() -> Result<Box<dyn FfbDevice>, FindError> + Send>;
+
 impl Ffb {
+    /// The wheel of this family that is plugged in, now or later.
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
     pub fn start() -> Ffb {
-        let shared = Arc::new(Shared {
-            cmd: Mutex::new(Command::idle()),
-            status: Mutex::new(Status::default()),
-        });
+        let mut finder = super::classic_hid::Finder::default();
+        let open = move || finder.open().map(|d| Box::new(d) as Box<dyn FfbDevice>);
+        Ffb::start_with(Box::new(open), helper::command)
+    }
+
+    #[cfg(any(target_arch = "wasm32", target_os = "ios"))]
+    pub fn start() -> Ffb {
+        Ffb { shared: Shared::new() }
+    }
+
+    /// `helper`: the command that starts the helper process.
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+    pub fn start_with(
+        open: Opener,
+        helper: impl Fn() -> std::io::Result<std::process::Command> + Send + 'static,
+    ) -> Ffb {
+        let shared = Shared::new();
         let s2 = shared.clone();
         let thread = std::thread::Builder::new()
             .name("ffb".into())
-            .spawn(move || writer(s2))
+            .spawn(move || writer(s2, open, helper))
             .ok();
         Ffb { shared, thread }
     }
 
     pub fn send(&self, f: impl FnOnce(&mut Command)) {
-        if let Ok(mut c) = self.shared.cmd.lock() {
-            f(&mut c);
-            c.stamp = Instant::now();
-        }
+        let mut c = held(&self.shared.cmd);
+        f(&mut c);
+        c.stamp = Instant::now();
     }
 
     pub fn status(&self) -> Status {
-        self.shared
-            .status
-            .lock()
-            .map(|s| s.clone())
-            .unwrap_or_default()
+        held(&self.shared.status).clone()
+    }
+
+    /// How many ranges the wheel was given, the one about to be sent among them: the rim's reports may be in
+    /// another scale from then on.
+    pub fn ranges(&self) -> u32 {
+        self.shared.ranges.load(Ordering::SeqCst)
     }
 
     pub fn shutdown(&mut self) {
-        if let Ok(mut c) = self.shared.cmd.lock() {
-            c.quit = true;
+        held(&self.shared.cmd).quit = true;
+        #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+        {
+            if let Some(t) = self.thread.take() {
+                join_for(t, LAST_WAIT);
+            }
         }
-        if let Some(t) = self.thread.take() {
-            let _ = t.join();
+    }
+}
+
+/// Waits for `t` to end, for `most` at the longest.
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+pub(super) fn join_for(t: std::thread::JoinHandle<()>, most: std::time::Duration) {
+    let t0 = Instant::now();
+    while !t.is_finished() {
+        if t0.elapsed() > most {
+            return;
         }
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    let _ = t.join();
+}
+
+impl Shared {
+    fn new() -> Arc<Shared> {
+        Arc::new(Shared {
+            cmd: Mutex::new(Command { ready: false, ..Command::idle() }),
+            status: Mutex::new(Status::default()),
+            ranges: AtomicU32::new(0),
+        })
     }
 }
 
@@ -346,47 +455,93 @@ impl Drop for Ffb {
     }
 }
 
+/// An open wheel on the writer thread.
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
-fn writer(sh: Arc<Shared>) {
-    use super::classic_hid::{ClassicHid, FindError, Finder};
+struct Open {
+    dev: Box<dyn FfbDevice>,
+    core: WriterCore,
+    from_the_start: bool,
+    /// It has a range command.
+    takes_range: bool,
+    /// Not before this (`AFTER_HELPER_S`).
+    wait: Option<Instant>,
+}
+
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+fn writer(
+    sh: Arc<Shared>,
+    mut find: Opener,
+    helper: impl Fn() -> std::io::Result<std::process::Command>,
+) {
     use std::time::Duration;
-    let mut finder = Finder::default();
-    let mut open: Option<(ClassicHid, WriterCore)> = None;
+    let mut open: Option<Open> = None;
     let mut last_try: Option<Instant> = None;
+    let mut arrivals = 0;
     let mut logged = String::new();
     let mut prev = Instant::now();
-    let report = |sh: &Shared, f: &dyn Fn(&mut Status)| {
-        if let Ok(mut s) = sh.status.lock() {
-            f(&mut s);
-        }
-    };
+    // (Started at the first set-up; `None` inside: it could not be.)
+    let mut help: Option<Option<Helper>> = None;
+    // Something was sent that must not stay in the wheel, and it was not cleaned.
+    let mut dirty = false;
+    // The frame that told of an arrival still judged the wheel before it.
+    let mut stale: Option<Instant> = None;
+    let report = |f: &dyn Fn(&mut Status)| f(&mut held(&sh.status));
     loop {
-        let cmd = match sh.cmd.lock() {
-            Ok(c) => *c,
-            Err(_) => return,
-        };
+        let mut cmd = *held(&sh.cmd);
         let now = Instant::now();
-        let dt = (now - prev).as_secs_f32().min(0.05);
+        let gap = (now - prev).as_secs_f32();
+        let dt = gap.min(0.05);
         prev = now;
         if cmd.quit {
-            if let Some((mut dev, _)) = open.take() {
-                WriterCore::quit(&mut dev);
+            if let Some(o) = open.as_mut().filter(|o| dirty || o.from_the_start) {
+                match leave(&mut *o.dev) {
+                    Ok(()) => dirty = false,
+                    Err(e) => bevy::log::warn!("FFB: the wheel could not be left clean: {e}"),
+                }
+            }
+            if let Some(h) = help.flatten() {
+                h.done(!dirty);
             }
             return;
         }
+        if cmd.arrivals != arrivals {
+            // Another wheel, or the same one again: what is open is gone, or about to go.
+            arrivals = cmd.arrivals;
+            last_try = None;
+            stale = Some(cmd.stamp);
+            let dirty = std::mem::take(&mut dirty);
+            if let Some(mut o) = open.take() {
+                // (It may be another one that came or went, and this one still there.)
+                if dirty {
+                    // (`leave` sends one too.)
+                    sh.ranges.fetch_add(o.takes_range as u32, Ordering::SeqCst);
+                    let _ = leave(&mut *o.dev);
+                }
+                report(&|s| *s = Status { writes: s.writes, write_errors: s.write_errors, ..Status::default() });
+            }
+        }
+        cmd.ready &= stale != Some(cmd.stamp);
         if open.is_none() && last_try.is_none_or(|t| now - t > Duration::from_secs(2)) {
+            let from_the_start = last_try.is_none() && arrivals == 0;
             last_try = Some(now);
-            match finder.open() {
-                Ok(dev) => {
+            match find() {
+                Ok(mut dev) => {
                     let caps = dev.caps();
                     bevy::log::info!("FFB: opened {}", caps.description);
                     logged.clear();
-                    report(&sh, &|s| {
+                    if from_the_start {
+                        // (An error shows again at the set-up.)
+                        let _ = dev.stop();
+                    }
+                    report(&|s| {
                         s.device = Some((caps.key.clone(), caps.description.clone()));
                         s.peak_nm = caps.peak_nm;
                         s.last_error = None;
+                        s.from_the_start = from_the_start;
+                        s.opened = Some(now);
                     });
-                    open = Some((dev, WriterCore::default()));
+                    let takes_range = caps.range;
+                    open = Some(Open { dev, core: WriterCore::default(), from_the_start, takes_range, wait: None });
                 }
                 Err(FindError::NoHid(e)) => {
                     let msg =
@@ -404,41 +559,62 @@ fn writer(sh: Arc<Shared>) {
                         bevy::log::info!("{msg}");
                         logged = msg;
                     }
-                    report(&sh, &|s| s.last_error = Some(e.clone()));
+                    report(&|s| s.last_error = Some(e.clone()));
                 }
             }
         }
-        if let Some((dev, core)) = open.as_mut() {
-            let age = (now - cmd.stamp).as_secs_f32();
-            let test_t = cmd.test.map(|t0| (now - t0).as_secs_f32());
-            match core.step(dt, &cmd, age, test_t, dev) {
-                Ok(o) => report(&sh, &|s| {
-                    s.force = o.force;
-                    s.testing = o.testing;
-                    if o.wrote {
-                        s.writes += 1;
+        if let Some(o) = open.as_mut() {
+            let cleaned = help.iter().flatten().any(Helper::may_have_cleaned);
+            if (gap > HELD_UP_S || cleaned) && o.core.is_set_up() {
+                o.core = WriterCore::default();
+                o.wait = Some(now + Duration::from_secs_f32(AFTER_HELPER_S));
+            }
+            let waits = o.wait.is_some_and(|t| now < t);
+            // (Told before the wheel is sent anything.)
+            dirty |= cmd.ready && !waits;
+            if dirty && help.is_none() {
+                let h = helper().and_then(Helper::start);
+                if let Err(e) = &h {
+                    bevy::log::warn!("FFB: no helper process ({e}): after a crash the wheel may keep its last force");
+                }
+                help = Some(h.ok());
+            }
+            if let Some(h) = help.iter().flatten().next() {
+                h.alive(dirty);
+            }
+            if !waits {
+                let age = (now - cmd.stamp).as_secs_f32();
+                if o.takes_range && cmd.ready && o.core.sent_range != Some(cmd.range_deg) {
+                    sh.ranges.fetch_add(1, Ordering::SeqCst);
+                }
+                let test_t = cmd.test.map(|t0| (now - t0).as_secs_f32());
+                match o.core.step(dt, &cmd, age, test_t, &mut *o.dev) {
+                    Ok(out) => report(&|s| {
+                        s.force = out.force;
+                        s.testing = out.testing;
+                        if out.wrote {
+                            s.writes += 1;
+                        }
+                    }),
+                    Err(e) => {
+                        bevy::log::warn!("FFB: write failed: {e}; reopening");
+                        report(&|s| {
+                            s.write_errors += 1;
+                            s.last_error = Some(e.clone());
+                            s.device = None;
+                            s.force = 0.0;
+                        });
+                        open = None;
+                        last_try = Some(now);
                     }
-                }),
-                Err(e) => {
-                    bevy::log::warn!("FFB: write failed: {e}; reopening");
-                    report(&sh, &|s| {
-                        s.write_errors += 1;
-                        s.last_error = Some(e.clone());
-                        s.device = None;
-                        s.force = 0.0;
-                    });
-                    open = None;
-                    last_try = Some(now);
                 }
             }
+        } else if let Some(h) = help.iter().flatten().next() {
+            h.alive(dirty);
         }
         std::thread::sleep(Duration::from_millis(if open.is_some() { 2 } else { 20 }));
     }
 }
-
-/// The web build and iOS: no HID access, so no writer.
-#[cfg(any(target_arch = "wasm32", target_os = "ios"))]
-fn writer(_sh: Arc<Shared>) {}
 
 #[cfg(test)]
 mod tests {
@@ -611,6 +787,106 @@ mod tests {
             .collect()
     }
 
+    /// A wheel that may still turn by itself is sent nothing; ready, it gets the whole set-up before any
+    /// force, which grows from nothing; and the same again after each arrival.
+    #[test]
+    fn nothing_before_it_is_ready_then_the_whole_set_up() {
+        let mut dev = Fake::new(2.3);
+        let mut core = WriterCore::default();
+        let not_yet = Command { ready: false, ..on(0.5) };
+        for _ in 0..2 {
+            dev.log.lock().unwrap().calls.clear();
+            let f = run(&mut core, &mut dev, &not_yet, 500, 0.0);
+            assert!(f.iter().all(|f| *f == 0.0));
+            // (Nor the direction test.)
+            core.step(0.002, &not_yet, 0.0, Some(0.5), &mut dev).unwrap();
+            assert_eq!(dev.log.lock().unwrap().calls, []);
+            assert!(!core.is_set_up());
+            let f = run(&mut core, &mut dev, &on(0.5), 50, 0.0);
+            assert_eq!(dev.log.lock().unwrap().calls[..2], [Call::Range(900), Call::Autocentre(false)]);
+            assert!(f[0] < 0.01 && f[49] <= 0.5 * 0.1 + 1e-4, "{f:?}");
+        }
+    }
+
+    /// The thread opens the wheel anew when one was plugged in or out, and one that was there at the
+    /// start gets "no force" at once.
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+    #[test]
+    fn every_arrival_is_opened_and_set_up_anew() {
+        use std::time::Duration;
+        let logs = Arc::new(Mutex::new(Vec::new()));
+        let l = logs.clone();
+        let open = move || {
+            let dev = Fake::new(2.3);
+            l.lock().unwrap().push(dev.log.clone());
+            Ok(Box::new(dev) as Box<dyn FfbDevice>)
+        };
+        let no_helper = || Err(std::io::Error::other("none in this test"));
+        let mut ffb = Ffb::start_with(Box::new(open), no_helper);
+        let calls = |n: usize| {
+            let l = logs.lock().unwrap();
+            l.get(n).map(|x: &Arc<Mutex<crate::ffb::fake::Log>>| x.lock().unwrap().calls.clone())
+        };
+        let until = |what: &str, ok: &dyn Fn() -> bool| {
+            let t0 = Instant::now();
+            while !ok() {
+                assert!(t0.elapsed() < Duration::from_secs(10), "{what}");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        until("opened", &|| calls(0).is_some_and(|c| c == [Call::Stop]));
+        assert!(ffb.status().from_the_start);
+        ffb.send(|c| c.arrivals = 1);
+        until("opened again", &|| calls(1).is_some());
+        std::thread::sleep(Duration::from_millis(50));
+        assert_eq!(calls(1).unwrap(), [], "this one may be turning by itself");
+        assert!(!ffb.status().from_the_start);
+        assert_eq!(ffb.ranges(), 0);
+        ffb.send(|c| (c.ready, c.enabled) = (true, true));
+        until("set up", &|| calls(1).unwrap().starts_with(&[Call::Range(900), Call::Autocentre(false)]));
+        assert_eq!(ffb.ranges(), 1);
+        // Left clean as another one comes: that is a range too.
+        ffb.send(|c| (c.ready, c.arrivals) = (false, 2));
+        until("opened once more", &|| calls(2).is_some());
+        assert_eq!(ffb.ranges(), 2);
+        ffb.shutdown();
+        assert!(calls(1).unwrap().ends_with(&[Call::Stop, Call::Range(LEFT_RANGE_DEG), Call::Autocentre(true)]));
+    }
+
+    /// The game's reading of the wheels knows how many ranges were sent, and of none for a wheel that takes none.
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+    #[test]
+    fn the_ranges_sent_are_counted_for_the_game() {
+        use bevy::prelude::*;
+        use std::time::Duration;
+        for takes_it in [true, false] {
+            let mut dev = Fake::new(2.3);
+            dev.caps.range = takes_it;
+            let log = dev.log.clone();
+            let mut dev = Some(Box::new(dev) as Box<dyn FfbDevice>);
+            let open = move || dev.take().ok_or(FindError::NotFound("only one".into()));
+            let ffb = Ffb::start_with(Box::new(open), || Err(std::io::Error::other("none in this test")));
+            ffb.send(|c| (c.ready, c.enabled) = (true, true));
+            let t0 = std::time::Instant::now();
+            while log.lock().unwrap().calls.len() < 10 {
+                assert!(t0.elapsed() < Duration::from_secs(10));
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            let mut app = App::new();
+            app.insert_resource(crate::ffb::FfbRes { ffb: Some(ffb), ..Default::default() })
+                .init_resource::<crate::wheel::WheelState>()
+                .init_resource::<Time>()
+                .add_message::<bevy::input::gamepad::GamepadConnectionEvent>()
+                .add_message::<bevy::input::gamepad::RawGamepadAxisChangedEvent>()
+                .add_message::<bevy::input::gamepad::RawGamepadButtonChangedEvent>()
+                .add_systems(Update, crate::wheel::track_raw);
+            app.update();
+            let ranges = app.world().resource::<crate::wheel::WheelState>().ranges;
+            // (More than one if this machine held the writer up.)
+            assert_eq!(ranges > 0, takes_it);
+        }
+    }
+
     #[test]
     fn watchdog_zeroes_a_stale_command_then_ramps_in() {
         let mut dev = Fake::new(2.3);
@@ -749,12 +1025,12 @@ mod tests {
             .unwrap()
             .calls
             .contains(&Call::Autocentre(false)));
-        // Quit (the thread calls the same function): stop, then the spring back on.
-        WriterCore::quit(&mut dev);
+        // Quit (the thread calls the same function): stop, the whole range, the spring back on.
+        leave(&mut dev).unwrap();
         let calls = dev.log.lock().unwrap().calls.clone();
         assert_eq!(
-            calls[calls.len() - 2..],
-            [Call::Stop, Call::Autocentre(true)]
+            calls[calls.len() - 3..],
+            [Call::Stop, Call::Range(LEFT_RANGE_DEG), Call::Autocentre(true)]
         );
     }
 

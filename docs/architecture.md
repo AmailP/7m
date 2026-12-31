@@ -272,7 +272,7 @@ flowchart TB
 
     subgraph edge["Platform edges"]
         direction LR
-        ffb["ffb: feel → writer → device<br/>classic_hid: HID reports<br/>(not web, not iOS)"]
+        ffb["ffb: feel → writer → device<br/>helper: a second process, cleans<br/>the wheel after a crash<br/>classic_hid: HID reports<br/>(not web, not iOS)"]
         audio["audio:<br/>synthesised voice"]
         web["web<br/>(wasm32 only)"]
         awake["awake: the screen stays on<br/>while played (keepawake;<br/>macOS, Windows, Linux)"]
@@ -618,6 +618,11 @@ Points that hold the design together:
   (`classic_hid.rs`) or a fake that records what it is sent (`fake.rs`). Feel and writer
   are pure code with `libm` maths, so a recorded torque trace (`ffb/trace.rs`,
   `--ffb-record`, `--ffb-trace`) gives the same forces, bit for bit, on every system.
+- **A controller drives when it has arrived.** `arrival.rs` stands between the connection and everything that reads a device
+  (`WheelState::bound`): a wheel that still turns by itself steers nothing and is sent nothing. The writer opens
+  the wheel anew at each arrival and sets it up from scratch once it is ready.
+- **The wheel is cleaned by who is left.** The writer does it as the game ends; after a crash, a kill or a hang of the writer
+  `ffb/helper.rs` does, the same program as a second process, which knows of the game only through a pipe.
 - **One rendering pipeline, set by rules.** `low`, `medium` and `high` are three sets of
   settings in `assets/quality.json` (`levels.rs`): picture, sky, shadows and what casts
   them, how far each kind of thing is drawn, how far the near detail reaches. No drawing
