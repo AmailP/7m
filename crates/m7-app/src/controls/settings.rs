@@ -305,7 +305,7 @@ impl<S: Copy + Default + PartialEq + 'static> Kind<S> {
 /// `keyboard.json.before-reset-DATE`. Where it is.
 fn copy_aside(file: &Path, text: &str) -> Result<PathBuf, String> {
     let name = file.file_name().unwrap_or_default().to_string_lossy();
-    let name = format!("{name}.before-reset-{}", crate::snapshot::now_stamp().0);
+    let name = format!("{name}.before-reset-{}", crate::clock::now_stamp().0);
     let mut to = file.with_file_name(&name);
     let mut n = 1;
     while crate::store::exists(&to) {

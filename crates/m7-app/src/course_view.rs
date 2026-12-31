@@ -342,7 +342,7 @@ pub fn world_starts(
             (Some(w), Some(runs)) => crate::challenge_list::in_world(w)
                 .into_iter()
                 .filter_map(|(e, m)| {
-                    let place = crate::course_run::place_of(&e)?;
+                    let place = crate::challenge_list::place_of(&e)?;
                     crate::course_run::built(runs, place).then_some((e.id, place, m))
                 })
                 .collect(),

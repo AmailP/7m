@@ -3,7 +3,8 @@
 //! the baked data (buildings and walls) and the physics surface (props, shelter posts).
 
 use crate::meshes::{cylinder, MeshBuilder};
-use crate::road_view::{hash, shade, v3, Tiles};
+use crate::blend::hash;
+use crate::road_view::{shade, v3, Tiles};
 use bevy::prelude::*;
 use m7_scene::shapes::{dir_of, roof_planes, roof_rise, shelter_posts};
 use m7_scene::format::{prop, roof, wall, Building, Prop, Wall, STONE_WALLS};

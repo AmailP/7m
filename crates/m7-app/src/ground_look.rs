@@ -1,6 +1,6 @@
 //! The look of the lot's asphalt and of the training area's grounds, made in code: tones
 //! per vertex on fine grids, the way the real-road scenes colour their ground
-//! (`road_view::hash`, `value_noise`, `shade`, `mix`; no textures, no images), and a few
+//! (`blend::hash`, `blend::mix`, `road_view::value_noise`, `shade`; no textures, no images), and a few
 //! thin pieces laid over them (repair patches, oil stains, tyre marks, stones).
 //!
 //! A flat ground is an indexed grid (`Grid`): one vertex per node, the up normal, the
@@ -17,7 +17,8 @@
 
 use crate::layout::bay_rows;
 use crate::meshes::MeshBuilder;
-use crate::road_view::{hash, mix, shade, smooth01, value_noise, ASPHALT};
+use crate::blend::{hash, mix, smooth01};
+use crate::road_view::{shade, value_noise, ASPHALT};
 use crate::training::{Area, Look, Piece};
 use bevy::asset::RenderAssetUsages;
 use bevy::mesh::{Indices, PrimitiveTopology};

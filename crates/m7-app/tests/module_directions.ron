@@ -6,8 +6,12 @@
     below: [
         // Helpers.
         "aside",
+        "blend",
+        "clock",
         "data_file",
+        "driver_name",
         "drivelog",
+        "numbers",
         "paths",
         "race_route",
         "solar",
@@ -27,6 +31,7 @@
         "courses",
         "feel",
         "field",
+        "ground_mark",
         "incidents",
         "laps",
         "layout",
@@ -66,12 +71,10 @@
     // What those modules name above them, by its module (`main` is main.rs, `bevy` the engine). It was
     // there when the test was written; the list only gets shorter.
     still_named: {
-        "bevy": ["ButtonInput", "DVec3", "Instant", "KeyCode", "Quat", "Res", "ResMut", "Resource", "Vec3", "log"],
+        "bevy": ["ButtonInput", "DVec3", "Instant", "KeyCode", "Quat", "Resource", "Vec3", "log"],
         "car_view": ["DialSource"],
-        "cli": ["Where", "at_coords", "is_the_games", "value"],
+        "cli": ["is_the_games", "value"],
         "control": ["engine_code", "valid_setup_name"],
-        "course_run": ["world_builds"],
-        "effects": ["Mark"],
         "glb": ["axes"],
         "hud": ["refusal_note", "shift_note"],
         "keymap": [
@@ -87,12 +90,9 @@
             "text_label",
         ],
         "lamps": ["Switches"],
-        "main": ["SimRes"],
         "model_contract": ["Contract", "MaterialIs", "PARTS"],
         "models": ["Material", "ModelFile", "Node", "in_use", "own_car", "read", "srgb"],
-        "name_prompt": ["clean_name"],
         "parking": ["Parked", "clear_of_start", "place", "rects_overlap"],
-        "road_view": ["hash", "mix", "smooth01"],
         "selftest": [
             "Checker",
             "DriveStats",
@@ -107,7 +107,6 @@
             "steer_to",
             "trace",
         ],
-        "snapshot": ["local_time", "now_stamp"],
         "vehicles": [
             "Colour",
             "PALETTE",
@@ -121,6 +120,5 @@
             "spec",
         ],
         "wheel": ["Func"],
-        "world_bake": ["CHUNK_LEVEL"],
     },
 )

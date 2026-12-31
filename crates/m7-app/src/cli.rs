@@ -13,6 +13,8 @@
 
 use crate::cars::options;
 use crate::cars::CarKind;
+use crate::landing::at_coords;
+use crate::numbers::{one, several};
 use crate::scene::SceneId;
 
 /// What an option takes after it.
@@ -122,22 +124,14 @@ fn one_of(v: &str, names: &[String], ok: bool) -> Result<(), String> {
     }
 }
 
-// (No trimming: the readers parse the value as it is, so a check that trimmed would pass
-// " 600" and the reader would then ignore it.)
-fn number(v: &str) -> Result<f64, String> {
-    v.parse::<f64>()
-        .ok()
-        .filter(|x| x.is_finite())
-        .ok_or_else(|| format!("'{v}' is not a number"))
-}
 fn positive(v: &str) -> Result<(), String> {
-    match number(v)? {
+    match one(v)? {
         x if x > 0.0 => Ok(()),
         _ => Err(format!("'{v}' is not a number above 0")),
     }
 }
 fn not_negative(v: &str) -> Result<(), String> {
-    match number(v)? {
+    match one(v)? {
         x if x >= 0.0 => Ok(()),
         _ => Err(format!("'{v}' is not a number of 0 or more")),
     }
@@ -150,23 +144,6 @@ fn whole(v: &str) -> Result<(), String> {
     v.parse::<u32>()
         .map(|_| ())
         .map_err(|_| format!("'{v}' is not a whole number of 0 or more"))
-}
-/// `n` numbers separated by commas (any of the counts in `n`; spaces round each are
-/// allowed, as their readers trim them).
-fn numbers(v: &str, n: &[usize]) -> Result<Vec<f64>, String> {
-    let parts: Vec<&str> = v.split(',').collect();
-    let want = n
-        .iter()
-        .map(|k| k.to_string())
-        .collect::<Vec<_>>()
-        .join(" or ");
-    if !n.contains(&parts.len()) {
-        return Err(format!(
-            "'{v}' has {} comma-separated numbers, not {want}",
-            parts.len()
-        ));
-    }
-    parts.iter().map(|p| number(p.trim())).collect()
 }
 
 // --- the names each option accepts, from the code that reads them -----------------------
@@ -278,29 +255,6 @@ pub fn bench_switch_from(v: &str) -> Option<Vec<(f64, Option<crate::quality::Pre
             ))
         })
         .collect()
-}
-
-/// Where a car is put for a point of `--at`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Where {
-    /// In the lane of the nearest road.
-    Lane,
-    /// Of the nearest road that leads through (`Which::Through`), as for a place on the map.
-    Through,
-    /// At the point itself.
-    Free,
-}
-
-/// `--at`'s value as coordinates: `X,Z[,YAW_DEG][,free|,through]` -> (x, z, yaw in degrees if
-/// given, where).
-/// `None`: not coordinates (a name or a station).
-pub fn at_coords(v: &str) -> Option<Result<(f64, f64, Option<f64>, Where), String>> {
-    if !v.contains(',') {
-        return None;
-    }
-    let words = [(",free", Where::Free), (",through", Where::Through)];
-    let (body, put) = words.into_iter().find_map(|(w, p)| Some((v.strip_suffix(w)?, p))).unwrap_or((v, Where::Lane));
-    Some(numbers(body, &[2, 3]).map(|n| (n[0], n[1], n.get(2).copied(), put)))
 }
 
 /// `--at` names: the start points of each scene, from the scene itself (the lot's own list;
@@ -724,7 +678,7 @@ pub static OPTIONS: &[Opt] = &[
         values: none,
         default: "",
         needs: None,
-        check: |v| numbers(v, &[3]).map(|_| ()),
+        check: |v| several(v, &[3]).map(|_| ()),
         example: "--orbit 30,15,8",
     },
     Opt {
@@ -738,7 +692,7 @@ pub static OPTIONS: &[Opt] = &[
         values: none,
         default: "",
         needs: None,
-        check: |v| numbers(v, &[6, 7]).map(|_| ()),
+        check: |v| several(v, &[6, 7]).map(|_| ()),
         example: "--eye 0.2,1.1,-0.35,3,0.9,-0.35,70",
     },
     Opt {
@@ -1519,7 +1473,7 @@ pub static OPTIONS: &[Opt] = &[
         values: none,
         default: "the default, or the wheel's saved one with --ffb-real",
         needs: Some("--ffb-trace"),
-        check: |v| match number(v)? {
+        check: |v| match one(v)? {
             x if (0.0..=crate::ffb::STRENGTH_MAX as f64).contains(&x) => Ok(()),
             _ => Err(format!("between 0 and {}", crate::ffb::STRENGTH_MAX)),
         },
@@ -1984,6 +1938,7 @@ pub fn fail(msg: &str) -> ! {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::landing::Where;
 
     fn args(a: &[&str]) -> Vec<String> {
         std::iter::once("7m")

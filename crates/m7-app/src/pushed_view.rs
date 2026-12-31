@@ -339,7 +339,7 @@ mod tests {
         assert!(parked.len() > 5, "{} parked", parked.len());
         let mut by_chunk: BTreeMap<u64, (m7_scene::s2cell::Cell, Vec<Parked>)> = BTreeMap::new();
         for p in &parked {
-            let c = f.cell(p.c[0], p.c[1], crate::world_bake::CHUNK_LEVEL);
+            let c = f.cell(p.c[0], p.c[1], crate::world_bricks::CHUNK_LEVEL);
             by_chunk.entry(c.id()).or_insert((c, Vec::new())).1.push(p.clone());
         }
         let mut took = 0.0;

@@ -67,7 +67,7 @@ pub struct SimCar {
     /// The parts each car keeps from one choice of it to the next (`cars::options::Holder::Kept`:
     /// the cup hatchback's tyres and engine). While a car that keeps parts is driven they
     /// follow what is fitted, however that changed (`apply_params`, `set_engine`), and a
-    /// change is marked for saving (`cars::options::save_on_change`).
+    /// change is marked for saving (`cars::options::save_changed`).
     pub kept: crate::cars::options::KeptParts,
     /// Its lamp switches (they are no part of its motion; kept across a car change).
     pub lamps: crate::lamps::Switches,

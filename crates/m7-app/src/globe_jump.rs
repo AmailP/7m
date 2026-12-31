@@ -158,7 +158,7 @@ pub fn next_stop(sim: &crate::sim::Sim) -> Option<Stop> {
     let last = went.map(|g| g.0.clone()).or(start);
     let car = sim.ground_place();
     // (in the car's own area: another's metres are its own)
-    let far = |s: &(String, String, String)| crate::cli::at_coords(&s.0).filter(|_| s.1 == w.area).and_then(Result::ok).map_or(f64::INFINITY, |(x, z, ..)| (x - car[0]).hypot(z - car[1]));
+    let far = |s: &(String, String, String)| crate::landing::at_coords(&s.0).filter(|_| s.1 == w.area).and_then(Result::ok).map_or(f64::INFINITY, |(x, z, ..)| (x - car[0]).hypot(z - car[1]));
     let near = || (0..stops.len()).filter(|&k| far(&stops[k]).is_finite()).min_by(|&a, &b| far(&stops[a]).total_cmp(&far(&stops[b])));
     let here = stops.iter().position(|s| Some(&s.0) == last.as_ref()).or_else(near);
     if stops.is_empty() {

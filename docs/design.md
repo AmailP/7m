@@ -1913,7 +1913,7 @@ Tuning to meet a test changes physical parameters, never adds fudge factors.
   car is its body with its glass drawn opaque and dark, in the body mesh
   (`parking::append_low`), as on the road scenes.
 - **The ground's look** (`ground_look`) is made in code from the road scenes' tools
-  (`road_view::hash`, `value_noise`, vertex colours): no textures or pictures. The lot's
+  (`blend::hash`, `road_view::value_noise`, vertex colours): no textures or pictures. The lot's
   asphalt is an indexed grid of nodes every 0.75 m (every 0.15 m across the straight
   wheel paths), tones from value noise at 26, 6.5, 1.7 and 0.75 m (each layer's lattice
   turned by its own angle, so no blot lines up with the axes); bays bleached towards

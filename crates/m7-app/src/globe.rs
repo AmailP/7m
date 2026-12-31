@@ -335,7 +335,7 @@ impl GlobeWorld {
     }
 
     fn builds(&self, e: &crate::challenge_list::Entry) -> bool {
-        crate::course_run::place_of(e).is_some_and(|p| self.runs.contains(&p))
+        crate::challenge_list::place_of(e).is_some_and(|p| self.runs.contains(&p))
     }
 }
 

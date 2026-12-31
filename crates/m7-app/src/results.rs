@@ -7,7 +7,7 @@ pub fn today() -> Option<String> {
         .duration_since(std::time::UNIX_EPOCH)
         .ok()?
         .as_secs() as i64;
-    Some(crate::snapshot::local_time(secs).1.get(..10)?.to_string())
+    Some(crate::clock::local_time(secs).1.get(..10)?.to_string())
 }
 
 /// Today's local date, "YYYY-MM-DD", from the browser's clock.

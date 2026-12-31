@@ -13,6 +13,7 @@ mod autodrive;
 #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
 mod awake;
 mod bench;
+mod blend;
 mod brick_pictures;
 #[cfg(test)]
 mod browser_tests;
@@ -31,6 +32,7 @@ mod choice;
 mod circuit;
 mod circuit_view;
 mod cli;
+mod clock;
 mod cones;
 mod contact;
 mod course_map;
@@ -135,6 +137,7 @@ mod headless;
 mod help;
 mod hud;
 mod dash;
+mod driver_name;
 mod instruments;
 #[cfg(test)]
 mod impact_tests;
@@ -197,6 +200,7 @@ mod results_demo;
 mod rail_tests;
 mod rails_view;
 mod esc;
+mod ground_mark;
 mod records_pane;
 mod region_ground;
 mod region_trees;
@@ -209,6 +213,7 @@ mod place;
 mod made;
 #[cfg(test)]
 mod made_run;
+mod numbers;
 mod opening_roof;
 mod road_board;
 mod race_draft;

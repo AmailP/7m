@@ -11,7 +11,8 @@
 use crate::area_look::AreaLook;
 use crate::road_view::{self, CHUNK};
 use crate::scene::RoadScene;
-use crate::world_bake::{self, CHUNK_LEVEL, FAR_CELL, MID_CELL, MID_LEVEL};
+use crate::world_bricks::CHUNK_LEVEL;
+use crate::world_bake::{self, FAR_CELL, MID_CELL, MID_LEVEL};
 use crate::world_bricks::{Bricks, BRICK_LEVEL};
 use crate::world_store::{dist_to, retry_wait, RETRY_EVERY};
 use bevy::platform::time::Instant;
