@@ -11,7 +11,8 @@ use crate::glb::{self, axes};
 use crate::meshes::MeshBuilder;
 use crate::model_contract::{self as contract, WHEELS};
 use crate::models::Pieces;
-use crate::vehicles::{self, VehicleKind, PALETTE};
+use crate::vehicle_kinds::{self, VehicleKind, PALETTE};
+use crate::vehicles;
 use bevy::prelude::*;
 use std::collections::{HashMap, HashSet};
 
@@ -396,7 +397,7 @@ fn parked_whole(kind: VehicleKind, colour: usize) -> Model {
         part("glass", &vm.glass, true, Vec3::ZERO, None),
     ];
     let whole = vehicles::build(kind, colour).body;
-    for (name, centre) in WHEELS.iter().zip(vehicles::spec(kind).wheel_centres()) {
+    for (name, centre) in WHEELS.iter().zip(vehicle_kinds::spec(kind).wheel_centres()) {
         let side = centre.z.signum();
         let wheel = vehicles::wheel_part(kind, paint, side);
         let follows = repainted(&wheel, colour, |c| {
@@ -686,7 +687,7 @@ mod tests {
             assert_eq!(names[1..7], want, "{}", kind.name());
             let more = &names[7..];
             assert!(more.iter().all(|n| contract::attachment(n)), "{more:?}");
-            for (n, c) in WHEELS.iter().zip(vehicles::spec(kind).wheel_centres()) {
+            for (n, c) in WHEELS.iter().zip(vehicle_kinds::spec(kind).wheel_centres()) {
                 assert_eq!(named(&nodes, n).at.translation, c, "{n}");
             }
             let mut body: Vec<Triangle> = nodes

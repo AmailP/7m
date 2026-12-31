@@ -547,7 +547,7 @@ fn what_each_car_draws() {
     );
 
     let (kind, name) = (CarKind::Paciosa, "dark_green");
-    let paint = crate::vehicles::palette_index(name).unwrap();
+    let paint = crate::vehicle_kinds::palette_index(name).unwrap();
     assert_ne!(kind.paint(), paint, "a second paint");
     let mut app = painted(kind, Some(paint));
     row(

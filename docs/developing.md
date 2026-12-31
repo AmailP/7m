@@ -1574,7 +1574,7 @@ them as a run does, as a car's contact outline is measured from its model: repla
 a tried model with the same `--models`. `--selftest` reads the game's own model files first, as a
 start does (its `models:` line, near the end), and drives with their outlines, whatever `--models`
 or `M7_MODELS` says; a package whose files are refused fails it. The
-colliders and the wheels' places come from the kind's figures (`vehicles::spec`), not from the file.
+colliders and the wheels' places come from the kind's figures (`vehicle_kinds::spec`), not from the file.
 The code is `crates/m7-app/src/models.rs`; the names are `model_contract.rs`'s, which the export
 uses too.
 

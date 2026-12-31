@@ -1,5 +1,5 @@
 //! Parked vehicles in the real-road scenes: the period city cars, vans, saloons,
-//! hatchbacks and sports saloons of `vehicles` left at the kerb in the villages and towns,
+//! hatchbacks and sports saloons of `vehicle_kinds` left at the kerb in the villages and towns,
 //! on a few squares and quays, and one at a time in lay-bys along the open road; and a few
 //! hatchback 4x4s at the kerb of village streets.
 //!
@@ -21,24 +21,17 @@
 //!
 //! The result is kept with the brick: for the pictures (`RoadScene::parked`) and, from the same list,
 //! for the contact (`Parked::record`, in the scene's `world.parked`), so a car meets each vehicle where
-//! it is drawn. The chunk builder draws the vehicles whose centre lies in its chunk (`draw`: merged into the chunk's vehicle body and
-//! glass meshes, or on `low` both in the buildings' mesh with the glass opaque).
+//! it is drawn (`parking_view`).
 
 use crate::blend::hash;
-use crate::road_view::Tiles;
-use crate::scene::RoadScene;
-use crate::vehicles::{self, VehicleKind, PALETTE};
-use bevy::prelude::*;
+use crate::scene::{bbox2, water_level};
+use crate::vehicle_kinds::{self, VehicleKind};
+use bevy::prelude::{Quat, Vec3};
 use m7_scene::format::{prop, roof, Cover, RoadKind};
 use m7_scene::terrain::{shoulder, Surface};
 use m7_scene::{Scene, SceneTerrain};
 use std::collections::HashMap;
 use std::f64::consts::PI;
-
-/// Mesh layer of the vehicles' painted bodies (its own draw group and material).
-pub(crate) const LAYER_VEHICLES: u8 = 15;
-/// Mesh layer of the vehicles' glass.
-pub(crate) const LAYER_VEHICLE_GLASS: u8 = 16;
 
 /// Steepest ground a vehicle is left on (grade along and across combined).
 pub const MAX_GRADE: f64 = 0.12;
@@ -246,7 +239,7 @@ struct Ctx<'a> {
 
 impl<'a> Ctx<'a> {
     fn new(scene: &'a Scene, t: &'a SceneTerrain) -> Ctx<'a> {
-        let kinds = vehicles::at_the_roadside();
+        let kinds = vehicle_kinds::at_the_roadside();
         let mut cx = Ctx {
             scene,
             t,
@@ -289,7 +282,7 @@ impl<'a> Ctx<'a> {
             for i in 0..n {
                 add(&mut cx, bd.pts[i], bd.pts[(i + 1) % n], 0.15);
             }
-            let bb = crate::road_view::bbox2(bd.pts.iter().copied());
+            let bb = bbox2(bd.pts.iter().copied());
             let (c0, c1) = (cell(bb[0], bb[2]), cell(bb[1], bb[3]));
             for i in c0.0..=c1.0 {
                 for kk in c0.1..=c1.1 {
@@ -355,7 +348,7 @@ impl<'a> Ctx<'a> {
         }
         for l in &self.scene.railway {
             let pts: Vec<[f64; 2]> = l.pts.iter().map(|p| [p[0], p[2]]).collect();
-            let bb = crate::road_view::bbox2(pts.iter().copied());
+            let bb = bbox2(pts.iter().copied());
             if c[0] > bb[0] - 10.0
                 && c[0] < bb[1] + 10.0
                 && c[1] > bb[2] - 10.0
@@ -379,7 +372,7 @@ impl<'a> Ctx<'a> {
             if pts.is_empty() {
                 continue;
             }
-            let bb = crate::road_view::bbox2(pts.iter().copied());
+            let bb = bbox2(pts.iter().copied());
             if c[0] < bb[0] - 12.0
                 || c[0] > bb[1] + 12.0
                 || c[1] < bb[2] - 12.0
@@ -483,7 +476,7 @@ impl<'a> Ctx<'a> {
         if pitch.abs() > MAX_TILT || roll.abs() > MAX_TILT {
             return None;
         }
-        if pose.3 < crate::road_view::water_level(t, c[0], c[1]) + 0.4 {
+        if pose.3 < water_level(t, c[0], c[1]) + 0.4 {
             return None;
         }
         let plane = pose.4;
@@ -553,7 +546,7 @@ impl<'a> Ctx<'a> {
     /// long kinds; with the game's own, what ends up parked is about 35 % city cars, 20 % saloons,
     /// 20 % hatchbacks, 10 % sports saloons and 15 % vans.
     fn pick(&self, r: &mut impl FnMut() -> f64) -> Option<(VehicleKind, usize)> {
-        let kind = vehicles::drawn(&self.kinds, r())?;
+        let kind = vehicle_kinds::drawn(&self.kinds, r())?;
         let n = kind.colours();
         Some((kind, ((r() * n as f64) as usize).min(n - 1)))
     }
@@ -770,7 +763,7 @@ fn wheel_pose(
     let right = Vec3::new(r[0] as f32, cross as f32, r[1] as f32).normalize();
     let up = right.cross(fwd).normalize();
     let right = fwd.cross(up).normalize();
-    let rot = Quat::from_mat3(&Mat3::from_cols(fwd, up, right));
+    let rot = Quat::from_rotation_axes(fwd, up, right);
     let lowest = fl.min(fr).min(rl).min(rr);
     let plane = move |x: f64, z: f64| {
         let (dx, dz) = (x - c[0], z - c[1]);
@@ -890,7 +883,7 @@ pub fn place(scene: &Scene, t: &SceneTerrain) -> Vec<Parked> {
     let mut bcells: HashMap<(i32, i32), Vec<[f64; 2]>> = HashMap::new();
     for bd in &scene.buildings {
         if bd.pts.len() >= 3 && !matches!(bd.roof, roof::ROCK | roof::NONE) {
-            let c = crate::structures_view::centre(&bd.pts);
+            let c = m7_scene::ground::centre(&bd.pts);
             bcells.entry(cell(c[0], c[1])).or_default().push(c);
         }
     }
@@ -1019,83 +1012,6 @@ fn squares_pass(cx: &mut Ctx, built_up: &dyn Fn([f64; 2]) -> bool) {
                 break;
             }
         }
-    }
-}
-
-/// The mesh of a vehicle of `kind` in palette colour `colour`, in its local frame (every kind's in
-/// every colour is built once).
-pub(crate) fn mesh(kind: VehicleKind, colour: usize) -> &'static vehicles::VehicleMesh {
-    static M: std::sync::OnceLock<Vec<vehicles::VehicleMesh>> = std::sync::OnceLock::new();
-    let all = M.get_or_init(|| {
-        VehicleKind::read()
-            .flat_map(|k| (0..PALETTE.len()).map(move |c| vehicles::build(k, c)))
-            .collect()
-    });
-    &all[kind.index() * PALETTE.len() + colour % PALETTE.len()]
-}
-
-/// A vehicle as `low` draws it: its body and its glass, in `vehicles::LOW_GLASS`, both into
-/// one opaque mesh.
-pub(crate) fn append_low(
-    dst: &mut crate::meshes::MeshBuilder,
-    vm: &vehicles::VehicleMesh,
-    pos: Vec3,
-    rot: Quat,
-) {
-    append(dst, &vm.body, pos, rot);
-    let n = dst.col.len();
-    append(dst, &vm.glass, pos, rot);
-    dst.col[n..].fill(vehicles::LOW_GLASS);
-}
-
-/// `src` turned by `rot` and moved to `pos`, appended to `dst`.
-pub(crate) fn append(
-    dst: &mut crate::meshes::MeshBuilder,
-    src: &crate::meshes::MeshBuilder,
-    pos: Vec3,
-    rot: Quat,
-) {
-    dst.pos.extend(
-        src.pos
-            .iter()
-            .map(|p| (rot * Vec3::from(*p) + pos).to_array()),
-    );
-    dst.nor
-        .extend(src.nor.iter().map(|n| (rot * Vec3::from(*n)).to_array()));
-    dst.col.extend(src.col.iter().copied());
-}
-
-/// Draw the parked vehicles standing in the chunk `tiles` keeps: their bodies and glass
-/// merged into the chunk's two vehicle layers; on `low` (`road_view::low_geometry`) the body
-/// and its glass, opaque, in the buildings' layer instead (`append_low`: no draw call of
-/// their own; `low` draws every opaque material flat, so the paint's and the glass's own
-/// materials would add nothing there).
-pub(crate) fn draw(tiles: &mut Tiles, road: &RoadScene) {
-    let low = crate::road_view::low_geometry();
-    for p in &road.parked {
-        if !tiles.near(p.c[0], p.c[1], 0.0) {
-            continue;
-        }
-        // (from the thread's build origin, as the chunk's other meshes)
-        let pos = crate::road_view::v3(p.pos[0], p.pos[1], p.pos[2]);
-        if low {
-            let b = tiles.at(p.c[0], p.c[1], crate::scenery_view::LAYER_BUILDINGS);
-            append_low(b, mesh(p.kind, p.colour), pos, p.rot);
-            continue;
-        }
-        let vm = mesh(p.kind, p.colour);
-        append(
-            tiles.at(p.c[0], p.c[1], LAYER_VEHICLES),
-            &vm.body,
-            pos,
-            p.rot,
-        );
-        append(
-            tiles.at(p.c[0], p.c[1], LAYER_VEHICLE_GLASS),
-            &vm.glass,
-            pos,
-            p.rot,
-        );
     }
 }
 
@@ -1432,7 +1348,7 @@ pub(crate) mod tests {
         assert!(!parked.is_empty(), "nothing parked there");
         for p in parked {
             assert!(w.read_round(p.c, &mut sim.layout), "no ground at {:?}", p.c);
-            let want = bits(&crate::vehicles::obstacle(p.kind, p.c, p.yaw));
+            let want = bits(&crate::vehicle_kinds::obstacle(p.kind, p.c, p.yaw));
             assert!(sim.layout.obstacles.iter().any(|o| bits(o) == want), "{:?} at {:?} is not solid", p.kind, p.c);
         }
     }
@@ -1484,7 +1400,7 @@ pub(crate) mod tests {
         assert!(!near.is_empty(), "nothing parked near the side");
         let solid = |sim: &crate::sim::Sim, when: &str| {
             for p in &near {
-                let want = bits(&crate::vehicles::obstacle(p.kind, p.c, p.yaw));
+                let want = bits(&crate::vehicle_kinds::obstacle(p.kind, p.c, p.yaw));
                 let n = sim.layout.obstacles.iter().filter(|o| bits(o) == want).count();
                 assert_eq!(n, 1, "{:?} at {:?}, {when}", p.kind, p.c);
             }

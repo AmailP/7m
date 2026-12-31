@@ -24,7 +24,8 @@ use crate::meshes::MeshBuilder;
 use crate::model_car::DrivenCar;
 use crate::model_contract::{self as contract, Contract, MaterialIs, ParkedPart};
 use crate::model_files;
-use crate::vehicles::{self, VehicleKind, VehicleMesh, PALETTE};
+use crate::vehicle_kinds::{self, VehicleKind, PALETTE};
+use crate::vehicles::{self, VehicleMesh};
 use bevy::prelude::*;
 use gltf::accessor::{DataType, Dimensions};
 use gltf::Semantic;
@@ -828,7 +829,7 @@ fn kinds_wheels_off(kind: VehicleKind, f: &ModelFile) -> Vec<String> {
     let mut bad = Vec::new();
     for (name, want) in contract::WHEELS
         .iter()
-        .zip(vehicles::spec(kind).wheel_centres())
+        .zip(vehicle_kinds::spec(kind).wheel_centres())
     {
         let Some(n) = f.node(name) else { continue };
         let off = (n.at.translation - want).abs();
@@ -849,7 +850,7 @@ fn kinds_wheels_off(kind: VehicleKind, f: &ModelFile) -> Vec<String> {
 /// frame's.)
 fn frame_off(kind: VehicleKind, wheels: [Vec3; 4]) -> Option<String> {
     let its = crate::model_car::middle(wheels);
-    let want = crate::model_car::middle(vehicles::spec(kind).wheel_centres());
+    let want = crate::model_car::middle(vehicle_kinds::spec(kind).wheel_centres());
     let off = (its - want).abs();
     // (Written so that a figure that is no number is off too.)
     let near = off.x <= WHEEL_OFF && off.y <= WHEEL_OFF;
@@ -1176,7 +1177,7 @@ impl Parked {
     /// inside the body is looked for by its size (`MIRROR`) only in a file without mirror
     /// nodes.
     fn unlike(&self, kind: VehicleKind, f: &ModelFile) -> Option<String> {
-        let sp = vehicles::spec(kind);
+        let sp = vehicle_kinds::spec(kind);
         let bounds = |points: &mut dyn Iterator<Item = Vec3>| {
             points.fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |(lo, hi), p| {
                 (lo.min(p), hi.max(p))
@@ -3093,7 +3094,7 @@ pub(crate) mod tests {
         assert_eq!(corners(&p), corners(&parked_file(kind, 0)) + 3 * 12);
         let said = says(kind, &|s| strip(s, 0.3));
         assert!(!said.contains("figures"), "{said}");
-        let half = vehicles::spec(kind).width / 2.0 + 0.2;
+        let half = vehicle_kinds::spec(kind).width / 2.0 + 0.2;
         let mut s = parked_scene(kind, 0);
         strip(&mut s, half);
         let f = read("t.glb", &glb::write(&s), &contract::parked(kind)).unwrap();

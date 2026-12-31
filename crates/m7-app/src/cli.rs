@@ -194,7 +194,7 @@ fn view_counts() -> Vec<String> {
     (1..=crate::views::MAX).map(|n| n.to_string()).collect()
 }
 fn vehicle_names() -> Vec<String> {
-    crate::vehicles::VehicleKind::all()
+    crate::vehicle_kinds::VehicleKind::all()
         .map(|k| k.name().to_string())
         .collect()
 }
@@ -1556,7 +1556,7 @@ fn an_example_car() -> &'static str {
 /// A text of `OPTIONS` with this run's cars in it: `{first}` the car driven where none is chosen,
 /// `{car}` a car's key, `{parked}` a parked vehicle's.
 fn filled(text: &str) -> String {
-    let parked = crate::vehicles::VehicleKind::all().next().map_or("KIND", |k| k.name());
+    let parked = crate::vehicle_kinds::VehicleKind::all().next().map_or("KIND", |k| k.name());
     text.replace("{first}", CarKind::default().label())
         .replace("{car}", an_example_car())
         .replace("{parked}", parked)

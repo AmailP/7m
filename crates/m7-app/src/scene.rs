@@ -168,6 +168,33 @@ pub fn lane_offset(s: &m7_scene::RoadSample) -> f64 {
     m7_scene::shapes::lane_offset(s)
 }
 
+/// The bounding box [x0, x1, z0, z1] of 2-D points.
+pub(crate) fn bbox2(pts: impl Iterator<Item = [f64; 2]>) -> [f64; 4] {
+    pts.fold(
+        [
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+        ],
+        |b, p| {
+            [
+                b[0].min(p[0]),
+                b[1].max(p[0]),
+                b[2].min(p[1]),
+                b[3].max(p[1]),
+            ]
+        },
+    )
+}
+
+/// The level of the water a point is by: the lake or reservoir within
+/// `m7_scene::terrain::WATER_SHORE` of it, else the sea (far below everything in a scene
+/// with none).
+pub(crate) fn water_level(t: &SceneTerrain, x: f64, z: f64) -> f64 {
+    t.water_near(x, z).unwrap_or(t.sea_level())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

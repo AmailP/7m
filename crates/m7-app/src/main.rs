@@ -187,6 +187,7 @@ mod overrides;
 #[cfg(not(target_arch = "wasm32"))]
 mod overrides_watch;
 mod parking;
+mod parking_view;
 mod paths;
 mod picture;
 mod placed;
@@ -275,6 +276,7 @@ mod touch_menu;
 mod touch_view;
 mod try_card;
 mod tuning;
+mod vehicle_kinds;
 mod vehicles;
 mod view_place;
 mod views;

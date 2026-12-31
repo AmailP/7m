@@ -499,7 +499,7 @@ pub fn wp3(p: &Point3<f64>) -> Vec3 {
 pub(crate) struct DrawnAs {
     /// The cars that come from files (`--models`).
     pub(crate) files: Option<&'static crate::models::Registry>,
-    /// Another paint (`vehicles::PALETTE`) than its option's, the option left alone.
+    /// Another paint (`vehicle_kinds::PALETTE`) than its option's, the option left alone.
     pub(crate) paint: Option<usize>,
 }
 
@@ -1931,7 +1931,7 @@ mod tests {
             let sim = &w.resource::<SimRes>().0;
             let pose = sim.cars[0].car.chassis_pose();
             let phys = (0..4).map(|i| p3(&pose.inverse_transform_point(&Point3::from(sim.cars[0].car.wheel_pose(i).translation.vector)))).sum::<Vec3>() / 4.0;
-            let model = crate::vehicles::spec(crate::vehicles::VehicleKind::Peperina).wheel_centres().iter().sum::<Vec3>() / 4.0;
+            let model = crate::vehicle_kinds::spec(crate::vehicle_kinds::VehicleKind::Peperina).wheel_centres().iter().sum::<Vec3>() / 4.0;
             let want = phys - model;
             let o = own_frame_of(w);
             assert!(off.distance(o) < 1e-5 && o.z == 0.0, "{off:?} {o:?}");
@@ -2111,7 +2111,7 @@ mod tests {
                 })
                 .sum::<Vec3>()
                 / 4.0;
-            let model = crate::vehicles::spec(crate::vehicles::VehicleKind::Bus)
+            let model = crate::vehicle_kinds::spec(crate::vehicle_kinds::VehicleKind::Bus)
                 .wheel_centres()
                 .iter()
                 .sum::<Vec3>()
@@ -2284,7 +2284,7 @@ mod tests {
             let sim = &w.resource::<SimRes>().0;
             let pose = sim.cars[0].car.chassis_pose();
             let phys = (0..4).map(|i| p3(&pose.inverse_transform_point(&Point3::from(sim.cars[0].car.wheel_pose(i).translation.vector)))).sum::<Vec3>() / 4.0;
-            let model = crate::vehicles::spec(crate::vehicles::VehicleKind::Paciosa).wheel_centres().iter().sum::<Vec3>() / 4.0;
+            let model = crate::vehicle_kinds::spec(crate::vehicle_kinds::VehicleKind::Paciosa).wheel_centres().iter().sum::<Vec3>() / 4.0;
             let want = phys - model;
             let o = own_frame_of(w);
             assert!(off.distance(o) < 1e-5 && o.z == 0.0, "{off:?} {o:?}");

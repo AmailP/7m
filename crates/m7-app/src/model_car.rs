@@ -1375,7 +1375,7 @@ mod tests {
     use crate::models::{tests::a_box, tests::same, Parked, Registry};
     use crate::rewind::ch;
     use crate::sim::Sim;
-    use crate::vehicles::VehicleKind;
+    use crate::vehicle_kinds::VehicleKind;
     use crate::views::{Follows, ViewId};
     use crate::SimRes;
     use bevy::camera::visibility::RenderLayers;
