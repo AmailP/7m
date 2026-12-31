@@ -85,9 +85,12 @@ dark slit. The trial had such slits where chunks meet. So:
 
 - **A skirt under a pushed edge hangs behind the deepest that a row goes in**, not from the edge as it was.
 - **Between two pieces of one resolution** both have the same pushed edge, point for point, so there is no crack to hide.
-- **The cut into chunks keeps upright faces.** It drops what has no area seen from above; a pushed face can stand upright.
 
-The first is read from the code and the trial's pictures, not proven yet: a test holds that no skirt stands before a face.
+The first was the cause: a test looks at a made-up cliff of 83 degrees from three sides, met the skirts before the change and meets
+none after it (`no_skirt_stands_before_a_face`). At 75 degrees no bed overhangs enough to show one. The skirts between pieces need
+nothing more: where resolutions meet nothing is pushed. The cut into chunks drops what has next to no area seen from above (under a
+billionth of a square metre), which a pushed face could have if it stood upright to the last digit; the same test finds nothing
+missing, so the cut is as it was.
 
 ## Seen only
 

@@ -4221,7 +4221,7 @@ reach of the side roads).
   - *Near and mid bricks (`place`, `choice`).* A level whose near detail has a reach (`near` in
     `assets/quality.json`: 50 m on `low`, none on medium and high, which are near everywhere)
     draws everything within it as `high` does: the ground, the roads and paving, walls,
-    buildings, trees. Beyond it is in the mid detail, and past the loaded chunks the far field.
+    buildings, trees; but for the beds of steep rock, which would come and go at 50 m from the car along a cliff. Beyond it is in the mid detail, and past the loaded chunks the far field.
     A chunk near a car is cut in 4 by 4 bricks of 64 m (S2 cells of level 17 in the world scene),
     each built near and mid; each thing stands in one brick, the same in both. A view draws a
     brick near while any of it is within the reach of the car it follows, and until 16 m
@@ -6057,6 +6057,27 @@ A place's file in a set's `overrides/` may give the ground its colours in an are
 - *A colour saved while the game runs* (`how_long_a_saved_colour_takes`, the same day and machine, one run, the car standing at Arco) shows under the car after 0.9 s on `low` and 1.6 s on `high`, on all of the near
   ground after 6.2 and 4.6 s, and from far after 1.3 s, with up to a second more until the change is seen. Until then the old colour stays: nothing shown goes before its
   successor is there.
+
+### The beds of steep rock
+
+Ground steeper than 60 degrees is drawn in beds, all of the look from 68 (`rock_faces.rs`; the settings an area may give are in
+[developing.md](developing.md#the-beds-of-steep-rock), the reasons in [the note](superpowers/specs/2026-12-31-rock-faces-design.md)). Drawing alone: what a car
+drives on, where trees and landmarks stand and what the join does are as they were.
+
+- *Rows.* A steep triangle is cut where the beds' lines cross it. A bed is a face and the ledge over it. A line's height is worked out at each node from the
+  node's place alone and runs straight between two, so every triangle, chunk and brick that shares an edge cuts it at the same points.
+- *The lines* wander by some 8 m along a face, lie aslant where an area says so, pinch out here and there, and are jittered up and down in small teeth and in
+  blocks some 9 m wide. How far is held at knots of height three times its size apart, so that no line passes another.
+- *The push.* A row stands up to 0.72 m out of the ground or in it: a bed leans out to its top, its ledge goes back in. None where the ground's triangles would
+  part: at a node where pieces of different resolution meet, by a wall that cuts them, near a tunnel's mouth, and where the beds of two areas meet. Within 2 m of a
+  road's formation there is no rock, from 5 m on all of it.
+- *Tones*: pale, ochre and grey laid over the ground's own colour, darker ledges, streaks down the face. Each is a share of the steep ground's colour there (`steep` of an area, else
+  the code's), so brown rock has brown beds; over the Busa's they are the photographs' own.
+- *Skirts.* Under a pushed edge a skirt hangs 1.5 m inside the rock, farther than from the outmost row to the inmost. Hung from the edge it stood before the beds
+  pushed in below it, a dark slit up the face at the chunks' borders. Between two pieces of one resolution there is none: both end on the same points.
+- *Where*: in the full ground of `medium` and `high`. On `low` nothing, round the car neither (above, "Near and mid bricks"). From far the ground is as it was.
+- *Every figure is by eye*, from two photographs of the contributor's of December 2026: the cliff over Linfano seen from the road, and the castle rock seen from the
+  river. No photograph is in the repository.
 
 ### The kind of ground by area
 

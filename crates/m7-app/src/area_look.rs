@@ -294,12 +294,15 @@ impl AreaLook {
         Some(a.grid.stands(&a.outline, square, p))
     }
 
-    /// The beds of steep rock at the place (x, z) of the frame: those of the smallest area that holds it and has some, whole
-    /// up to its outline, else those of everywhere.
-    #[cfg_attr(not(test), allow(dead_code))] // (the ground is drawn in them by the change after this one)
-    pub fn beds(&self, p: P2) -> Beds {
-        let mut mine = self.all.iter().rev().filter_map(|a| Some((a, a.beds?)));
-        mine.find(|(a, _)| self.stands(a, p).is_some_and(|s| s.0)).map_or(Beds::default(), |(_, b)| b)
+    /// The number of the area whose beds the steep rock at the place (x, z) of the frame has: the smallest that holds it and gives
+    /// some, up to its outline. None: the beds of everywhere.
+    pub fn bedded(&self, p: P2) -> Option<usize> {
+        self.all.iter().rposition(|a| a.beds.is_some() && self.stands(a, p).is_some_and(|s| s.0))
+    }
+
+    /// By the area's number, its beds and the place that their slant is measured from, its outline's first corner.
+    pub fn beds(&self) -> impl Iterator<Item = Option<(Beds, P2)>> + '_ {
+        self.all.iter().map(|a| Some((a.beds?, a.outline[0])))
     }
 
     /// The areas that hold the place (x, z) of the frame and have colours, and how much of each.
@@ -454,6 +457,11 @@ pub(crate) mod tests {
         entry(label, "", 40.0, &square([0.0; 2], half)).replace("colours: {  }", &format!("beds: (slant_deg: {slant_deg:?})"))
     }
 
+    /// How far the beds of a place lie aslant [deg]; 0 where no area gives them.
+    fn slant(look: &AreaLook, p: P2) -> f64 {
+        look.bedded(p).map_or(0.0, |n| look.beds().nth(n).flatten().expect("an area with beds").0.slant_deg)
+    }
+
     #[test]
     fn the_smallest_area_with_beds_has_the_word() {
         let (large, small) = (bedded("large", 10.0, 100.0), bedded("small", 20.0, 50.0));
@@ -461,10 +469,10 @@ pub(crate) mod tests {
         let m = middle(cell());
         for all in [[&large, &small, &red], [&red, &small, &large]] {
             let look = here(&[("a.ron", text(&all.map(String::clone)))]);
-            let slant = |x: f64| look.beds([m[0] + x, m[1]]).slant_deg;
+            let slant = |x: f64| slant(&look, [m[0] + x, m[1]]);
             // (under the red area, which gives none; in the small one; in the large one; outside all)
             assert_eq!([0.0, 40.0, 75.0, 101.0].map(slant), [20.0, 20.0, 10.0, 0.0]);
-            assert_eq!(look.beds([m[0] + 5000.0, m[1]]), placed::Beds::default());
+            assert!(look.bedded([m[0] + 5000.0, m[1]]).is_none());
         }
     }
 
@@ -472,8 +480,8 @@ pub(crate) mod tests {
     fn beds_do_not_fade_and_give_no_colour() {
         let look = here(&[("a.ron", text(&[bedded("one", 10.0, 100.0)]))]);
         let m = middle(cell());
-        for (d, slant) in [(0.01, 10.0), (20.0, 10.0), (-0.01, 0.0)] {
-            assert_eq!(look.beds([m[0] - 100.0 + d, m[1]]).slant_deg, slant, "{d} m inside");
+        for (d, want) in [(0.01, 10.0), (20.0, 10.0), (-0.01, 0.0)] {
+            assert_eq!(slant(&look, [m[0] - 100.0 + d, m[1]]), want, "{d} m inside");
         }
         let t = look.at(m);
         assert!(t.is_none() && t.colour(Tone::Rock, CODE) == CODE);

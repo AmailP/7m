@@ -2177,8 +2177,8 @@ refuses a places' file with a `look` whole, so an area's look is best a file of 
 #### The beds of steep rock
 
 `beds: (slant_deg: 33.0, falls_to_deg: 261.0)` in an entry of `look` sets how steep rock is drawn inside its outline
-([the note](superpowers/specs/2026-12-31-rock-faces-design.md)). **They are read, checked and read again as the colours are, and
-not drawn yet.** What is left out is as everywhere:
+([the note](superpowers/specs/2026-12-31-rock-faces-design.md); [how it is drawn](design.md#the-beds-of-steep-rock)). A change saved while the game runs is
+drawn as a colour's is. What is left out is as everywhere:
 
 | Field | everywhere | |
 |---|---:|---|
@@ -2186,12 +2186,12 @@ not drawn yet.** What is left out is as everywhere:
 | `massive_m` | 18 | the height of a massive bed, now and then among thin ones: 0 for none, else one row to six |
 | `ledges` | 1 | how much the ledges' share of a bed varies, 0 to 1 |
 | `pinch` | 1 | how far thin beds give way to a thick one along the face, 0 to 1 |
-| `slant_deg`, `falls_to_deg` | 0, 0 | how far the beds lie aslant, 0 to 60, and the bearing from true north that they fall towards |
+| `slant_deg`, `falls_to_deg` | 0, 0 | how far the beds lie aslant, 0 to 60, and the bearing from true north that they fall towards. The slant is measured from the outline's first corner: another first corner moves the beds up or down |
 | `jagged_m`, `blocks_m` | 1, 2 | how far an edge goes up or down, in small teeth and in blocks, 0 to 10 m |
 | `stack` | 0 | which order of beds the place has, 0 to 999 |
 
 The values of everywhere are by eye. Beds do not fade in: a place has those of the smallest area that holds it and gives some, so an outline
-is best drawn over ground that is not steep. A game older than this refuses a file with `beds` whole.
+is best drawn over ground that is not steep: across a face the lines of the two sides break off along an upright seam. A game older than this refuses a file with `beds` whole.
 
 ### Landmark model sources
 

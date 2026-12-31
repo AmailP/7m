@@ -244,6 +244,7 @@ mod road_course_tests;
 mod road_eval;
 mod road_records;
 mod road_view;
+mod rock_faces;
 mod run_hud;
 mod scene;
 mod scenery_view;

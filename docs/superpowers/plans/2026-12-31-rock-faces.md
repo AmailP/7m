@@ -28,7 +28,7 @@
 | D3 | A triangle has the settings of the place of its middle | one triangle, one order of lines |
 | D4 | Rows are drawn when the geometry is the full one and the picture is cut no finer than `CHUNK_LEVEL` | the finer cut is `low`'s near bricks alone |
 | D5 | The skirt of a pushed edge begins 1.5 m into the rock | the deepest a row goes in is 0.6 m x 1.2 = 0.72 m, and out as much: more than both together |
-| D6 | A clipped piece is dropped by its area in space, not in plan, where it comes from a row | a pushed face may stand upright |
+| D6 | ~~A clipped piece is dropped by its area in space, not in plan, where it comes from a row~~ Left out while building: nothing was missing in Task 4's test, and it would have changed ground that is no rock | |
 
 ## Review Focus
 
@@ -55,7 +55,7 @@
 **Interfaces:** produces `Rock::of(Beds) -> Rock`; `Rock::weight(slope: f32) -> f32`; `Rock::rows(&self, tri: [Corner; 3], slope: f32, own: [f32; 4], out: &mut Vec<Row>)`, with `Corner { at: Vec3, x: f64, z: f64, out: Vec3, push: f32, share: f32 }` and `Row { tri: [Vec3; 3], colour: [f32; 4] }`; `DEEPEST: f32`.
 
 - [ ] Tests: `lines_keep_their_order` (random places, heights -500 to 9,000 m, every setting at its bounds); `two_triangles_cut_their_edge_at_the_same_points` (to the bit, corners given in any order); `the_rows_cover_the_triangle` (areas add up when nothing is pushed); `no_row_goes_deeper_than_deepest`; `under_sixty_degrees_there_is_no_row`; `the_slant_falls_where_it_says`.
-- [ ] See them fail, implement from the spec, see them pass. Commit.
+- [ ] See them fail, implement from the spec, see them pass.
 
 ### Task 3: The ground is drawn in rows
 
@@ -64,14 +64,14 @@
 **Interfaces:** consumes Tasks 1 and 2; produces `Tiles::rows(&self) -> bool` (D4).
 
 - [ ] Tests on a made-up cliff (a set as `area_look_tests::striped`, 80 m high at 75 degrees, with a road at its foot): `a_cliff_is_drawn_in_rows`; `low_has_no_rows` (whole and near bricks: the sums before this task, recorded first); `nothing_is_pushed_beside_a_road_nor_where_resolutions_meet`; `the_cliff_has_no_hole` (every edge of the drawn rows inside a piece is shared by two triangles); `an_areas_beds_are_drawn`.
-- [ ] See them fail, implement, see them pass; then `without_a_look_the_ground_is_as_it_was` and `resolution_borders_are_closed`. Commit.
+- [ ] See them fail, implement, see them pass; then `without_a_look_the_ground_is_as_it_was` and `resolution_borders_are_closed`.
 
 ### Task 4: Skirts behind the rows, and upright faces kept
 
 **Files:** `crates/m7-app/src/road_view.rs`, `crates/m7-app/src/world_bake.rs`
 
-- [ ] Tests: `no_skirt_stands_before_a_face` (rays from outside against the made-up cliff, piece and chunk borders: the first thing met is never a skirt); `an_upright_face_is_not_lost_in_the_cut`; `two_chunks_share_a_cliffs_edge`.
-- [ ] See the first fail as the trial's slits did: that proves the cause or refutes it. Implement D5 and D6. Commit.
+- [ ] Tests: `no_skirt_stands_before_a_face` (rays from outside against the made-up cliff, piece and chunk borders: the first thing met is never a skirt); that something is there on every ray holds the cut and the edges between chunks too (D6 fell away with it).
+- [ ] See the first fail as the trial's slits did: that proves the cause or refutes it. Implement D5. Commit, with Tasks 2 and 3: the rows without it show slits.
 
 ### Task 5: The Busa's two cliffs, and the seam said
 
