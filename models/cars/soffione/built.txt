@@ -1,0 +1,15 @@
+blender 5.3.1
+in   9395fb68e7d0e2f9e2b83e88932cfe2c80e8bde6c8a3ccbb7c735aa0dbb99fcc  models/build.sh
+in   8dd23173a54bc3dc634a70de48724a5da9bec7d1582514ef20697e0b91a7254a  models/cars/paciosa/start.glb
+in   4c500fa31a5776ca3de367dba95052eaf803bd845bfa86c601416148072ed584  models/cars/soffione/build/001-build.py
+in   a0dfabbe48a275383d423db52cd89bf4b70fe808316f98e8ae9ae8e99d7a536c  models/cars/soffione/build/002-people.py
+in   0d71fff8bb24b4d976fe8fe2d18b128f3d706ab53a2fc58d127d8bb59c1d685c  models/shared/check.py
+in   99c65ea13f0c3ca6f5b5b97947ead7fce5843e25744f0967d4becce10f051129  models/shared/clean.py
+in   19c863c83d3147f152e800c3fc5b71cc88e705010aa312ea64a282f045d523f0  models/shared/frame.py
+in   21588c983ee1895ea3606ff747e25851b9d21e274169cdce5fe7b33698218b6d  models/shared/game.py
+in   edc62510fd735df284233a1caf978a9c685687ba5ff7137d9765f4eee3b79da5  models/shared/helpers.py
+in   288477a99d443595915f9e7a68a1fa5e3b3cb1ddd78b5b21e7011565b1029310  models/shared/identity.py
+in   9e733999d1eea928cf88a716d687987707b9300773ee1fa282095e28d7019232  models/shared/people.py
+in   7acadadc4abb6c64003f29c6b9582972ed014845487b0d048a5ea84b1f9ae8ea  models/shared/start.py
+card 560da58b83650254df7f7c85329287d6c6b1f9bc36136dfe9584406636ee9732  models/cars/soffione/README.md
+out  c1e114c92623e9ef5e3e16e926fd445dd665e3e0a6cac25d05bdef9327e7fced  assets/cars/soffione/soffione.glb

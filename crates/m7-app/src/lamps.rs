@@ -931,9 +931,10 @@ mod tests {
             assert_eq!(count(|s| s.tail.is_some() && s.stop.is_some()), 2);
             assert_eq!(count(|s| s.turn.is_some()), 4, "{kind:?}");
             for h in l.lamps.iter().filter(|l| l.says.low.is_some()) {
+                // (Il Soffione's stand lowest, 0.37 m: his lids are drawn shut and he lights the driving lamps in the nose.)
                 let at = h.at;
                 assert!(
-                    at.x > 1.0 && (0.4..1.0).contains(&at.y) && at.z.abs() > 0.3,
+                    at.x > 1.0 && (0.35..1.0).contains(&at.y) && at.z.abs() > 0.3,
                     "{kind:?}: {at}"
                 );
             }

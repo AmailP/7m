@@ -236,6 +236,28 @@ pub struct EngineVoice {
     pub hiss: f32,
     pub volume: f32,
     pub pulse: f32,
+    #[serde(default)]
+    pub turbo: TurboVoice,
+}
+
+/// How strongly each part of a turbocharger is heard beside the engine's note (`audio::turbo`): the rotor's whistle, the rush of
+/// the air in, the air that goes back round the compressor, the open wastegate, and how far the turbine smooths the exhaust (0
+/// to 1). Without a turbocharger nothing of it is heard. The usual strengths are assumed, set by their level in dB(A). The whistle's is an
+/// estimate by the spectrum of recordings of road cars, in which none stands out.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct TurboVoice {
+    pub whistle: f32,
+    pub rush: f32,
+    pub back: f32,
+    pub gate: f32,
+    pub soft: f32,
+}
+
+impl Default for TurboVoice {
+    fn default() -> TurboVoice {
+        TurboVoice { whistle: 0.025, rush: 0.25, back: 0.15, gate: 0.4, soft: 0.5 }
+    }
 }
 
 /// Steering-wheel turn from the steering gear: rack travel each way over rack per radian

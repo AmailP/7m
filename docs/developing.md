@@ -497,20 +497,23 @@ know is a fault.
   ahead of the axle or behind it) and whose `knuckles` may have a stop (`stop_deg`, the lock; `rack_travel` is then the way to
   it and the margin the axle's movement needs, for the steering input past the stop does nothing); a low range is `low_range: (ratio: .., efficiency: ..)` in the `transfer`; power
   assistance is `assist: (max: .., full_at: ..)` in the `steering`. `crates/m7-physics/tests/data/steered-axle.ron`
-  has all three. An anti-roll bar on a De Dion axle is the axle's `anti_roll_bar:` with `bar_nodes: (mounts, second)` in
-  `DeDion(..)`: two pairs of the chassis' nodes, named without their side, that take its reaction, the bar's mounts and a pair off
+  has all three. An anti-roll bar on a De Dion axle or on semi-trailing arms is the axle's `anti_roll_bar:` with
+  `bar_nodes: (mounts, second)` in `DeDion(..)` or `SemiTrailing(..)`: two pairs of the chassis' nodes, named without their side, that take its reaction, the bar's mounts and a pair off
   their line. A bar without them is a fault.
   A valve in the rear brake line is `rear_valve: (line: .., cut_in: .., share: .., cut_in_per_travel: ..)` in `brakes`: the pressure at
   full pedal, the pressure at which it cuts in, what it lets on of the rise beyond (0 a limiter, 1 no valve), and, for one that feels
   the load, how the cut-in rises with the rear wheels' travel. Pressures in Pa; `rear_max` is then the torque without the valve.
   A share above 1 is a fault, and so is a fixed cut-in the line's pressure never passes.
+  An engine with `turbo: (..)` has a turbocharger (`m7_physics::turbo::Turbo`); its `wot` is then the torque at the pressure the
+  wastegate holds. The fields, their units and where to find each: `docs/superpowers/specs/2026-12-29-soffione-design.md`,
+  "The turbocharger".
 - `game:` (`cars::game::Game`): the rest.
 
 | In `game:` | What it says |
 | --- | --- |
 | `label`, `order` | its name, and its place among the cars (O, the drawer) |
 | `engine_labels` | its engines' names for the player, by the engine's `id` |
-| `camera`, `speedometer`, `voice` | where the cameras sit, the dial's top and step (where no gap would stay between the numbers the HUD takes the next round step that leaves one: 40 for 240 by 20), the engine's sound |
+| `camera`, `speedometer`, `voice` | where the cameras sit, the dial's top and step (where no gap would stay between the numbers the HUD takes the next round step that leaves one: 40 for 240 by 20), the engine's sound. In `voice`, `turbo: (whistle: 0.08, rush: 0.25, back: 0.15, gate: 0.4, soft: 0.5)`, or some of them, is for a turbocharger heard differently from the usual strengths, which these are |
 | `own_colours` | its own paints, `[("coral_red", (0.76, 0.22, 0.17)), ...]`: a name in small letters, digits and `_`, and red, green and blue from 0 to 1 as a colour picker shows them. Up to 16, in the order they are chosen in. They take the palette's place for its `Paint` option, its flag, `--show-vehicle` and its parked self. Without them the palette's sixteen serve, or the first `colours` of them |
 | `parked` | its parked self, if it is parked: size, wheels, how often at the roadside and in the lot, in which colours, which stands there instead where it does not fit, its triangles |
 | `standing` | only for a vehicle that is only parked: its mass, how much of it lies on the front axle, the height of its middle of mass, its yaw inertia, its handbrake and its tyre, for when it is hit. A car with `physics` has them there and is refused with this block |
@@ -691,7 +694,7 @@ candela by angle, for the low and the high beam, on angles of the file's own. Wi
 
 | Beam | What it is | Cars |
 | --- | --- | --- |
-| `halogen-1985` | low beam measured: the median of 37 European headlamps of the early and middle 1980s; high beam derived from `halogen-2000` | la Scheggia, la Paciosa, la Zeppa (assumed) |
+| `halogen-1985` | low beam measured: the median of 37 European headlamps of the early and middle 1980s; high beam derived from `halogen-2000` | la Scheggia, la Paciosa, la Zeppa, il Soffione (assumed) |
 | `halogen-2000` | measured: the median of the headlamps of Europe's 20 best-selling cars of 2000 | la Peperina; the game's own beam, for a car that names none |
 | `tungsten-1960` | derived from `halogen-2000` by the approval rules' limits for the two kinds of lamp; no measurement was found | la Piera, la Berta |
 | `tungsten-1985` | derived from `halogen-1985` the same way | il Camoscio; la Gipippa, la Lepre, la Scatoletta, la Codamozza (assumed) |
@@ -755,8 +758,8 @@ The game can take setup commands from an AI assistant while you drive:
 | `list_tunables` | setup parameters with value, default, unit, range, description; after them the driver's figures: `keyboard.steer.turn_in_speed` and so on (group `keyboard_feel`), `controller.stick.full_stick_corner` (`controller_feel`), `wheel.handbrake.pull_speed` (`wheel_feel`), `aids.traction.throttle_cut_speed` (`aids`), each with the name of its part of the group (`part`: "Stick steering", "Traction aid (throttle key)") |
 | `set_tunables` | change several values at once (validated, all or nothing), the car's and the driver's; two figures that stay in order can move together |
 | `reset_setup` | back to the default setup (keeps the engine unless told, and leaves the driver's figures alone) |
-| `set_engine` | la Scheggia's `"2.0"` or `"1.6"`; la Peperina's `"1.6c"` or `"1.6f"`; la Lepre's `"1.3"`, `"1.1"` or `"1.3s"`, la Scatoletta's `"0.9"` or `"0.85"`, la Zeppa's `"3.0"` or `"2.5"`, la Codamozza's `"1.1"` or `"1.0"` (the other cars have one engine each: la Paciosa's is `"2.3v6"`, the minibus's `"1.5"`) |
-| `set_tyres` | la Piera's set of tyres: `"radial"` or `"cross-ply"`; la Peperina's `"slick"` or `"road"`; la Lepre's `"145"` or `"165"`; la Scatoletta's `"135"` or `"145"`; la Zeppa's `"60"` or `"55"`; la Codamozza's `"135"` or `"155"` |
+| `set_engine` | la Scheggia's `"2.0"` or `"1.6"`; la Peperina's `"1.6c"` or `"1.6f"`; la Lepre's `"1.3"`, `"1.1"` or `"1.3s"`, la Scatoletta's `"0.9"` or `"0.85"`, la Zeppa's `"3.0"` or `"2.5"`, la Codamozza's `"1.1"` or `"1.0"`, il Soffione's `"220"` or `"250"` (the other cars have one engine each: la Paciosa's is `"2.3v6"`, the minibus's `"1.5"`) |
+| `set_tyres` | la Piera's set of tyres: `"radial"` or `"cross-ply"`; la Peperina's `"slick"` or `"road"`; la Lepre's `"145"` or `"165"`; la Scatoletta's `"135"` or `"145"`; la Zeppa's `"60"` or `"55"`; la Codamozza's `"135"` or `"155"`; il Soffione's `"55"` or `"50"` |
 | `set_transfer` | the 4x4 lever: `place` is `"2wd"`, `"4wd"` or, with a low range, `"4wd_low"` (`true` and `false` are 4wd and 2wd); an error says why the low range does not go in or out. `car_status` gives `transfer`, `transfer_places` and, as before, `four_wheel_drive` |
 | `save_setup`, `load_setup`, `list_setups` | named setups in the setups folder above; of a car with a low range they keep the lever's place, and `transfer_not_moved` in the reply to `load_setup` says why it could not go there yet |
 | `reset_car` | reset in place, or back to the start with `to_start` |
@@ -1013,6 +1016,10 @@ M7_SOUND_DIR=DIR cargo test --release -p m7-app tagged_clips -- --ignored --noca
 cargo test --release -p m7-app -- --ignored ground_levels ground_vs_engine --nocapture
     # the grounds' dB(A) against asphalt at 50 km/h, layer by layer, and the table of
     # road against engine in dB(A) at 5, 30, 50 and 60 km/h
+M7_SOUND_DIR=DIR cargo test --release -p m7-app turbo_pull -- --ignored --nocapture
+    # every car with a turbocharger: a pull in third from 2000 rpm and the lift after it, with the
+    # turbocharger's sound and without (soffione_pull.wav, soffione_pull_without.wav), and the
+    # engine and each part of the turbocharger in dB(A), every quarter of a second
 cargo test --release -p m7-app sound_diagnose -- --ignored --nocapture
     # half-second rows through a few clips: speed, slide, layers, levels, spectrum
 ```

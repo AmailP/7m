@@ -8,7 +8,7 @@
 //! moves of the render origin unchanged: the car shown is placed at (world - origin) at
 //! the time it is drawn, exactly like the live car. Wheel poses and link end points are
 //! stored in the chassis frame, quantised to i16 (0.1 mm, unit quaternions to 1/32767),
-//! which keeps one frame at about 620 bytes and the whole 5 minutes at under 12 MB.
+//! which keeps one frame at about 630 bytes and the whole 5 minutes at under 12 MB.
 
 use bevy::math::{Quat, Vec3};
 use std::collections::VecDeque;
@@ -66,7 +66,9 @@ pub mod ch {
     pub const STATION: usize = 37;
     pub const OFFSET: usize = 38;
     pub const TRANSFER: usize = 39; // the 4x4 lever's place (`transfer_lever::index`), 0 without one
-    pub const NCH: usize = 40;
+    pub const TURBO: usize = 40; // turbocharger's rotor, rpm, and pressure before the throttle above the ambient, Pa
+    pub const BOOST: usize = 41; // (both 0 without one: the engine's sound in a replay)
+    pub const NCH: usize = 42;
 }
 pub use ch::NCH;
 
@@ -529,7 +531,7 @@ mod tests {
     #[test]
     fn frame_is_compact_and_round_trips() {
         assert!(
-            std::mem::size_of::<Frame>() <= 620,
+            std::mem::size_of::<Frame>() <= 632,
             "{}",
             std::mem::size_of::<Frame>()
         );

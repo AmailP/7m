@@ -1,0 +1,7 @@
+  il Soffione launch: 3 s full throttle -> 41.4 km/h in gear 1, at x = -65.1 m
+  il Soffione gears: changing up at 2500 rpm at full throttle, into 1 at 0 km/h, 2 at 23 km/h, 3 at 40 km/h, 4 at 60 km/h, 5 at 81 km/h; 81 km/h in fifth after 9.3 s and 116 m; stopped 31 m further on (brake key), -0.0 km/h at the end
+  il Soffione slalom: 7 cones 10 m apart at 23 km/h in 22.9 s, peak lateral 0.74 g, off the line by up to 0.27 m, 0.02 m off the centre line after the last cone, cones touched 0
+  il Soffione brake: 0-80 km/h in 5.7 s, stop in 30.6 m (2.6 s), wheels locked (FL FR RL RR) [1, 1, 0, 0] in the order FR at 0.19 s, FL at 0.19 s, heading at rest -0.6 deg (straight ahead: 0)
+  il Soffione speed bump 30 km/h: 7.2 s, max 28.7 km/h, wheel ground max [0.060 0.060 0.060 0.060] m, peak Fz [7762 7505 7751 7412] N, underbody 0 N, end (1.1, 48.2) up 1.000, origin 0.002 m above ground
+  il Soffione square 120 mm kerb at walking pace: 8.0 s, max 4.4 km/h, wheel ground max [0.120 0.120 0.000 0.000] m, peak Fz [6286 6002 4340 4054] N, underbody 0 N, end (88.0, 15.7) up 0.998, origin -0.066 m above ground
+  il Soffione totals: 74.1 s simulated, max speed 82 km/h, max lat 0.74 g, lowest frame node 0.088 m, max beam strain 1.6e-4, NaN resets 0, physics faults 0

@@ -135,7 +135,7 @@ pub(crate) struct AutoRewind {
 // Recording / replay systems
 
 /// One frame of the live car.
-fn capture(
+pub(crate) fn capture(
     sim: &Sim,
     raw: &crate::controls::shaping::RawInput,
     links: &mut Vec<(
@@ -200,6 +200,8 @@ fn capture(
         x[ch::SLIDING + i] = w[i].sliding as f32;
     }
     x[ch::THR_ACTUAL] = t.throttle_actual as f32;
+    x[ch::TURBO] = t.turbo_rpm as f32;
+    x[ch::BOOST] = t.boost as f32;
     x[ch::SPEED_H] = speed_h as f32;
     x[ch::TWIST] = t.frame_twist_deg as f32;
     x[ch::UNDERBODY] = t.underbody_force as f32;

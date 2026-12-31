@@ -724,6 +724,24 @@ note](superpowers/specs/2026-12-29-four-more-cars-design.md) has the tables of w
 - **La Lepre, la Zeppa and la Codamozza are too fast at the top**, by 5 to 10 %: the drag areas are estimates, and the tyres'
   rolling drag does not grow with speed in this model.
 
+## Vehicle data (il Soffione)
+
+A turbocharged 2+2 coupé of 1986, an original design inspired by the cars of its time: [his design
+note](superpowers/specs/2026-12-29-soffione-design.md) has the sources, the turbocharger's law and the tables of what comes out beside the
+published figures.
+
+- Engine in front, gearbox and open final drive at the rear axle; struts in front, semi-trailing arms on torsion bars behind, with a bar at
+  either end. Sizes, gears, brakes and the turbocharger's wheels are a homologation form's; what the parts weigh, the dampers, the front
+  joints and the alignment are estimates.
+- **The boost comes too early in steady running**: from 1580 rpm (1770 with the published figures at their
+  late ends), where two sources say 2200 and 3000, and at 2000 rpm he gives 306 Nm where the maker's brochure has 271. The likely reason is what
+  the wastegate's control unit does below 3000 rpm: no source found.
+- **He pulls too quickly from low revs**: 40 to 100 km/h in fourth in 10.2 s beside a tested 11.9, 60 to 120 in fifth in 12.5 beside 15.1. A
+  passenger and the late ends of the published ranges make it 11.4 and 13.9. The time the boost takes by itself is unproven.
+- His top speed, 255 km/h, stands above two tests (244 and 252) and beside a third (255).
+- He is slower than the tests from rest (6.6 s to 60 mph beside 6.30 and 5.9) and has less grip on a circle than owners say (0.84 g beside
+  0.88 to 0.91).
+
 ## Car description (`params`, `axle`, `driveline`, `car_file`)
 
 A car is data: `CarParams`, read from its file `assets/cars/<key>/car.ron` (`car_file::CarFile`).
@@ -784,7 +802,7 @@ spring on a lever (`CoilOver::lever`), a bar inside a twist beam (`axle::InnerBa
 - A pressure-reducing valve in the rear brake line (`BrakeParams::rear_valve`): the whole line pressure up to a cut-in and a share
   of the rise beyond it; the cut-in is fixed, or goes with the rear wheels' mean travel, which is how a part with a lever on the axle
   feels the load. `rear_max` is then the torque at the full line pressure. La Lepre's follows the load; la Scatoletta's, la Zeppa's, la
-  Codamozza's and la Gipippa's are fixed. No figures of theirs were found: the share, 0.4, is
+  Codamozza's, la Gipippa's and il Soffione's are fixed. His figures, 18 bar and 0.46, are relayed from the workshop manual by an owners' forum. No figures of the others' were found: the share, 0.4, is
   assumed between two of other cars (0.36, from a workshop manual, and 0.46, relayed from one by an owners' forum), and the cut-in is worked out from one assumption, both axles at the grip together in a stop of 0.85 g, the driver alone
   (`tests/brakes/mod.rs`). What comes out is in the four cars' [design note](superpowers/specs/2026-12-29-four-more-cars-design.md).
 - The handbrake (`BrakeParams::handbrake_max`, per wheel of `handbrake_axle`, the rear on
@@ -1617,6 +1635,12 @@ Out of the tread model's range (both added after a crash recording ended in NaN)
 
 - WOT torque table vs rpm; closed-throttle friction and pumping; throttle → manifold
   first-order lag; butterfly part-throttle airflow; idle controller; fuel-cut limiter.
+- **Turbocharger** (`turbo`, `EngineParams::turbo`; an engine without it is unchanged): two states in the RK4 step, the rotor's
+  speed and the pressure between compressor and throttle, driven by the exhaust the engine makes at its throttle, speed and
+  fuel, held by a wastegate at a pressure named for each engine speed. The engine's torque follows that pressure over the one its
+  full-load table is for, so the lag and the speed at which the boost comes are results. The two states follow
+  the state that `Car::state` gives and the regression trace hashes. Law, constants and format:
+  `docs/superpowers/specs/2026-12-29-soffione-design.md`.
 - Clutch, LSDs, the part-time transfer and brakes are **saturated constraint torques**
   (the transfer unbounded): the torque that would bring
   the relative speed to zero over a few ms, clamped to the current capacity, solved
@@ -2040,6 +2064,23 @@ Tuning to meet a test changes physical parameters, never adds fudge factors.
   verge, the whole route); `road_setup_beats_default_on_the_road` keeps it ahead of the
   default. A real-road scene loaded on the default setup shows a one-line hint, never
   an automatic switch.
+
+### The turbocharger's sound (`audio/turbo.rs`)
+
+The physics' own rotor speed and pressure drive it, so the lag is heard as it is. An engine without a turbocharger sounds the same,
+sample for sample (a test holds it to hashes from the code before, on a Mac with Apple silicon, where they were made).
+
+- **Whistle**: a tone at the rotor's turns per second (1467 Hz at 88,000 rpm), a weaker one at twice that. Its amplitude goes with the
+  root of the compressor's power. The blades' tone, about a dozen times higher, is left out: a simplification.
+- **Rush**: broad noise by the air's flow and pressure. **Air going back** round the compressor, when the throttle shuts: broad noise
+  about 2000 Hz (papers on surge noise in cars put it above 1000 Hz). **Wastegate**: noise by the exhaust that goes round the turbine.
+- **Smoothing**: half of the engine's note goes through a low-pass at 350 Hz, for the turbine in the exhaust's way.
+
+What drives each part follows from the physics; the strengths and the noises' pitch are assumed, set by level: in a pull in third from
+2000 rpm the whistle is 17 dB(A) under the engine as the boost arrives and 21 at 5700 rpm, faint: an estimate, set by the spectrum
+of recordings of road cars with a turbocharger, driven moderately, in which no whistle stands out of the noise. Half a second after
+lifting off the air going back is 10 under the engine; the wastegate stays 16 or more under and is hardly heard. No recorded sound is in
+the game. A car's file can change each strength (`voice: (turbo: ...)`).
 
 ### The ground's sound and marks (`feel.rs`, `audio.rs`, `effects.rs`)
 

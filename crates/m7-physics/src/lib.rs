@@ -20,6 +20,7 @@ pub mod springs;
 pub mod standing;
 pub mod suspension;
 pub mod terrain;
+pub mod turbo;
 pub mod twist;
 pub mod tyre;
 
