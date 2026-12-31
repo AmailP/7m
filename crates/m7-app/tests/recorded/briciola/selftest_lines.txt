@@ -3,4 +3,4 @@
   la Briciola brake: 0-60 km/h in 5.2 s, stop in 17.8 m (2.0 s), heading at rest -0.1 deg (straight ahead: 0)
   la Briciola speed bump 30 km/h: 6.8 s, max 28.5 km/h, wheel ground max [0.060 0.060 0.060 0.060] m, peak Fz [4705 4344 3707 3405] N, underbody 0 N, end (1.0, 48.2) up 1.000, origin 0.004 m above ground
   la Briciola square 120 mm kerb at walking pace: 8.0 s, max 4.4 km/h, wheel ground max [0.120 0.120 0.120 0.120] m, peak Fz [4135 3683 3108 2664] N, underbody 0 N, end (88.0, 16.2) up 1.000, origin 0.000 m above ground
-  la Briciola totals: 59.1 s simulated, max speed 60 km/h, max lat 0.61 g, lowest frame node 0.078 m, max beam strain 7.2e-5, NaN resets 0, physics faults 0
+  la Briciola totals: 59.1 s simulated, max speed 60 km/h, max lat 0.61 g, lowest frame node 0.078 m, max beam strain 7.3e-5, NaN resets 0, physics faults 0

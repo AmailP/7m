@@ -8,4 +8,4 @@
     lowest body point over the kerb: AF_l 20 mm clear; within 20 mm: ["AF_l"]
   la Peperina along the 45 mm kerb strip at 30 km/h: 4.4 s, max 28.4 km/h, wheel ground max [0.000 0.000 0.000 0.000] m, peak Fz [3331 3011 2798 2524] N, underbody 0 N, end (33.7, 10.5) up 1.000, origin -0.000 m above ground
     lowest body point on the strip: AF_l 60 mm clear; within 20 mm: []
-  la Peperina totals: 116.8 s simulated, max speed 80 km/h, max lat 1.28 g, lowest frame node 0.032 m, max beam strain 9.3e-5, NaN resets 0, physics faults 0
+  la Peperina totals: 116.8 s simulated, max speed 80 km/h, max lat 1.28 g, lowest frame node 0.030 m, max beam strain 9.3e-5, NaN resets 0, physics faults 0

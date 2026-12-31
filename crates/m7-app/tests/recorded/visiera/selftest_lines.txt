@@ -5,4 +5,4 @@
   la Visiera constant radius 16 m: held up to 0.86 g within 1 m of the line, at most 4.0 m wide; ended 4 m wide after 28.5 s; inside rear wheel slip up to 0.09 (at 0.84 g; over 0.3 for 0.0 s)
   la Visiera speed bump 30 km/h: 6.9 s, max 28.7 km/h, wheel ground max [0.060 0.060 0.060 0.060] m, peak Fz [5591 5320 7630 7310] N, underbody 0 N, end (1.4, 48.2) up 1.000, origin -0.001 m above ground
   la Visiera square 120 mm kerb at walking pace, front wheels: 8.0 s, max 4.6 km/h, wheel ground max [0.120 0.120 0.000 0.000] m, peak Fz [4057 3811 4146 3850] N, underbody 0 N, end (88.0, 15.8) up 0.998, origin -0.059 m above ground
-  la Visiera totals: 113.8 s simulated, max speed 81 km/h, max lat 0.87 g, lowest frame node 0.056 m, max beam strain 1.1e-4, NaN resets 0, physics faults 0
+  la Visiera totals: 113.8 s simulated, max speed 81 km/h, max lat 0.87 g, lowest frame node 0.056 m, max beam strain 1.0e-4, NaN resets 0, physics faults 0

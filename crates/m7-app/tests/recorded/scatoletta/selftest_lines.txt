@@ -3,4 +3,4 @@
   la Scatoletta brake: 0-60 km/h in 6.7 s, stop in 18.0 m (2.1 s), heading at rest -0.8 deg (straight ahead: 0)
   la Scatoletta speed bump 30 km/h: 6.9 s, max 27.8 km/h, wheel ground max [0.060 0.060 0.060 0.060] m, peak Fz [4852 4552 4114 3826] N, underbody 0 N, end (1.3, 48.2) up 1.000, origin -0.001 m above ground
   la Scatoletta square 120 mm kerb at walking pace: 8.0 s, max 4.3 km/h, wheel ground max [0.120 0.120 0.119 0.120] m, peak Fz [4141 3878 3128 2821] N, underbody 0 N, end (88.0, 16.0) up 0.999, origin -0.041 m above ground
-  la Scatoletta totals: 61.3 s simulated, max speed 60 km/h, max lat 0.61 g, lowest frame node 0.065 m, max beam strain 1.0e-4, NaN resets 0, physics faults 0
+  la Scatoletta totals: 61.3 s simulated, max speed 60 km/h, max lat 0.61 g, lowest frame node 0.066 m, max beam strain 1.0e-4, NaN resets 0, physics faults 0
