@@ -37,10 +37,12 @@ first note has them, are left for the place that needs them.
 | `falls_to_deg` | the bearing they fall towards | | 261 | 261 |
 | `jagged_m`, `blocks_m` | how far an edge goes up or down, in teeth and in blocks | 1, 2 | 1, 2 | 1.5, 3 |
 | `stack` | which order of beds the place has, a number | 0 | 0 | 0 |
+| `lift_m` | how far the beds are moved up the face (the builder's addition) | 0 | -152.4 | -77.3 |
 
 **Every figure here, and every tone, is by eye**, from two photographs of the contributor's of December 2026: the cliff
 over Linfano seen from the road, and the castle rock seen from the river. The bearing of the slant is a guess: one
-photograph shows a slant only across the view. The column "everywhere" is Linfano's setting laid level: a working choice
+photograph shows a slant only across the view. The two lifts put the beds where the approved pictures have them: the slant is
+measured from an outline's first corner, and those pictures measured it from another place. The column "everywhere" is Linfano's setting laid level: a working choice
 of the builder's, not yet seen by anybody in a picture of another place.
 
 ## The form

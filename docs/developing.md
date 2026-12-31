@@ -2189,9 +2189,10 @@ drawn as a colour's is. What is left out is as everywhere:
 | `slant_deg`, `falls_to_deg` | 0, 0 | how far the beds lie aslant, 0 to 60, and the bearing from true north that they fall towards. The slant is measured from the outline's first corner: another first corner moves the beds up or down |
 | `jagged_m`, `blocks_m` | 1, 2 | how far an edge goes up or down, in small teeth and in blocks, 0 to 10 m |
 | `stack` | 0 | which order of beds the place has, 0 to 999 |
+| `lift_m` | 0 | how far the beds are moved up the face, −500 to 500 m: to have a ledge where a photograph shows it |
 
 The values of everywhere are by eye. Beds do not fade in: a place has those of the smallest area that holds it and gives some, so an outline
-is best drawn over ground that is not steep: across a face the lines of the two sides break off along an upright seam. A game older than this refuses a file with `beds` whole.
+is best drawn over ground that is not steep: across a face the lines of the two sides break off along an upright seam, and the log names the area once with a place on it. A game older than this refuses a file with `beds` whole.
 
 ### Landmark model sources
 

@@ -5,8 +5,9 @@
 
 use crate::blend::{mix, smooth01};
 use m7_scene::placed::{Beds, Look, Tone};
-use m7_scene::s2cell::{xyz_of_latlon, Cell};
+use m7_scene::s2cell::{latlon_of_xyz, xyz_of_latlon, Cell};
 use m7_scene::s2frame::S2Frame;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 type P2 = [f64; 2];
@@ -243,8 +244,11 @@ impl Areas {
 
 /// An area in a region's metres.
 struct Here {
+    name: String,
     colours: Colours,
     beds: Option<Beds>,
+    /// Whether its seam was said (`AreaLook::seam`).
+    seam_said: AtomicBool,
     fade: f64,
     outline: Vec<P2>,
     /// [x0, x1, z0, z1]
@@ -257,6 +261,8 @@ struct Here {
 pub(crate) struct AreaLook {
     all: Vec<Here>,
     stamp: u64,
+    /// The region's, once an area concerns it.
+    frame: Option<S2Frame>,
     /// How many sides places were held against, of this look alone: the tests run side by side.
     #[cfg(test)]
     walked: std::sync::atomic::AtomicUsize,
@@ -268,9 +274,9 @@ impl AreaLook {
         let here = |a: &Area| {
             let outline = local(&a.outline, frame);
             let bounds = outline.iter().fold([f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY], |b, p| [b[0].min(p[0]), b[1].max(p[0]), b[2].min(p[1]), b[3].max(p[1])]);
-            Here { colours: a.colours, beds: a.beds, fade: a.fade, grid: Grid::of(&outline, a.fade, bounds), outline, bounds }
+            Here { name: a.name.clone(), seam_said: AtomicBool::new(false), colours: a.colours, beds: a.beds, fade: a.fade, grid: Grid::of(&outline, a.fade, bounds), outline, bounds }
         };
-        AreaLook { all: areas.all.iter().filter(|a| near(&a.outline, home)).map(here).collect(), stamp: areas.stamp, ..Default::default() }
+        AreaLook { all: areas.all.iter().filter(|a| near(&a.outline, home)).map(here).collect(), stamp: areas.stamp, frame: Some(*frame), ..Default::default() }
     }
 
     pub fn is_empty(&self) -> bool {
@@ -290,7 +296,7 @@ impl AreaLook {
         }
         let square = a.grid.square(p)?;
         #[cfg(test)]
-        self.walked.fetch_add(a.grid.near(square).len(), std::sync::atomic::Ordering::Relaxed);
+        self.walked.fetch_add(a.grid.near(square).len(), Ordering::Relaxed);
         Some(a.grid.stands(&a.outline, square, p))
     }
 
@@ -303,6 +309,17 @@ impl AreaLook {
     /// By the area's number, its beds and the place that their slant is measured from, its outline's first corner.
     pub fn beds(&self) -> impl Iterator<Item = Option<(Beds, P2)>> + '_ {
         self.all.iter().map(|a| Some((a.beds?, a.outline[0])))
+    }
+
+    /// What is to be said of area `n`, whose outline crosses steep rock at the place `p`, the first time that is asked: the lines of
+    /// its beds and of those beside it break off there.
+    pub fn seam(&self, n: usize, p: P2) -> Option<String> {
+        let a = &self.all[n];
+        if a.seam_said.swap(true, Ordering::Relaxed) {
+            return None;
+        }
+        let at = self.frame.map(|f| latlon_of_xyz(f.xyz(p[0], p[1])))?;
+        Some(format!("{}: its outline crosses steep rock, at {:.5}, {:.5} among others: its beds break off along it", a.name, at[0], at[1]))
     }
 
     /// The areas that hold the place (x, z) of the frame and have colours, and how much of each.
@@ -326,7 +343,7 @@ impl AreaLook {
 
     #[cfg(test)]
     pub fn walked(&self) -> usize {
-        self.walked.load(std::sync::atomic::Ordering::Relaxed)
+        self.walked.load(Ordering::Relaxed)
     }
 }
 

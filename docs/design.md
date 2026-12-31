@@ -6075,6 +6075,9 @@ drives on, where trees and landmarks stand and what the join does are as they we
   the code's), so brown rock has brown beds; over the Busa's they are the photographs' own.
 - *Skirts.* Under a pushed edge a skirt hangs 1.5 m inside the rock, farther than from the outmost row to the inmost. Hung from the edge it stood before the beds
   pushed in below it, a dark slit up the face at the chunks' borders. Between two pieces of one resolution there is none: both end on the same points.
+- *The Busa* (`assets/overrides/ours/busa-rock.ron`): the cliff over Linfano has the settings of everywhere, lying 3 degrees aslant; the castle rock has no massive beds, a slant of 33
+  degrees and stronger jitter. The first outline is a box on the valley's floor. The second has to cross the ridge to the next cliff, where a short seam shows and the log says so.
+- *Between two areas* the lines break off along an upright seam, as beds do not fade from one setting to another. An outline is best drawn over ground that is not steep.
 - *Where*: in the full ground of `medium` and `high`. On `low` nothing, round the car neither (above, "Near and mid bricks"). From far the ground is as it was.
 - *Every figure is by eye*, from two photographs of the contributor's of December 2026: the cliff over Linfano seen from the road, and the castle rock seen from the
   river. No photograph is in the repository.

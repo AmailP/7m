@@ -72,8 +72,10 @@ pub(crate) struct Rock {
     from: P2,
     jagged: f32,
     blocks: f32,
-    /// What sets one stack's numbers apart from another's, and how far its beds are moved up [m].
+    /// What sets one stack's numbers apart from another's, and what is added to its levels [m].
     stack: i64,
+    begins: f32,
+    /// How far the beds and their tones are moved up the face [m].
     lift: f32,
 }
 
@@ -94,7 +96,8 @@ impl Rock {
             jagged: b.jagged_m as f32,
             blocks: b.blocks_m as f32,
             stack,
-            lift: if stack == 0 { 0.0 } else { 2.0 * (BEDS as f64 * b.row_m) as f32 * hash(stack, 727) },
+            lift: b.lift_m as f32,
+            begins: if stack == 0 { 0.0 } else { 2.0 * (BEDS as f64 * b.row_m) as f32 * hash(stack, 727) },
         }
     }
 
@@ -104,14 +107,14 @@ impl Rock {
         smooth01((slope - from) / (full - from))
     }
 
-    /// The height over a plane that lies as the beds do.
+    /// The height over a plane that lies as the beds do, moved up with them.
     fn aslant(&self, x: f64, z: f64, y: f32) -> f32 {
-        y + ((x - self.from[0]) * self.slant[0] + (z - self.from[1]) * self.slant[1]) as f32
+        y - self.lift + ((x - self.from[0]) * self.slant[0] + (z - self.from[1]) * self.slant[1]) as f32
     }
 
     /// The height that the beds go by at a place [m]: they lie aslant, and wander a little along the face.
     fn level(&self, x: f64, z: f64, y: f32) -> f32 {
-        self.lift + self.aslant(x, z, y) + 11.0 * (value_noise(x, z, 80.0, 301) - 0.5) + 5.0 * (value_noise(x, z, 19.0, 307) - 0.5)
+        self.begins + self.aslant(x, z, y) + 11.0 * (value_noise(x, z, 80.0, 301) - 0.5) + 5.0 * (value_noise(x, z, 19.0, 307) - 0.5)
     }
 
     /// The level of the foot of bed `p`, before any bed pinches out.
@@ -449,7 +452,15 @@ impl<'a> Nodes<'a> {
         // (the middles of the six triangles that meet in a node: a triangle has the beds of its middle)
         const MIDDLES: [P2; 6] = [[2.0, 1.0], [1.0, 2.0], [-1.0, 1.0], [-2.0, -1.0], [-1.0, -2.0], [1.0, -1.0]];
         let of = |m: P2| look.bedded([x + m[0] * r / 3.0, z + m[1] * r / 3.0]);
-        MIDDLES[1..].iter().any(|m| of(*m) != of(MIDDLES[0]))
+        let areas = MIDDLES.map(of);
+        if areas[1..].iter().all(|a| *a == areas[0]) {
+            return false;
+        }
+        // (said once for each area, by the first node of its seam that is drawn)
+        for says in areas.into_iter().flatten().filter_map(|n| look.seam(n, [x, z])) {
+            bevy::log::info!("{says}");
+        }
+        true
     }
 
     /// Whether any triangle of the piece of ground with corner (ax, az), of `n` cells of `res` metres to a side, is rock or lies
@@ -553,8 +564,8 @@ mod tests {
 
     /// The settings of everywhere, the castle rock's, a stack of its own, and every setting at an end of its bounds.
     fn all() -> Vec<Rock> {
-        let least = Beds { row_m: 1.0, massive_m: 0.0, ledges: 0.0, pinch: 0.0, slant_deg: 0.0, falls_to_deg: 0.0, jagged_m: 0.0, blocks_m: 0.0, stack: 0 };
-        let most = Beds { row_m: 20.0, massive_m: 120.0, ledges: 1.0, pinch: 1.0, slant_deg: 60.0, falls_to_deg: 359.0, jagged_m: 10.0, blocks_m: 10.0, stack: 999 };
+        let least = Beds { row_m: 1.0, massive_m: 0.0, ledges: 0.0, pinch: 0.0, slant_deg: 0.0, falls_to_deg: 0.0, jagged_m: 0.0, blocks_m: 0.0, stack: 0, lift_m: -500.0 };
+        let most = Beds { row_m: 20.0, massive_m: 120.0, ledges: 1.0, pinch: 1.0, slant_deg: 60.0, falls_to_deg: 359.0, jagged_m: 10.0, blocks_m: 10.0, stack: 999, lift_m: 500.0 };
         let mixed = Beds { row_m: 1.0, massive_m: 6.0, jagged_m: 10.0, blocks_m: 10.0, ..most };
         [Beds::default(), castle(), Beds { stack: 7, ..Beds::default() }, least, most, mixed].map(|b| Rock::of(b, FROM)).to_vec()
     }
@@ -703,6 +714,13 @@ mod tests {
         for (bearing, want) in [(261.0, fall), (81.0, -fall), (171.0, 0.0), (351.0, 0.0)] {
             assert!((g(bearing) - want).abs() < 17.0, "{bearing}: {} for {want}", g(bearing));
         }
+    }
+
+    /// Beds that are lifted are the same beds, so much higher up the face.
+    #[test]
+    fn a_lift_moves_the_beds_up() {
+        let level = |lift_m: f64| Rock::of(Beds { lift_m, ..castle() }, FROM).level(FROM[0] + 40.0, FROM[1], 200.0);
+        assert!((level(0.0) - level(12.5) - 12.5).abs() < 1e-3, "{} and {}", level(0.0), level(12.5));
     }
 
     /// The beds' heights at one place, from ledge to ledge.

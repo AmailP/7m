@@ -129,6 +129,32 @@ fn seam() -> String {
     text(&[entry("the west", "", 0.0, &ring).replace("colours: {  }", "beds: (massive_m: 0.0, slant_deg: 33.0, falls_to_deg: 270.0, stack: 3)")])
 }
 
+/// An area whose outline runs up the face is named once, with a place on it; one whose outline keeps to level ground is not.
+#[test]
+fn an_outline_over_steep_rock_is_said_once() {
+    use crate::area_look::tests::{entry, square, text};
+    // (the cliff runs across the whole brick: only an outline outside it crosses none of it)
+    let round = text(&[entry("all of it", "", 0.0, &square([0.0; 2], 6000.0)).replace("colours: {  }", "beds: (slant_deg: 9.0)")]);
+    for (name, file, crosses) in [("rock-said", seam(), true), ("rock-not-said", round, false)] {
+        let root = cliff(name);
+        super::area_look_tests::put(&root, "west.ron", &file);
+        let b = Pictures::open_uncached(&root).unwrap();
+        drawn(&b, false, CHUNK_LEVEL);
+        let look = b.look().unwrap();
+        // (what is said the first time alone: asked here, it is said already where the drawing met the seam)
+        let now = look.seam(0, middle(cell()));
+        assert_eq!(now.is_none(), crosses, "{name}: {now:?}");
+        assert_eq!(look.seam(0, middle(cell())), None);
+        if let Some(says) = now {
+            assert!(says.starts_with("overrides/ours/west.ron: all of it: its outline crosses steep rock"), "{says}");
+            let at: Vec<f64> = says.split([' ', ',']).filter_map(|w| w.parse().ok()).collect();
+            let want = crate::landmarks::tests::latlon([0.0; 2]);
+            assert!(at.len() == 2 && (0..2).all(|k| (at[k] - want[k]).abs() < 1e-4), "{says}");
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+}
+
 /// Nothing is pushed where other meshes end on the ground's own edges, or where two pieces of ground would part.
 #[test]
 fn nothing_is_pushed_where_it_would_tear() {

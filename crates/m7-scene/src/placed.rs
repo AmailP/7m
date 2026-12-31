@@ -199,11 +199,13 @@ pub struct Beds {
     pub blocks_m: f64,
     /// Which order of beds the place has.
     pub stack: u32,
+    /// How far its beds are moved up the face [m], to have a ledge where a photograph shows it.
+    pub lift_m: f64,
 }
 
 impl Default for Beds {
     fn default() -> Beds {
-        Beds { row_m: 3.0, massive_m: 18.0, ledges: 1.0, pinch: 1.0, slant_deg: 0.0, falls_to_deg: 0.0, jagged_m: 1.0, blocks_m: 2.0, stack: 0 }
+        Beds { row_m: 3.0, massive_m: 18.0, ledges: 1.0, pinch: 1.0, slant_deg: 0.0, falls_to_deg: 0.0, jagged_m: 1.0, blocks_m: 2.0, stack: 0, lift_m: 0.0 }
     }
 }
 
@@ -224,6 +226,7 @@ impl Beds {
             ("slant_deg", self.slant_deg, 0.0, 60.0),
             ("jagged_m", self.jagged_m, 0.0, 10.0),
             ("blocks_m", self.blocks_m, 0.0, 10.0),
+            ("lift_m", self.lift_m, -500.0, 500.0),
         ] {
             if !(from..=to).contains(&v) {
                 faults.push(format!("beds: {name} of {v}, not between {from} and {to}"));
@@ -769,10 +772,10 @@ mod tests {
 
     #[test]
     fn beds_are_read() {
-        let everywhere = Beds { row_m: 3.0, massive_m: 18.0, ledges: 1.0, pinch: 1.0, slant_deg: 0.0, falls_to_deg: 0.0, jagged_m: 1.0, blocks_m: 2.0, stack: 0 };
+        let everywhere = Beds { row_m: 3.0, massive_m: 18.0, ledges: 1.0, pinch: 1.0, slant_deg: 0.0, falls_to_deg: 0.0, jagged_m: 1.0, blocks_m: 2.0, stack: 0, lift_m: 0.0 };
         assert_eq!(beds("").unwrap().look[0].beds, Some(everywhere));
-        let f = beds("massive_m: 0.0, ledges: 0.0, slant_deg: 33.0, falls_to_deg: 261.0, jagged_m: 1.5, blocks_m: 3.0, stack: 4").unwrap();
-        let want = Beds { massive_m: 0.0, ledges: 0.0, slant_deg: 33.0, falls_to_deg: 261.0, jagged_m: 1.5, blocks_m: 3.0, stack: 4, ..everywhere };
+        let f = beds("massive_m: 0.0, ledges: 0.0, slant_deg: 33.0, falls_to_deg: 261.0, jagged_m: 1.5, blocks_m: 3.0, stack: 4, lift_m: -77.3").unwrap();
+        let want = Beds { massive_m: 0.0, ledges: 0.0, slant_deg: 33.0, falls_to_deg: 261.0, jagged_m: 1.5, blocks_m: 3.0, stack: 4, lift_m: -77.3, ..everywhere };
         assert_eq!((f.look[0].beds, f.look[0].colours.len(), f.look[0].ground), (Some(want), 0, None));
         assert!(of(LOOK).unwrap().look.iter().all(|l| l.beds.is_none()));
     }
@@ -792,6 +795,7 @@ mod tests {
             ("jagged_m: 11.0", "beds: jagged_m of 11, not between 0 and 10"),
             ("blocks_m: inf", "beds: blocks_m of inf, not between 0 and 10"),
             ("stack: 1000", "beds: stack of 1000, at most 999"),
+            ("lift_m: -501.0", "beds: lift_m of -501, not between -500 and 500"),
         ] {
             let e = beds(settings).unwrap_err();
             assert!(e.starts_with("1 fault(s)") && e.contains("look 1 (a): ") && e.contains(says), "{settings}: {e}");

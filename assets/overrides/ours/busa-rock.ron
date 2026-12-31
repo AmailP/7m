@@ -1,0 +1,22 @@
+// How the rock of the Busa's two best-known cliffs is bedded (docs/superpowers/specs/2026-12-31-rock-faces-design.md). A file of its
+// own: a game older than `beds` refuses it whole, and keeps the colours of busa.ron.
+(
+    drawn_from: "By eye from our own photographs of December 2026: the cliff over Linfano from the road, the castle rock from the river. The bearing the beds fall towards is a guess: a photograph shows a slant only across the view. The outlines are our choice, over ground that is not steep.",
+    look: [
+        (
+            label: "the cliff over Linfano",
+            beds: (slant_deg: 3.0, falls_to_deg: 261.0, lift_m: -152.4),
+            // (a box round the hill, on the floor of the valley)
+            outline: [(45.8963317, 10.8546155), (45.8960494, 10.8797325), (45.8744621, 10.8792277), (45.8747441, 10.8541205)],
+        ),
+        (
+            label: "the castle rock",
+            beds: (massive_m: 0.0, ledges: 0.0, slant_deg: 33.0, falls_to_deg: 261.0, jagged_m: 1.5, blocks_m: 3.0, lift_m: -77.3),
+            // (its north side crosses the ridge to the next cliff where the least of it is steep: some four of the ground's nodes)
+            outline: [
+                (45.9238770, 10.8853077), (45.9240068, 10.8865482), (45.9250685, 10.8881201), (45.9249228, 10.8882713), (45.9247789, 10.8882679),
+                (45.9246321, 10.8885223), (45.9246156, 10.8899656), (45.9243596, 10.8903205), (45.9195865, 10.8907235), (45.9196689, 10.8835074),
+            ],
+        ),
+    ],
+)
