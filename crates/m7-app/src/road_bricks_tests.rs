@@ -755,7 +755,7 @@ fn go_reaches_the_run_from_another_region() {
         g.sim.set_world_area(area).unwrap();
         g.settle();
         assert!(road_course::here(&g.sim).is_empty(), "{area} has no race");
-        assert!(course_run::world_builds(entry, g.sim.world.as_ref().unwrap()), "a ring from {area}");
+        assert!(crate::challenge_list::world_builds(entry, g.sim.world.as_ref().unwrap()), "a ring from {area}");
         assert_eq!(course_run::go_refused(&g.runs, &g.sim, entry), None, "{area}");
         course_run::go(&mut g.runs, &mut g.sim, entry).unwrap();
         g.settle();

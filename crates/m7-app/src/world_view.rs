@@ -244,7 +244,7 @@ fn kind_of(preset: crate::quality::Preset) -> Kind {
 /// Tile `t`'s chunks with a picture at `kind`.
 fn chunks_of(t: &m7_scene::world::Tile, kind: Kind) -> Vec<Cell> {
     let j = if kind == Kind::ChunkFull { 1 } else { 0 };
-    let all = t.cell.children(crate::world_bake::CHUNK_LEVEL - t.cell.level).enumerate();
+    let all = t.cell.children(crate::world_bricks::CHUNK_LEVEL - t.cell.level).enumerate();
     all.filter(|(k, _)| t.scene.world.kids.get(2 * k + j).is_some_and(|&s| s != 0)).map(|(_, c)| c).collect()
 }
 
@@ -639,7 +639,7 @@ pub(crate) fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Ti
     ahead.into_iter().for_each(|mut a| a.taken_over(&pictures));
     pictures.tend(&[p, sim.0.ground_place()], brick_pictures::READERS);
     wv.pictures = Some(pictures.clone());
-    let lvl = crate::world_bake::CHUNK_LEVEL;
+    let lvl = crate::world_bricks::CHUNK_LEVEL;
     let readers = wv.readers.get_or_insert_with(Readers::start);
     let clock = readers.started.elapsed().as_secs_f64();
 
@@ -964,7 +964,7 @@ mod tests {
         let b = Pictures::open_uncached(crate::world_folders::country()).unwrap();
         let (f, qa) = (m7_open_format::frame_of(crate::made::cell()), crate::made::middle(crate::made::cell()));
         for (dx, dz) in [(0.0, 0.0), (150.0, 0.0), (0.0, 150.0), (-150.0, -150.0)] {
-            let c = f.cell(qa[0] + dx, qa[1] + dz, crate::world_bake::CHUNK_LEVEL);
+            let c = f.cell(qa[0] + dx, qa[1] + dz, crate::world_bricks::CHUNK_LEVEL);
             let bb = f.bbox(c);
             let (_, _, at, parts) = cut_read(&b, c, crate::world_bake::build_origin(&f, c), (crate::quality::Preset::Low, 0));
             let parts = parts.unwrap();
@@ -997,7 +997,7 @@ mod tests {
         };
         let f = with.frame;
         let q = crate::made::middle(crate::made::cell());
-        let c = f.cell(q[0], q[1], crate::world_bake::CHUNK_LEVEL);
+        let c = f.cell(q[0], q[1], crate::world_bricks::CHUNK_LEVEL);
         let origin = crate::world_bake::build_origin(&f, c);
         for (kind, each) in [(Kind::ChunkFull, 30), (Kind::ChunkLow, 5)] {
             let o = with.chunk(c, kind).unwrap();
@@ -1074,7 +1074,7 @@ mod tests {
                     frame(w);
                     let wv = w.resource::<WorldView>();
                     let now = wv.gen.map_or(0, |g| g.2);
-                    let within = |r: f64| wv.chunks.iter().filter(|c| crate::world_store::dist_to(&world.frame, Cell { face: world.face, level: crate::world_bake::CHUNK_LEVEL, i: c.0 .0, j: c.0 .1 }, p) <= r).all(|c| c.1.of == now);
+                    let within = |r: f64| wv.chunks.iter().filter(|c| crate::world_store::dist_to(&world.frame, Cell { face: world.face, level: crate::world_bricks::CHUNK_LEVEL, i: c.0 .0, j: c.0 .1 }, p) <= r).all(|c| c.1.of == now);
                     let idle = wv.pending.is_empty() && wv.ready.is_empty() && wv.cuts.values().all(|c| c.done(wv.cuts_asked));
                     let is = [within(0.0), within(200.0), within(1e4) && idle, !wv.renewing()];
                     for (t, _) in at.iter_mut().zip(is).filter(|(t, is)| *is && t.is_nan()) {

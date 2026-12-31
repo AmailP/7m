@@ -19,7 +19,7 @@ use bevy_egui::egui;
 #[derive(Clone, Debug, PartialEq)]
 pub struct Row {
     pub name: String,
-    /// The entry's kind, or "box only" for one with no course yet (`course_run::place_of`).
+    /// The entry's kind, or "box only" for one with no course yet (`challenge_list::place_of`).
     pub kind: String,
     pub length: String,
     pub place: String,
@@ -32,12 +32,12 @@ pub const NONE: &str = "-";
 /// The race of an entry; None for a challenge of the lot. Its records are those of its version
 /// (`race_file`), whatever ground is open.
 fn race_of(e: &Entry) -> Option<std::sync::Arc<Loaded>> {
-    crate::races::race(crate::course_run::place_of(e)?)
+    crate::races::race(crate::challenge_list::place_of(e)?)
 }
 
 /// The row of `e`: nothing in it is particular to one challenge.
 pub fn row(e: &Entry, runs: &Runs, car: &str) -> Row {
-    let place = crate::course_run::place_of(e);
+    let place = crate::challenge_list::place_of(e);
     let best = match (race_of(e), place) {
         (Some(l), _) => (runs.records.on(l.race.runs_key(), &l.race.version))
             .filter(|r| r.class.car == car)
@@ -105,7 +105,7 @@ pub fn setup_words(c: &road_records::Class) -> String {
 /// The best line per car (or per driver) of `e`, fastest first: a race's records
 /// on its version, the lot's bests per car.
 pub fn fame(e: &Entry, runs: &Runs, by_driver: bool) -> Vec<Line> {
-    let lines: Vec<Line> = match (race_of(e), crate::course_run::place_of(e)) {
+    let lines: Vec<Line> = match (race_of(e), crate::challenge_list::place_of(e)) {
         (Some(l), _) => {
             (runs.records.on(l.race.runs_key(), &l.race.version))
                 .map(|r| Line {
@@ -268,7 +268,7 @@ pub fn hall_of_fame(
             toggle = Some(true);
         }
     });
-    let (place, race) = (crate::course_run::place_of(e), race_of(e));
+    let (place, race) = (crate::challenge_list::place_of(e), race_of(e));
     let file = place.map(|_| match race {
         Some(_) => road_records::Records::file(),
         None => crate::courses::Bests::file(),

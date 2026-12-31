@@ -485,7 +485,7 @@ fn notes_update(
     sim: Res<crate::SimRes>,
     clipboard: Option<ResMut<bevy::clipboard::Clipboard>>,
     mut ui: ResMut<crate::control::ControlUi>,
-    recorder: Res<crate::Recorder>,
+    recorder: Res<crate::recorder::Recorder>,
     time: Res<Time>,
 ) {
     let nm = &mut *nm;

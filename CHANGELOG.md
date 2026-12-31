@@ -27,6 +27,7 @@
 - A car's file can bring its own paints, by name and colour (`own_colours`).
 - `7m --headless [S]` lets the car drive itself without a window or a picture and prints how it went: where it left the
   asphalt, what it hit, where ground is missing. `--log FILE` keeps the recording.
+- `7m --where` finds where a drive left the asphalt in every part of the world, also in a drive that jumps from one to another.
 - La Piera's floor no longer reaches out through her front wheels.
 - La Peperina has five doors, as the car her weight is taken from, and the lining over her windscreen no longer shows outside. She
   touches things a little differently and drives as before.

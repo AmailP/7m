@@ -6,7 +6,8 @@
 
 use crate::ground_look::{self, lines, FlatMesh, Grid};
 use crate::meshes::{cylinder, MeshBuilder};
-use crate::road_view::{mix, shade};
+use crate::blend::mix;
+use crate::road_view::shade;
 use crate::scenery_view::{glyph, text_cols};
 use crate::test_yard::{Check, TestYard, BOUNDS, GATE_X};
 use crate::training::Look;

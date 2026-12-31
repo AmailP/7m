@@ -2243,7 +2243,7 @@ fn the_near_bricks_are_the_near_chunk() {
             by.values_mut().for_each(|e| e.1.sort_unstable());
             by
         };
-        let (whole, bricks) = (all(crate::world_bake::CHUNK_LEVEL), all(crate::world_bake::CHUNK_LEVEL + crate::place::LEVELS));
+        let (whole, bricks) = (all(crate::world_bricks::CHUNK_LEVEL), all(crate::world_bricks::CHUNK_LEVEL + crate::place::LEVELS));
         for (g, (area, tris)) in &whole {
             let b = &bricks[g];
             let same = if [0, road_view::LAYER_WATER].contains(g) { (area - b.0).abs() < 1.0 } else { *tris == b.1 };
@@ -2260,7 +2260,7 @@ fn the_near_bricks_are_the_near_chunk() {
 /// within 6 m of a border that is covered in both details is covered.
 #[test]
 fn bricks_in_two_details_leave_no_hole() {
-    let level = crate::world_bake::CHUNK_LEVEL + crate::place::LEVELS;
+    let level = crate::world_bricks::CHUNK_LEVEL + crate::place::LEVELS;
     let (mut spots, mut holes) = (0, Vec::new());
     for (place, at) in tiles() {
         type Tri = ((u32, u32), [[f64; 3]; 3]);

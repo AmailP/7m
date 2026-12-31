@@ -242,7 +242,7 @@ fn the_made_up_meadow_is_blue() {
                     }
                     continue;
                 }
-                let w = road_view::smooth01((d_in.max(0.0) / fade) as f32);
+                let w = crate::blend::smooth01((d_in.max(0.0) / fade) as f32);
                 let to = (0..3).map(|k| 255.0 * by * (grass[k] + (blue[k] - grass[k]) * w));
                 assert!(to.zip(c[0]).all(|(t, c)| (t - c as f32).abs() < 4.0), "{d_in:.1} m inside: {c:?}, from {d:?}");
                 (whole, fading) = (whole + (w == 1.0) as usize, fading + (w > 0.05 && w < 0.95) as usize);

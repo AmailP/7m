@@ -339,7 +339,7 @@ mod tests {
         assert!(parked.len() > 5, "{} parked", parked.len());
         let mut by_chunk: BTreeMap<u64, (m7_scene::s2cell::Cell, Vec<Parked>)> = BTreeMap::new();
         for p in &parked {
-            let c = f.cell(p.c[0], p.c[1], crate::world_bake::CHUNK_LEVEL);
+            let c = f.cell(p.c[0], p.c[1], crate::world_bricks::CHUNK_LEVEL);
             by_chunk.entry(c.id()).or_insert((c, Vec::new())).1.push(p.clone());
         }
         let mut took = 0.0;
@@ -412,7 +412,7 @@ mod tests {
             let v = m7_physics::nalgebra::Vector3::new(8.0, 0.0, 0.0);
             sim.cars[0].car.set_motion(v, Default::default());
             for _ in 0..3000 {
-                sim.tick(&crate::RawInput { clutch: 1.0, ..Default::default() });
+                sim.tick(&crate::controls::shaping::RawInput { clutch: 1.0, ..Default::default() });
             }
         };
         into(&mut app.world_mut().resource_mut::<crate::SimRes>().0);

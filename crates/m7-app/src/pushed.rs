@@ -463,7 +463,7 @@ impl Pushed {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::RawInput;
+    use crate::controls::shaping::RawInput;
     use crate::layout::{Obstacle, ObstacleGrid, ParkedCar};
     use crate::sim::{Sim, DT};
     use std::sync::Arc;

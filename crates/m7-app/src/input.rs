@@ -39,7 +39,7 @@ impl Plugin for InputPlugin {
                     gather_input,
                     act,
                     crate::globe_jump::arrive,
-                    crate::cars::options::save_on_change,
+                    save_car_options,
                     save_figures_on_change,
                 )
                     .chain()
@@ -903,6 +903,11 @@ pub(crate) fn next_scene(
     choose_scene(sim, runs, next).map(|_| None)
 }
 
+/// What was changed of the car's kept parts, saved with its options (`cars::options::save_changed`).
+fn save_car_options(mut sim: ResMut<SimRes>, choice: Option<Res<crate::cars::CarChoice>>) {
+    crate::cars::options::save_changed(&mut sim.0.cars[0], choice.is_some_and(|c| c.persist));
+}
+
 /// The car back at the scene's start, the cones and the parked cars that were pushed put back (the restart key, the touch
 /// menu).
 pub(crate) fn back_to_start(sim: &mut crate::sim::Sim) {
@@ -914,7 +919,7 @@ pub(crate) fn back_to_start(sim: &mut crate::sim::Sim) {
 /// The engine key: the next of the car's engines (the roadster's 2.0 l <-> 1.6 l, the cup
 /// hatchback's cup <-> free intake); a car with one engine is left as it is. A car that
 /// keeps its engine saves it with its other options in game runs
-/// (`cars::options::save_on_change`), and the swap is logged. The touch menu's engine row
+/// (`cars::options::save_changed`), and the swap is logged. The touch menu's engine row
 /// comes here too.
 pub(crate) fn next_engine(sim: &mut crate::sim::Sim) {
     if !sim.cars[0].kind.engine_swap() {

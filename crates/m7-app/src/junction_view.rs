@@ -7,7 +7,8 @@
 //! `road_view`): this module draws everything paved there, the terrain mesh dips under it.
 
 use crate::meshes::MeshBuilder;
-use crate::road_view::{hash, shade, v3, Tiles, ASPHALT, PAINT, VERGE};
+use crate::blend::hash;
+use crate::road_view::{shade, v3, Tiles, ASPHALT, PAINT, VERGE};
 use crate::scenery_view::{area2, centroid, clip, offset, out_normal, triangulate};
 use bevy::prelude::*;
 use m7_scene::format::{paint, Paint, Patch};

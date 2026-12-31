@@ -17,6 +17,29 @@ pub const GIVE_UP: f64 = 90.0;
 /// A place for the car, and how far it is from the place asked for.
 pub type Landing = ([f64; 2], f64, f64, f64);
 
+/// Where a car is put for a point of `--at`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Where {
+    /// In the lane of the nearest road.
+    Lane,
+    /// Of the nearest road that leads through (`Which::Through`), as for a place on the map.
+    Through,
+    /// At the point itself.
+    Free,
+}
+
+/// `--at`'s value as coordinates: `X,Z[,YAW_DEG][,free|,through]` -> (x, z, yaw in degrees if
+/// given, where).
+/// `None`: not coordinates (a name or a station).
+pub fn at_coords(v: &str) -> Option<Result<(f64, f64, Option<f64>, Where), String>> {
+    if !v.contains(',') {
+        return None;
+    }
+    let words = [(",free", Where::Free), (",through", Where::Through)];
+    let (body, put) = words.into_iter().find_map(|(w, p)| Some((v.strip_suffix(w)?, p))).unwrap_or((v, Where::Lane));
+    Some(crate::numbers::several(body, &[2, 3]).map(|n| (n[0], n[1], n.get(2).copied(), put)))
+}
+
 /// `--at`'s words for a position and heading, exactly there.
 pub fn at_words(p: [f64; 2], yaw: f64) -> String {
     format!("{:.3},{:.3},{:.3},free", p[0], p[1], yaw.to_degrees())
@@ -137,8 +160,8 @@ mod tests {
     #[test]
     fn at_words_are_read_back() {
         let s = at_words([123.4567, -89.0], 1.5);
-        let (x, z, yaw, put) = crate::cli::at_coords(&s).unwrap().unwrap();
-        assert_eq!(put, crate::cli::Where::Free);
+        let (x, z, yaw, put) = at_coords(&s).unwrap().unwrap();
+        assert_eq!(put, Where::Free);
         assert!((x - 123.457).abs() < 1e-9 && (z + 89.0).abs() < 1e-9);
         assert!((yaw.unwrap().to_radians() - 1.5).abs() < 1e-4);
     }

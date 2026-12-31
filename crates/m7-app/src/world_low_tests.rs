@@ -12,7 +12,8 @@
 use super::*;
 use crate::place::{Area, Chosen};
 use crate::quality::Preset;
-use crate::world_bake::{CHUNK_LEVEL, FAR_LEVEL, LAKE_GROUP, MID_LEVEL};
+use crate::world_bricks::CHUNK_LEVEL;
+use crate::world_bake::{FAR_LEVEL, LAKE_GROUP, MID_LEVEL};
 use crate::brick_pictures::Pictures;
 use m7_scene::world::TILE_LEVEL;
 

@@ -6,7 +6,8 @@
 //! at the road's own level); this module draws what carries or encloses it.
 
 use crate::meshes::MeshBuilder;
-use crate::road_view::{blends, ground_colour, hash, shade, tint_at, v3, Tiles};
+use crate::blend::hash;
+use crate::road_view::{blends, ground_colour, shade, tint_at, v3, Tiles};
 use bevy::prelude::*;
 use m7_scene::shapes::DeckFrame;
 use m7_scene::format::{scenery, StructKind, Structure};

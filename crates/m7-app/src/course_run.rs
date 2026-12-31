@@ -42,6 +42,7 @@
 //! on any one (`go`) opens the world if its ground is not the one open and puts the
 //! car in its start box, stopped and facing out, starting nothing.
 
+use crate::challenge_list::{place_of, region_of};
 use crate::courses::{self, Course, Entrant, Event, Obs, Penalty, Phase, Place, Run};
 use crate::laps::{Lap, Session};
 use crate::results::{self, CardLine};
@@ -559,7 +560,7 @@ impl Runs {
 }
 
 /// The driver's name as "Who's driving?" offers it: its prompt form (one line, at most
-/// the prompt's 12 characters, `name_prompt::clean_name`), none for the records'
+/// the prompt's 12 characters, `driver_name::clean_name`), none for the records'
 /// placeholder (`road_records::DEFAULT_DRIVER`, "Player": no name given).
 ///
 /// One name, two rules: the name kept (`Runs::driver`, `driver.json`) follows the
@@ -570,7 +571,7 @@ pub fn prompt_name(driver: &str) -> Option<String> {
     if driver == road_records::DEFAULT_DRIVER {
         None
     } else {
-        crate::name_prompt::clean_name(driver)
+        crate::driver_name::clean_name(driver)
     }
 }
 
@@ -1102,7 +1103,7 @@ pub fn step_with(runs: &mut Runs, sim: &mut crate::sim::Sim, restart: bool, fram
 /// the run reads). The one rule for what the game offers of a challenge: its start box,
 /// flag, START board, minimap dot and start arrow are drawn and its Go offered only for a
 /// course built here (`go_refused`); G's and `--at`'s challenge stops ask the same of the
-/// world (`world_builds`), the globe's rings of the bricks it shows (`built_in`).
+/// world (`challenge_list::world_builds`), the globe's rings of the bricks it shows (`built_in`).
 pub fn built(runs: &Runs, place: Place) -> bool {
     runs.courses.iter().any(|c| c.place == place)
 }
@@ -1140,25 +1141,6 @@ pub fn go_refused(
         return (!there).then(|| no_run_text(e));
     }
     place.def().lot.is_some().then(|| no_run_text(e))
-}
-
-/// The region of a world of bricks that holds `place`'s run, the open one before the others,
-/// its ground in memory or not: a race's (`road_course::region`), the lot's
-/// challenges' (`lot_brick::region`).
-fn region_of(w: &crate::world_store::World, place: Place) -> Option<String> {
-    match place.def().lot {
-        Some(_) => crate::lot_brick::region(w),
-        None => road_course::region(w, &*crate::races::race(place)?),
-    }
-}
-
-/// Whether the world of bricks `w` builds the course of a list entry on the earth
-/// (a race's): one of its regions holds the whole run (`road_course::region`: bricks of
-/// its start alone do not). G's stops and an `--at` with a challenge's name land in that
-/// world, so they are judged by it, not by the ground open now.
-pub fn world_builds(e: &crate::challenge_list::Entry, w: &crate::world_store::World) -> bool {
-    e.on_earth()
-        && place_of(e).is_some_and(|p| p.is_race() && region_of(w, p).is_some())
 }
 
 /// The places whose course the bricks of a folder build, by its `areas` (as `world_builds`
@@ -1260,13 +1242,6 @@ pub fn marks_here(
         return crate::challenge_list::world_marks(w, e);
     }
     e.marks(None)
-}
-
-/// The timed place of a list entry (`challenge_list`: its id is the place's key), if the
-/// game runs it: none for an entry with a box and no course yet.
-pub fn place_of(e: &crate::challenge_list::Entry) -> Option<Place> {
-    let race = || crate::races::races().iter().find(|l| l.race.id == e.id).map(|l| l.place);
-    Place::LOT.into_iter().find(|p| p.key() == e.id).or_else(race)
 }
 
 /// What the courses are built for (`Runs::built`).

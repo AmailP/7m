@@ -2767,7 +2767,7 @@ line on the HUD at the start of the timeline.
 Every drive is also written to `telemetry.csv` (one row per frame, overwritten at each
 start; see [Where your files live](#where-your-files-live)). The last columns say where the car was: `x`, `y`,
 `z` (centre of gravity, m; X east, Y up, Z south), `scene` (`lot` or `world`), and on
-the road `road` (the road's number, the same from bake to bake), `station` (distance along that road, m) and `offset` (from its
+the road `road` (the road's number in the bricks, the same until the map's own data of that road changes), `station` (distance along that road, m) and `offset` (from its
 centre line, m, positive to the right looking along the station; empty on the lot), then
 `contact_n` (largest guard-rail / barrier / wall contact force since the previous row,
 N) and `car` (the name of its folder: `scheggia`, `camoscio`, ...). The next three are the frame's cost: `frame_ms` (wall time of the rendered frame),
@@ -2800,6 +2800,9 @@ the centre of gravity, across the road) first reached verge or open ground; `edg
 width on that side, `furthest` the largest offset reached, `worst` whether the whole car
 went off. Impacts come from the recorded contact force (recordings without it: a jolt
 above 2 g). On the parking lot only impacts are listed, by position.
+A recording that jumps from one part of the world to another is listed in pieces, one for each stretch in one part.
+The asphalt is looked at when the roads it was driven on are in the bricks at hand, known by the number in the `road` column; a line says so when they are not, or when an
+older recording does not say which part it was driven in.
 
 ## Not spinning
 

@@ -24,7 +24,8 @@
 //! it is drawn. The chunk builder draws the vehicles whose centre lies in its chunk (`draw`: merged into the chunk's vehicle body and
 //! glass meshes, or on `low` both in the buildings' mesh with the glass opaque).
 
-use crate::road_view::{hash, Tiles};
+use crate::blend::hash;
+use crate::road_view::Tiles;
 use crate::scene::RoadScene;
 use crate::vehicles::{self, VehicleKind, PALETTE};
 use bevy::prelude::*;
