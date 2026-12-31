@@ -304,7 +304,8 @@ Points that hold the design together:
   moves, and the words for its places), player 1's first. A method acting on
   one car takes its index (`sim.teleport(0, ..)`); readers name it (`sim.cars[0]`). A tick
   shapes and resolves each car in turn, steps the cones among all of them, then steps each
-  car. Bevy holds it as the `SimRes` resource. The cars move in `Stage::Physics` alone; what the
+  car. Bevy holds it as the `SimRes` resource (`shared.rs`, with the pause's holders and the
+  stages of a frame). The cars move in `Stage::Physics` alone; what the
   player asks of it is done by `input::act` in `Stage::Input` (shifts, resets, another car
   or scene) and by the screens with controls of their own (the dash, the drawer, the touch
   menu, the globe, the records pane, the course map), what a run's rules ask by `course_run` (the
