@@ -9,7 +9,7 @@
 use crate::car_view::DialScale;
 use crate::cars::CarKind;
 use crate::glb::axes;
-use crate::model_contract::{MaterialIs, WHEELS};
+use crate::model_contract::{without_count, MaterialIs, WHEELS};
 use crate::model_read::{ModelFile, Node};
 use crate::opening_roof::{Opens, When};
 use crate::vehicles::GlassTint;
@@ -42,6 +42,29 @@ const LAMP_MOST: f32 = 2800.0;
 /// On a cabin, true: it is lit as if the roof cast no shadow into it, with all that moves or
 /// sits in it. (A shell with one-sided faces lets the sun leave the room black.)
 pub const UNSHADOWED: &str = "m7_unshadowed";
+
+/// On a second piece of the body or the glass (`body_2`), true: a parked car is drawn without it. For
+/// what nobody sees of one, such as the room behind its dark windows.
+pub const DRIVEN_ONLY: &str = "m7_driven_only";
+
+/// Whether a part says `DRIVEN_ONLY`. Only a second piece may: without its body, its glass or a wheel
+/// a parked car has a hole.
+pub fn driven_only(n: &Node) -> Result<bool, String> {
+    match of(&n.extras, DRIVEN_ONLY) {
+        None | Some(Value::Bool(false)) => Ok(false),
+        Some(Value::Bool(true)) => {
+            let part = without_count(&n.name);
+            match part != n.name && ["body", "glass"].contains(&part) {
+                true => Ok(true),
+                false => Err(format!(
+                    "node \"{}\": `{DRIVEN_ONLY}` is for a second piece of the body or the glass (`body_2`)",
+                    n.name
+                )),
+            }
+        }
+        Some(v) => Err(format!("node \"{}\": `{DRIVEN_ONLY}` is to be true or false; it is {v}", n.name)),
+    }
+}
 
 /// On the glass' material: its opacity where the body is drawn see-through. Without it the
 /// material's own opacity times `FAINTER`.

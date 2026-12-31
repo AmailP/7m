@@ -256,7 +256,7 @@ mod tests {
             let deep = ys().fold(f32::MIN, f32::max) - ys().fold(f32::MAX, f32::min);
             assert!((0.012..0.022).contains(&deep), "{deep} m deep at {x}");
         }
-        for name in ["cabin", "cabin_trim", "body"] {
+        for name in ["cabin", "cabin_trim", "body", "body_2"] {
             // (A millimetre in from the edge, whose own faces stand on it.)
             let inside = |c: Vec3| {
                 c.x < front - 1e-3 && c.x > rear + 1e-3 && c.z.abs() < half - 1e-3 && c.y > 1.2

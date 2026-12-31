@@ -413,9 +413,11 @@ impl Parked {
             None => kinds_wheels_off(kind, f),
         };
         let parts = || {
+            let drawn = |n: &&Node| !matches!(crate::model_extras::driven_only(n), Ok(true));
             let part = |n: &Node| contract::parked_part(&n.name);
-            f.nodes.iter().filter_map(move |n| Some((part(n)?, n)))
+            f.nodes.iter().filter(drawn).filter_map(move |n| Some((part(n)?, n)))
         };
+        bad.extend(f.nodes.iter().filter_map(|n| crate::model_extras::driven_only(n).err()));
         for (_, n) in parts() {
             if n.mesh.pos.is_empty() {
                 bad.push(format!("node \"{}\" has no triangles", n.name));
@@ -2062,6 +2064,9 @@ pub(crate) mod tests {
                     let rim = match kind {
                         // (Six panes of four edges, each 8 to 20 mm off the modelled body.)
                         VehicleKind::Camoscio => 48,
+                        // (Her two rear side panes, seven edges each: their own edges, which the
+                        // holes' walls hide from a driven car's eyes, are not in the file.)
+                        VehicleKind::Piera => 28,
                         _ => 0,
                     };
                     assert_eq!((more - n) / 3, rim, "{kind:?}: the rim");
@@ -2131,6 +2136,26 @@ pub(crate) mod tests {
         assert_eq!(twice.body.pos.len(), 2 * whole.body.pos.len());
         assert_eq!(twice.glass.pos.len(), 2 * whole.glass.pos.len());
         assert_eq!(twice.body.paint.len(), 2 * whole.body.paint.len());
+        // A piece that says it is the driven car's alone is not there when she is parked.
+        for piece in ["body_2", "glass_2"] {
+            node(&mut s, piece).extras = Some(serde_json::json!({ (crate::model_extras::DRIVEN_ONLY): true }));
+        }
+        let without = as_parked(kind, &s).unwrap().0;
+        assert_eq!(without.body.pos, whole.body.pos);
+        assert_eq!(without.glass.pos, whole.glass.pos);
+        // False is as if nothing were said; no other value, and no other part, is taken.
+        node(&mut s, "body_2").extras = Some(serde_json::json!({ (crate::model_extras::DRIVEN_ONLY): false }));
+        assert_eq!(as_parked(kind, &s).unwrap().0.body.pos, twice.body.pos);
+        for (name, value, want) in [
+            ("body_2", serde_json::json!(1), "is to be true or false; it is 1"),
+            ("body", serde_json::json!(true), "is for a second piece"),
+            ("wheel_rl", serde_json::json!(true), "is for a second piece"),
+        ] {
+            let mut s = s.clone();
+            node(&mut s, name).extras = Some(serde_json::json!({ (crate::model_extras::DRIVEN_ONLY): value }));
+            let said = as_parked(kind, &s).err().expect("taken").to_string();
+            assert!(said.contains(name) && said.contains(want), "{said}");
+        }
 
         for (lean, toe, stood) in [(3.0f32, 0.2f32, true), (-3.0, 0.1, true), (8.0, 0.0, false)] {
             let turn =

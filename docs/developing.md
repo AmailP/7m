@@ -1560,6 +1560,7 @@ exporter). Only the roof's parts have any: another node with shape keys is refus
 | `m7_gate_deg` | `gear_lever` | the lever's gate: numbers in degrees, two for each place (its lean towards the car's nose, then towards the car's right, about the node's origin), reverse first, then each gear of the car; neutral is the lever as modelled. `[-9, -14, 9, -7, -9, -7, 9, 7, -9, 7]` is reverse back on the far left and four gears in an H. On `transfer_lever`: two for each place of the 4x4 lever, two-wheel drive, four-wheel drive and, where there is one, the low range. |
 | `m7_dial_values` | a needle | the values at the two ends of its scale, the first 0, in km/h or rpm: `[0, 160]` |
 | `m7_dial_deg` | a needle | where the needle points there, in degrees clockwise from straight up as the driver sees it: `[-135, 135]` |
+| `m7_driven_only` | a second piece of the body or the glass (`body_2`) | true: a parked car is drawn without it. For what nobody sees of one, such as the room behind its dark windows. On another node, or with another value than true or false, the file is refused |
 | `m7_unshadowed` | a cabin (`cabin...`) | true: the cabin, with all that moves or sits in it, is lit as if the roof cast no shadow into it. One cabin node says it for all |
 | `m7_unshadowed` | a part of the roof (`roof_...`) | the same for that part alone: some of the roof is outside. Such a part without shape keys has the daylight on it too |
 | `m7_shown` | a part of the roof | when it is there: `"always"`, `"closed"`, `"open"` (as soon as the roof is not closed) or `"moving"` |
@@ -1710,7 +1711,7 @@ parts in it.
 The parked car takes `body`, `glass` (and their `_2`, `_3`, ...), the attachments, the four
 wheels and la Piera's closed cloth roof, `roof_fabric` (`model_contract::parked_part`). It has **no
 cabin**: that, the steering wheel, needles, lever, lamps, wings, rear axle, cameras and the
-underside of la Piera's roof are the driven car's. That is for the triangles: the lot
+underside of la Piera's roof are the driven car's, and so is a second piece with `m7_driven_only` (la Piera's `body_2`). That is for the triangles: the lot
 parks some 56 cars, and `low` draws each with its real body.
 
 The wheels keep their places and are stood upright and straight, as those of the first
