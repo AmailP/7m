@@ -15,9 +15,26 @@ pub struct Checker {
     pub(crate) min_node_y: f64,
     pub(crate) strain: Vec<f64>,
     pub(crate) nodes: Vec<m7_physics::nalgebra::Point3<f64>>,
+    /// The simulation's step at which these drives begin. The frame is read every tenth step from here, so what is
+    /// driven before (another car's drives) does not change which steps are read.
+    from: u64,
 }
 
 impl Checker {
+    /// For drives that begin now.
+    pub(crate) fn beginning(sim: &Sim) -> Checker {
+        Checker {
+            failures: Vec::new(),
+            max_speed: 0.0,
+            max_lat_g: 0.0,
+            max_strain: 0.0,
+            min_node_y: f64::INFINITY,
+            strain: Vec::new(),
+            nodes: Vec::new(),
+            from: sim.ticks,
+        }
+    }
+
     pub(crate) fn fail(&mut self, msg: String) {
         if self.failures.len() < 20 {
             println!("  FAIL: {msg}");
@@ -56,7 +73,7 @@ impl Checker {
         }
         self.max_speed = self.max_speed.max(t.speed.abs());
         self.max_lat_g = self.max_lat_g.max(t.lat_g.abs());
-        if sim.ticks % 10 == 0 {
+        if (sim.ticks - self.from) % 10 == 0 {
             sim.cars[0].car.deformed_nodes(1.0, &mut self.nodes);
             // Lowest frame node above the terrain under it (kerbs, islands, bumps).
             let low = self
@@ -672,15 +689,7 @@ pub fn run() -> bool {
     let wall = Instant::now();
     // (The frozen figures: these lines stay the same when the game's are tuned.)
     let mut sim = Sim::with_settings(Settings::fixture());
-    let mut ck = Checker {
-        failures: Vec::new(),
-        max_speed: 0.0,
-        max_lat_g: 0.0,
-        max_strain: 0.0,
-        min_node_y: f64::INFINITY,
-        strain: Vec::new(),
-        nodes: Vec::new(),
-    };
+    let mut ck = Checker::beginning(&sim);
 
     // 1. Settle at the start, then launch.
     run_for(&mut sim, &mut ck, "idle", 1.0, |_| RawInput::default());
@@ -926,5 +935,32 @@ pub fn run() -> bool {
     } else {
         println!("SELFTEST FAILED ({} failures)", ck.failures.len());
         false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What the frame shows in a car's drive is the same whatever was driven before it, here 0 to 9 steps more.
+    #[test]
+    fn a_drive_reads_the_same_whatever_came_before() {
+        let read = |before: usize| {
+            let mut sim = Sim::new();
+            (0..before).for_each(|_| sim.tick(&RawInput::default()));
+            sim.set_car(0, crate::cars::CarKind::Scatoletta);
+            let mut ck = Checker::beginning(&sim);
+            run_for(&mut sim, &mut ck, "launch", 0.6, |_| RawInput {
+                throttle: 1.0,
+                ..Default::default()
+            });
+            assert!(ck.failures.is_empty(), "{:?}", ck.failures);
+            (ck.min_node_y, ck.max_strain)
+        };
+        let first = read(0);
+        assert!(first.0.is_finite() && first.1 > 0.0, "{first:?}");
+        for before in 1..10 {
+            assert_eq!(read(before), first, "{before} steps before");
+        }
     }
 }

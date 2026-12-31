@@ -3,4 +3,4 @@
   la Gipippa brake: 0-60 km/h in 5.2 s, stop in 18.8 m (2.1 s), heading at rest 1.1 deg (straight ahead: 0)
   la Gipippa speed bump 30 km/h: 6.5 s, max 28.3 km/h, wheel ground max [0.060 0.060 0.060 0.060] m, peak Fz [8472 8414 8798 8774] N, underbody 0 N, end (1.0, 48.2) up 1.000, origin -0.003 m above ground
   la Gipippa square 120 mm kerb at walking pace: 8.0 s, max 4.6 km/h, wheel ground max [0.120 0.120 0.000 0.000] m, peak Fz [6080 5775 5352 4757] N, underbody 0 N, end (88.0, 16.0) up 0.998, origin -0.060 m above ground
-  la Gipippa totals: 63.0 s simulated, max speed 60 km/h, max lat 0.72 g, lowest frame node 0.173 m, max beam strain 1.0e-4, NaN resets 0, physics faults 0
+  la Gipippa totals: 63.0 s simulated, max speed 60 km/h, max lat 0.72 g, lowest frame node 0.173 m, max beam strain 1.1e-4, NaN resets 0, physics faults 0
