@@ -201,7 +201,7 @@ fn drive(road: &Arc<RoadScene>, layout: &Layout, name: &str, path: &Path, place:
     sim.cones.clear();
     let t = &road.terrain;
     let ok = |s: Surface| {
-        paved(s) || (path.gravel && s == Surface::Ground(m7_scene::format::Cover::Gravel))
+        paved(s) || (path.gravel && s == Surface::Packed)
     };
     let p = crate::road_eval::road_setup();
     let mut q = p.clone();
@@ -1070,7 +1070,7 @@ fn plans(road: &RoadScene) -> Vec<(String, Path)> {
             .iter()
             .any(|q| q.surf == m7_scene::format::surf::GRAVEL);
         let paved = |s: Surface| {
-            paved(s) || (gravel && s == Surface::Ground(m7_scene::format::Cover::Gravel))
+            paved(s) || (gravel && s == Surface::Packed)
         };
         for (a, b, way) in [(lo, hi, "+"), (hi, lo, "-")] {
             // The right-hand lane where there are two (centre otherwise).

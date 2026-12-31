@@ -31,4 +31,5 @@ pub use driveline::TransferPlace;
 pub use occupants::{Occupants, Seat};
 pub use params::CarParams;
 pub use terrain::{BumpProfile, Composite, Edge, Feature, Flat, Ground, Moisture, Soil, SoilKind, Terrain};
+pub use tyre::Slide;
 pub use nalgebra;

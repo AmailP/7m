@@ -188,7 +188,20 @@ pub const VERGE_EDGE: f64 = 0.4;
 /// Paint: edge and centre line width [m] and their friction.
 pub const LINE_W: f64 = 0.15;
 pub const PAINT_MU: f64 = 0.9;
-pub const VERGE_MU: f64 = 0.6;
+/// A gravel verge's friction relative to dry asphalt. ASSUMED: no source for a verge was found; put
+/// between packed gravel and loose (`PACKED_GRAVEL_MU`, `Cover::Gravel`).
+pub const VERGE_MU: f64 = 0.72;
+/// Friction of dry, packed, graded gravel (a gravel road, the lot's gravel ways) relative to
+/// dry asphalt. Wong, "Theory of Ground Vehicles", Table 1.2 (average road adhesion): gravel
+/// 0.60 at the peak and 0.55 sliding, dry asphalt and concrete 0.80-0.90 and 0.75, so 0.71 and
+/// 0.73. Checked against locked
+/// wheels on a dry, compacted gravel road (Proctor-Parker and Stopforth, SATC, worked out from
+/// their stopping distances): 0.53-0.64 g from 40-80 km/h, 0.57 on average, 0.76 of the same
+/// 0.75. Other tables: 0.54 (Noon, "gravel and dirt road") to 0.87 (Wong's dry earth road).
+/// 0.78 is a choice from the upper part of that range: a hard, clean track, on which la Piera
+/// stops within the SATC paper's 0.64 g.
+/// ASSUMED: cornering scales as braking does; no figure for cornering on gravel was found.
+pub const PACKED_GRAVEL_MU: f64 = 0.78;
 /// Centre-line dash pattern (Italian extra-urban roads: 4.5 m line, 7.5 m gap).
 pub const DASH: f64 = 4.5;
 pub const DASH_PERIOD: f64 = 12.0;
@@ -612,8 +625,10 @@ struct EdgePaint {
 /// leovanrijn-sediment.com, 2024) saw 10 to 15 mm of dry sand after days of dry weather in
 /// February; about 30 mm on an upper beach is quoted from his 2018 note (read in a search
 /// result only, UNVERIFIED). The damp sand is taken as rigid: a car's tyre sinks 1 to 5 mm
-/// into it, which changes little (docs/design.md, "Loose ground").
-pub const BEACH_DRY: f64 = 0.03;
+/// into it, which changes little (docs/design.md, "Loose ground"). 50 mm is deeper than either.
+/// Every car gets away from rest on it on the flat and up 5 %; up 10 % la Scheggia does not
+/// (1.3 m in 8 s).
+pub const BEACH_DRY: f64 = 0.05;
 
 /// What the ground is at a point.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -627,6 +642,8 @@ pub enum Surface {
     Stone,
     /// Top of a kerbed pavement.
     Pavement,
+    /// Packed gravel: the carriageway of a gravel or dirt road.
+    Packed,
     Ground(Cover),
 }
 
@@ -637,15 +654,13 @@ impl Surface {
     /// (meadows, bare earth, tracks: the bake's default land) is firm ground with its
     /// friction scale: car tyres on dry grass over hard ground slide at 0.36-0.38 of
     /// their load in published locked-wheel tests (see `Cover::mu`) and sink by
-    /// millimetres, so it behaves as rubber on a firm surface with a peak and a lower
-    /// sliding value, not as a tilled soil
-    /// sheared to failure (on that loam the grip at a driver's slips came out at
-    /// 0.13-0.37 of the load, snow's level). Wet grass is soaked ground and takes the wet
+    /// millimetres, so it behaves as rubber on a firm surface (`Ground::unpaved`), not as a tilled soil
+    /// sheared to failure. Wet grass is soaked ground and takes the wet
     /// loam, as before (a choice: the published wet values, 0.21-0.24, are for water
     /// sprayed on hard ground, not for a soaked field). Scrub, woodland and orchards stay
     /// on the loam (a choice, flagged: tilled orchard earth and the litter under scrub
     /// and trees are taken as soft; no car figure was found for them). Gravel and shingle
-    /// (river beds, gravel roads), railway ballast, verges, rock and every paved surface
+    /// (river beds), gravel and dirt roads, railway ballast, verges, rock and every paved surface
     /// are rigid with their friction scale: no Bekker values are tabled for coarse
     /// gravel, and a bed of crushed stone or shingle carries a car tyre's 150-250 kPa
     /// with a sinkage of millimetres, so its effect on a car is its friction (a
@@ -668,6 +683,8 @@ impl Surface {
         match self.soil_of(m) {
             Some(k @ SoilKind::DrySand) => Ground::loose(self.mu(), k.soil().with_depth(BEACH_DRY)),
             Some(k) => Ground::loose(self.mu(), k.soil()),
+            None if self == Surface::Ground(Cover::Gravel) => Ground::stones(self.mu()),
+            None if matches!(self, Surface::Packed | Surface::Verge | Surface::Ground(Cover::Grass)) => Ground::unpaved(self.mu()),
             None => Ground::rigid(self.mu()),
         }
     }
@@ -680,6 +697,7 @@ impl Surface {
             Surface::Island => 0.5,
             Surface::Stone => STONE_MU,
             Surface::Pavement => PAVEMENT_MU,
+            Surface::Packed => PACKED_GRAVEL_MU,
             Surface::Ground(c) => c.mu(),
         }
     }
@@ -3691,7 +3709,7 @@ impl SceneTerrain {
         }
         match lat.surf {
             surf::STONE => Surface::Stone,
-            surf::GRAVEL => Surface::Ground(Cover::Gravel),
+            surf::GRAVEL => Surface::Packed,
             _ => Surface::Asphalt,
         }
     }
@@ -3768,7 +3786,7 @@ impl SceneTerrain {
                     if self.on_setts(pi, x, z, &hits) {
                         return (Surface::Stone, on);
                     }
-                    (match on.map(|h| h.lat.surf) { Some(surf::STONE) => Surface::Stone, Some(surf::GRAVEL) => Surface::Ground(Cover::Gravel), _ => Surface::Asphalt }, on)
+                    (match on.map(|h| h.lat.surf) { Some(surf::STONE) => Surface::Stone, Some(surf::GRAVEL) => Surface::Packed, _ => Surface::Asphalt }, on)
                 } else if !p.kerb.is_empty() && p.sample(&p.kerb, x, z) > 0.5 * KERB_UP {
                     (Surface::Pavement, on)
                 } else if sdf < 1.0 {

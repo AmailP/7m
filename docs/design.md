@@ -1161,8 +1161,8 @@ dependence) and the same on every surface.
 
 Surfaces: on rigid ground the terrain gives a friction scale that multiplies each
 tyre's peak and sliding forces (`steady_mu`); the slip stiffnesses, the curve's shape and
-the rolling resistance stay those of tarmac. That suits wet or icy tarmac and, as a
-choice, gravel, shingle and verges (see below). Ground that gives way is the loose-ground
+the rolling resistance stay those of tarmac. On gravel, verges and dry grass the curves have a shape of
+their own and a sticky tyre's lead does not count ("Loose ground" below). Ground that gives way is the loose-ground
 model that follows.
 
 #### Loose ground (`soil`, `terrain::Soil`)
@@ -1236,31 +1236,29 @@ Per wheel, with the undeformed tyre circle `pen` below the soil's undisturbed su
   2.56, where K is a third of the displacement at 95 % of the strength; the book gives
   this no-peak form as the one seen in loose sand, saturated clay and most disturbed
   soils). A share f of the contact (the tyre's `tread_soil`) shears soil on soil, up to
-  τ_s = c + σ tan φ; the rest is rubber on soil, an interface at 2/3 φ with no adhesion
-  (estimate), weaker than the soil (τ_i = σ tan(2φ/3)). Under the rubber the shear goes
+  τ_s = c + σ tan φ; the rest is rubber on soil, an interface without adhesion that holds
+  0.95 of the soil's own friction, τ_i = 0.95 σ tan φ (`soil::RUBBER_ON_LOAM`; "Rubber on
+  soil" below). Under the rubber the shear goes
   through the weaker surface: the rubber holds to the soil while the soil beneath
-  deforms along its own curve, until that carries τ_i (at j = −K ln(1 − τ_i / τ_s), about
-  one K on the dry sand), and slides at τ_i beyond (assumption: no slip at the interface
+  deforms along its own curve, until that carries τ_i (at j = −K ln(1 − τ_i / τ_s), three K
+  without cohesion), and slides at τ_i beyond (assumption: no slip at the interface
   below its strength; the rubber's own compliance is the carcass's, in series). Over
   the contact (the flat and the entry arc to the undisturbed surface, length L, the
   pressure even over it) at slip s (the slip velocity over the larger of travel and rim
   speed, so a spinning wheel's is the book's (ωr − v) / ωr; one K both ways) the shear
   displacement is j = s x (the linear form used by Baek et al. 2020; Wong's arc form
   reduces to it for a shallow arc): soil on soil H_s (1 − K / (s L) (1 − e^(−s L / K))),
-  the rubber in closed form, slope H_s L / (2 K) at zero slip for both. (Until this
-  change the rubber share followed the soil's curve scaled down to τ_i, reaching its
-  strength three K of displacement in, not one: the drawbar pull peaked near 30 %
-  slip.) Each wheel builds its shear from nothing: a sheared
+  the rubber in closed form, slope H_s L / (2 K) at zero slip for both. Each wheel builds its shear from nothing: a sheared
   soil element unloaded and loaded again needs fresh displacement (Wong p. 150, Fig.
   2.50, dry sand), so a rear wheel in the front one's track carries no shear over. This
   replaces the Magic Formula under the same transient carcass
   (`TyreParams::transient_soil`). Tread factors (racing slick 0, no grooves by design;
   semi-slick 0.10, road radial 0.30, mud-and-snow 0.60) are estimates; on the dry sand they set the largest shear at
-  0.34, 0.36, 0.40 and 0.45 of the load. For scale only (snow, not soil): groove width and
+  0.51, 0.51, 0.51 and 0.52 of the load (its cohesion left out). For scale only (snow, not soil): groove width and
   angle moved a treaded tyre's traction by 3-11 % (Wong, Tables 2.8 and 2.9, after its
   reference 2.71), and on sand lug and block treads out-pulled smooth and rib ones from
-  about 18 % slip (Shinone et al. 2010); the 15-32 % spread here is at the upper end and
-  is flagged.
+  about 18 % slip (Shinone et al. 2010); the spread here, 3 %, is at the
+  lower end.
 - *Floor.* The body's contact points meet the soil's undisturbed surface and slide on it
   with steel's friction on that soil (sand 0.29, sandy loam 0.51, wet soils 0.20-0.25).
 
@@ -1279,106 +1277,155 @@ cm (the Chrono SCM demo's figure), wet loam 1.75 cm, clayey soil 1 cm (Iagnemma 
 as tabled by Vattiata 2020, above the compacted limit), mud 2.5 cm (soft, disturbed).
 K is held constant, as the book does (it may depend on normal pressure, in a way not
 determined). The
-scene's covers map onto them (`Surface::soil_of`): beach sand dry, 3 cm deep (wet: LETE sand),
+scene's covers map onto them (`Surface::soil_of`): beach sand dry, 5 cm deep (wet: LETE sand),
 scrub, woodland and orchards sandy loam (wet: Rubicon), wetland clayey soil (wet: mud).
 Dry grass (meadows, bare earth, dirt tracks: the bake's default land) is rigid with
-friction scale 0.55 (wet: Rubicon); gravel, shingle, ballast and verges stay rigid with
-their friction scale; rock and paved ground are rigid. Scrub, woodland and orchards on
+friction scale 0.50 (wet: Rubicon); gravel, shingle, ballast and verges stay rigid with
+their friction scale (gravel: below); rock and paved ground are rigid. Scrub, woodland and orchards on
 the loam are a choice (tilled orchard earth and the litter under scrub and trees taken
 as soft; no car figure found for them).
 
-*Grass is firm ground.* On the sandy loam, the grip at a driver's slips (5-10 %
-longitudinal, 2-8 degrees of slip angle) was 0.13-0.37 of the load with no peak: snow's
-level, on what is mostly dry grass over hard ground. Published car figures for that
-ground are slides of a rubber tyre on a firm surface: locked-wheel stops of a car from
-35-45 km/h on dry rye-grass over ground made very hard by a dry spell, 0.36 (long) and
-0.38 (short) of the load on average over the slide (Cenek, Jamieson and McLarin,
-"Frictional Characteristics of Roadside Grass Types", 2005, Table 4; on white clover
-0.21), and an accident-reconstruction table they reproduce (their Table 1, after Noon
-1994): gravel and dirt road 0.35, dry asphaltic concrete 0.65. Over the dry asphalt
-that is 0.54-0.58; taken as 0.55 (`Cover::mu`, scaling the tyre's own asphalt grip,
-peak and slide alike: an assumption, the measurements being slides). Both figures are
-at the hard end for such ground: the paper's grass is over ground made very hard by a
-dry spell, and the table it reproduces gives one figure for gravel and dirt roads, while
-Noon's table lists loose moist dirt at 0.60-0.65; softer or damper grass would grip
-differently. A body point sliding on dry grass now has the body's own sliding
-friction, steel on asphalt (0.5, `BodyContact::mu`), as on every rigid surface: it had
-the sandy loam's steel friction before. The wet values
-(0.21-0.24, water sprayed on the same hard ground) are not used: wet grass in the game
-stands for a soaked field and takes the wet loam (a choice).
-
-Dry grass, per car (a scratch probe, not a test: constant radius 30 m with the speed
-raised slowly until the circle is lost, highest lateral acceleration held; stops from 50
-km/h with the wheels locked and with the worst wheel held at 15 % slip):
-
-| car | asphalt: R30, locked, threshold | grass as 0.45 (main) | grass on the sandy loam | grass now, 0.55 |
-|---|---|---|---|---|
-| la Scheggia | 1.19 g, 7.9 m, 8.5 m | 0.54 g, 17.4 m, 20.6 m | 0.34 g, 23.7 m, 36.1 m | 0.65 g, 14.2 m, 16.0 m |
-| il Camoscio | 0.75 g, 12.0 m, 13.8 m | 0.38 g, 26.4 m, 31.8 m | 0.31 g, 18.5 m, 27.6 m | 0.45 g, 21.6 m, 25.1 m |
-| la Piera | 0.58 g, 11.9 m, 13.4 m | 0.36 g, 26.7 m, 34.9 m | 0.43 g, 21.4 m, 34.9 m | 0.43 g, 21.9 m, 27.3 m |
-| la Peperina, slicks | 1.29 g, 11.1 m, 10.5 m | 0.68 g, 22.3 m, 30.8 m | 0.22 g, 24.0 m, 36.4 m | 0.81 g, 19.2 m, 24.2 m |
-
-(La Paciosa came after this probe and has no row: not probed.)
-
-The locked stops on grass now average 0.45-0.69 g (50 km/h over 14-22 m), against the
-0.36-0.38 measured for one test car on dry rye-grass: the scale keeps each car's own
-tyres, which slide at 0.82-1.25 g on our asphalt against the table's 0.65. La Piera's
-loam figure is reached at 19-20 degrees of slip angle, a slide no driver holds. `SceneTerrain::set_moisture` switches dry and wet
+*Grass is firm ground.* The sandy loam holds 0.10 to 0.34 of the load at 2.5 to 7.5 % of slip,
+with no peak: less than dry grass over hard ground does. The published figures for that ground are
+of a rubber tyre sliding on a firm surface, so dry grass is rigid with a friction scale. A body point sliding on it has
+the body's own sliding friction, steel on asphalt (0.5, `BodyContact::mu`), as on every
+rigid surface. The wet values published for it (water sprayed on hard ground) are left out: wet grass in the game stands for
+a soaked field and takes the wet loam (a choice). `SceneTerrain::set_moisture` switches dry and wet
 (nothing in the game sets it yet). Every scene soil but a dry beach's is taken as deeper
 than a wheel can reach.
 
-*A dry beach is loose only on top.* 3 cm of the dry sand (`terrain::BEACH_DRY`) over a
+*Where every figure of the grounds comes from.* What makes a place easy or hard is its ground,
+by type, the same rule everywhere. MEASURED: read in the source named. DERIVED: worked out from measured
+figures. CHOSEN: ours, within a measured range. ASSUMED: nothing measured was found. "By eye" is read off a graph.
+
+| figure | value | basis |
+|---|---|---|
+| packed gravel, of dry asphalt | 0.78 | CHOSEN, from the upper part of 0.54 to 0.87: 0.71 and 0.73 are Wong's gravel over his asphalt, peak and sliding (Table 1.2); 0.54 a table for gravel and dirt roads (Noon); 0.87 Wong's dry earth road. Its locked stops, 0.59 to 0.64 g, are inside the 0.53 to 0.64 g measured on a compacted gravel road from 40 to 80 km/h (Proctor-Parker and Stopforth, SATC; our working from their distances) |
+| loose gravel, locked wheel, of dry asphalt | 0.66 | CHOSEN, the upper end: 0.48-0.54 over 0.82 on asphalt (Wong, Fig. 1.18, by eye); 0.48-0.57 g on 5 cm of crushed stone (Forkenbrock, Flick and Garrott, SAE 1999-01-1287, by eye; very wet for one of its nine cars) |
+| dry grass, of dry asphalt | 0.50 | CHOSEN: 0.35-0.42 g (SAE 1999-01-1287, by eye; dry for eight of its nine cars); 0.36-0.38 on rye-grass over hard ground (Cenek, Jamieson and McLarin 2005) over 0.65 on asphalt, 0.55-0.58 |
+| verge, of dry asphalt | 0.72 | ASSUMED, between packed and loose gravel |
+| the most of a tyre that counts there | 0.85 | MEASURED on asphalt (Wong, Table 1.2, the middle of 0.80-0.90); that it is a limit off the road is ASSUMED |
+| braking: sliding over peak, packed gravel | 0.92 | MEASURED (Wong, Table 1.2, 0.55 over 0.60); for verge and grass ASSUMED |
+| braking: rolling over locked, loose gravel | 0.9, the rest over the last fifth of skid | MEASURED (Wong, Fig. 1.18, by eye); that a spinning wheel does the same is ASSUMED |
+| cornering: scales as braking does | all four | ASSUMED, no figure for cornering on them was found |
+| cornering: levels off without a peak | all four | ASSUMED, on one sentence about dry gravel; other sources disagree (below) |
+| cornering: how soon it builds up | the tyre's own on asphalt | ASSUMED; on loose gravel probably too soon |
+| dry sand: strength and sinkage | n 1.1, k_c 0.99, k_phi 1528, c 1.04 kPa, 28° | MEASURED (Wong, Table 2.3), another sand than the beach's |
+| dry sand: shear modulus K | 2.5 cm | MEASURED (Wong, p. 148, and Fig. 2.44 by eye) |
+| rubber on soil | 0.95 of the soil's | MEASURED on sandy loam ("Rubber on soil" below); for the other soils ASSUMED |
+| dry sand: density thrown aside | 1540 kg/m³ | DERIVED: quartz 2648 x (1 - 0.42) = 1536, the pore space measured on another beach of fine sand (Coastal Engineering Manual, Part III-1, pp. 27, 28). A loose top may be lighter: 1320 at the 0.50 that natural sands reach. Loose sands in its table: 1430-1610 (p. 30) |
+| dry sand: factor λ of the throwing law | 1 | the paper's own for wheels, in poppy seeds; for a tyre in sand ASSUMED (its other shapes: 1.1 to 2.8) |
+| beach: loose depth | 5 cm | CHOSEN, deeper than what was seen (1 to 1.5 cm; below) |
+| earth beside the Loop | sandy loam, 3 cm | the loam MEASURED (Wong, Table 2.3); that it stands for this ground, and the depth, ASSUMED |
+
+Rock (0.7), ballast (0.55) and paint (0.9) have figures without a source. No figure is fitted to a drive.
+
+*Off the road a tyre counts at most as a good road tyre.* On gravel, packed or loose, on a verge
+and on dry grass the ground shears under the tyre, so stickier rubber is given no more than
+the grip of a road tyre: the scale holds up to a peak of 0.85 on dry asphalt
+(`terrain::ROAD_TYRE_PEAK`), and above it falls as 0.85 over
+the tyre's own peak lengthways (`Ground::unpaved`, `Ground::mu_for`). One limit for all four keeps their
+order for every car. The others (ballast, rock, traffic islands) scale whatever the tyre brings.
+
+*It levels off* (`tyre::Slide::Levels`). On these four grounds a tyre does not keep asphalt's
+curve. Lengthways, but on loose gravel (next), it falls beyond its peak to 0.92 of it.
+Sideways it rises to its top without a peak and stays there: on dry gravel the curve "does
+not reach a distinct peak and simply levels off" (Hsu, Laws and Gerdes, 2010; their measured
+curve was not seen). The evidence disagrees. A thesis on a four-wheel-drive rally car (Croft-White,
+Cranfield 2006, pp. 116-119, wet loose gravel) has the side force peak near 12 degrees and fall to about
+0.64 of it near 30, but noisy, with the car driving and braking; its author warns that other gravels may do otherwise. On
+tarmac the same method has it fall as far (4000 to 2500 N, pp. 112-114), further than our road tyres do (0.92
+at 30 degrees), so part of the fall is taken to be the method's (our inference). Its simulations
+(pp. 138-140) and those of Tavernini and others (2013, pp. 7-9), whose off-road curves level off, are
+chosen shapes, not measurements. NOT READ: Coutermarsh and Shoop, SAE 2010-01-0374, which measured side
+force on wet gravel and pea stone. How soon it levels off: il Camoscio's tyre is at 90 % at 8 degrees on packed
+gravel and 6.5 on loose, since the stiffness stays and the top is lower. Tavernini and others say, after the literature
+they cite, that ground soft against the tyre lowers the stiffness itself (p. 7): so loose gravel
+builds up too soon here.
+
+*On loose gravel a locked wheel holds the most* (`Slide::Ploughs`): it ploughs the stones up
+before it. Wong's Fig. 1.18 (p. 28, a car tyre at 64 km/h), the middle of its band read by eye: 0.43 at
+20 % skid, 0.45 at 60 %, 0.46 at 80 %, 0.51 locked. So a wheel that turns levels off at 0.9 of the locked
+one (a little over the reading at 20 %), and the rest comes over the last fifth of the skid. ASSUMED: speed changes nothing. On 5 cm of loose crushed stone from 56 km/h nine cars (one of them on very wet stone) needed 25 to 30 %
+more road with anti-lock brakes than with locked wheels (SAE 1999-01-1287,
+pp. 3, 6, 10), more than the 12 to 21 % this
+curve gives a wheel held at 10 to 20 % of slip.
+
+What comes out, in g (a scratch probe, not a test: the highest sideways acceleration on a 30 m circle, clutch down
+and faster and faster; every wheel locked from 50 km/h):
+
+| car | packed gravel | verge | loose gravel | dry grass | sandy loam, deep |
+|---|---|---|---|---|---|
+| la Scheggia | 0.63 / 0.62 | 0.58 / 0.58 | 0.54 / 0.56 | 0.42 / 0.41 | 0.37 / 0.54 |
+| il Camoscio | 0.57 / 0.61 | 0.54 / 0.57 | 0.50 / 0.55 | 0.39 / 0.40 | 0.47 / 0.57 |
+| la Piera | 0.61 / 0.64 | 0.57 / 0.59 | 0.53 / 0.58 | 0.41 / 0.41 | 0.45 / 0.55 |
+| la Peperina, slicks | 0.66 / 0.62 | 0.61 / 0.58 | 0.57 / 0.57 | 0.44 / 0.41 | 0.45 / 0.55 |
+| la Paciosa | 0.57 / 0.60 | 0.53 / 0.56 | 0.49 / 0.55 | 0.39 / 0.39 | 0.47 / 0.56 |
+| la Berta | 0.53 / 0.62 | 0.49 / 0.57 | 0.46 / 0.56 | 0.36 / 0.40 | 0.45 / 0.56 |
+| la Gipippa | 0.59 / 0.64 | 0.55 / 0.59 | 0.52 / 0.58 | 0.42 / 0.42 | 0.48 / 0.57 |
+| la Lepre | 0.59 / 0.61 | 0.55 / 0.56 | 0.51 / 0.55 | 0.40 / 0.40 | 0.47 / 0.56 |
+| la Scatoletta | 0.58 / 0.61 | 0.54 / 0.56 | 0.50 / 0.55 | 0.40 / 0.40 | 0.47 / 0.56 |
+| la Zeppa | 0.58 / 0.59 | 0.54 / 0.55 | 0.50 / 0.54 | 0.39 / 0.39 | 0.46 / 0.56 |
+| la Codamozza | 0.56 / 0.60 | 0.53 / 0.56 | 0.49 / 0.55 | 0.39 / 0.39 | 0.46 / 0.57 |
+| il Soffione | 0.59 / 0.61 | 0.56 / 0.56 | 0.52 / 0.55 | 0.41 / 0.39 | 0.46 / 0.56 |
+
+*A dry beach is loose only on top.* 5 cm of the dry sand (`terrain::BEACH_DRY`) over a
 rigid bottom, wherever the cover is `Sand`; the wet beach stays the LETE sand, without a
 bottom. A design choice: on dry sand without a bottom hardly a car pulls away (the
-climbing tables below). The depth is an assumption. Beaches dry from the top: van Rijn
+climbing tables below). Beaches dry from the top: van Rijn
 (notes on wind-blown sand, leovanrijn-sediment.com, 2024) saw 10 to 15 mm of dry sand
 after days of dry weather in February; about 30 mm on an upper beach is quoted from his
-2018 note (read in a search result only, UNVERIFIED).
+2018 note (read in a search result only, UNVERIFIED); 5 cm is deeper than either.
 
-The sand below is damp and firm, not rigid. Bekker's law is for one even soil, and Wong
+The sand below is damp and firm, taken as rigid. Bekker's law is for one even soil, and Wong
 warns that a small plate's curve does not carry over to a larger contact on layered ground
 (read in a search result, not in the book); no tyre model for loose sand over firm sand
-was found. So the damp sand was tried as a second soil under the layer (a scratch build,
-five cars, one of them in both drives): LETE sand, the pressure the same on both sides of
-the border, what is dug out taken from the loose layer first, the shear passing from the
-dry sand's to the wet's as the loose sand goes. Against the rigid bottom: 1-5 mm deeper at
-rest, 0.005-0.013 g more rolling loss, 1-4 % shorter stops, side grip within 0.01 g,
-within 2.5 km/h after 6 s, a spinning wheel 33-35 mm deep instead of 30. The rigid bottom
-is kept: simpler, and nearly the same. One thing it hides: if wheelspin dug four times a
-wheel's sinkage into the damp sand too (43-53 mm deep), two cars would climb 5 % badly on
-half gas (la Peperina 0.9 m, la Scheggia 8.6 m in 8 s), though all still get going on the
-flat. On 10 % those two would stay where they are and la Paciosa would make 3 m.
+was found. Tried in a scratch build with the damp sand as a second soil under a 3 cm layer, before the
+rubber's 0.95 and the throwing (five cars): the tyres sink 1-5 mm deeper at
+rest, roll with 0.005-0.013 g more loss, stop in 1-4 % less road and hold a bend within 0.01 g. The rigid bottom
+is simpler, and nearly the same.
 
-How deep the loose sand is matters much. La Scheggia, the weakest there, on half gas over
-the second soil: 33 km/h after 6 s at 1.5 cm, 16 at 3 cm, 7 at 5 cm, nothing at 8 cm; up 5
-% she makes 37, 20, 0.3 and 0.1 m in 8 s.
-
-The tyre stands on the bottom with dry sand still between the two: the grip stays the dry
-sand's, so a beach is as slippery as before. The rolling loss, 0.04-0.07 g, is further
-below the 0.30 published for car tyres on sand than the deep sand's: that figure's sand
-has no stated depth. A tyre's print is narrower and fainter and its sound a little higher,
+The tyre stands on the bottom with dry sand still between the two: the grip is the dry
+sand's. A tyre's print is narrower and fainter than in deep sand and its sound a little higher,
 as both go by the sinkage (nobody has listened to it yet).
 
-Before (no bottom) and after, in first gear (a scratch probe; `m7-scene`'s `tests/beach.rs`
-holds that every car, those not in the table too, gets going, on the flat and up 10 %, and
-again after the wheels have spun with the car held):
+*Dry sand drags with speed* (`Soil::thrown`; module notes of `soil.rs`, "Speed"). A
+tyre throws the sand aside, a stress of λ ρ v² on its front (Agarwal, Karsai, Goldman and Kamrin 2021; λ and ρ: table above).
+Without it the drag hardly changes with speed: il Camoscio 0.10, 0.10 and 0.11 of his weight at 10, 30 and
+60 km/h; with it 0.10, 0.17 and 0.33 (a scratch probe, on 5 cm of the sand). Left out: the same force sideways, and the rear wheels running in the
+front ones' ruts.
 
-| car | half gas from rest, 6 s | rolling loss, 6 to 4 m/s | stop from 50 km/h | side grip | up 5 %, half gas, 8 s | up 10 % | wheels spun 5 s, car held: depth, then 10 s of half gas |
-|---|---|---|---|---|---|---|---|
-| la Piera | 0 → 24 km/h | 0.14 → 0.05 g | 20 → 24 m | 0.25 → 0.28 g | 0 → 30 m | 0 → 22 m | 26 → 3 cm, 0 → 50 m |
-| il Camoscio, lever out | 0 → 27 | 0.16 → 0.05 | 17 → 22 | 0.28 → 0.31 | 0 → 31 | 0 → 17 | 28 → 3, 0 → 55 |
-| il Camoscio, lever in | 0 → 29 | 0.16 → 0.05 | 17 → 22 | 0.29 → 0.31 | 1 → 47 | 1 → 42 | 28 → 3, 0 → 66 |
-| la Scheggia | 0 → 13 | 0.12 → 0.07 | 21 → 24 | 0.22 → 0.25 | 0 → 17 | 0 → 8 | 20 → 3, 0 → 21 |
-| la Peperina, slicks | 0 → 26 | 0.18 → 0.05 | 20 → 28 | 0.22 → 0.25 | 0 → 25 | 0 → 10 | 20 → 3, 0 → 59 |
-| la Paciosa | 0 → 25 | 0.14 → 0.04 | 19 → 24 | 0.26 → 0.29 | 0 → 24 | 0 → 8 | 26 → 3, 0 → 44 |
+What comes out on the 5 cm (metres in 8 s of half gas from rest, first gear, by `m7-scene`'s `tests/beach.rs`,
+which holds that every car gets going, again after its wheels have spun too; bend, stop from 50 km/h and
+drag in g, the probe above):
 
-Side grip: rolling in neutral from 40 km/h, the steering wound on over 4 s, the highest
-sideways acceleration held with the car within 15 degrees of its path. On 10 % the cars on
-two driven wheels need gas: a foot holding the wheels at 25 % slip moves them less than
-half a metre or lets them roll back, but for la Piera (6 m).
+| car | flat | up 5 % | up 10 % | bend | wheels locked | drag at 10, 30, 60 km/h |
+|---|---|---|---|---|---|---|
+| la Scheggia | 13.7 | 14.6 | 1.3 | 0.21 | 0.67 | 0.16, 0.22, 0.31 |
+| il Camoscio | 33.4 | 24.4 | 11.8 | 0.34 | 0.64 | 0.10, 0.17, 0.33 |
+| la Piera | 32.1 | 26.8 | 21.0 | 0.30 | 0.68 | 0.12, 0.20, 0.38 |
+| la Peperina, slicks | 36.0 | 25.5 | 13.1 | 0.33 | 0.64 | 0.12, 0.19, 0.33 |
+| la Paciosa | 32.7 | 22.2 | 8.5 | 0.35 | 0.63 | 0.09, 0.16, 0.32 |
+| la Berta | 38.5 | 32.2 | 25.3 | 0.35 | 0.62 | 0.09, 0.15, 0.29 |
+| la Gipippa | 45.7 | 35.8 | 26.1 | 0.37 | 0.63 | 0.09, 0.15, 0.27 |
+| la Lepre | 40.1 | 29.4 | 16.3 | 0.35 | 0.63 | 0.10, 0.17, 0.33 |
+| la Scatoletta | 38.3 | 28.8 | 16.7 | 0.35 | 0.63 | 0.10, 0.17, 0.33 |
+| la Zeppa | 29.2 | 25.7 | 15.8 | 0.34 | 0.63 | 0.09, 0.15, 0.31 |
+| la Codamozza | 40.0 | 29.6 | 16.8 | 0.36 | 0.62 | 0.09, 0.16, 0.33 |
+| il Soffione | 39.0 | 31.2 | 20.3 | 0.36 | 0.62 | 0.09, 0.15, 0.28 |
+
+Up 10 % la Scheggia hardly moves.
+
+*The locked stop on a beach is ASSUMED, not confirmed.* From 56 km/h it is 0.64 to 0.70 g, about as short as on packed gravel, and it follows from figures measured on something else: another sand's strength,
+rubber on loam, and the throwing factor of wheels in poppy seeds. No published stop of a car on dry sand, and no
+force of a locked wheel in sand, was found; Wong (p. 115) shows the wedge
+of sand a locked wheel pushes before it, without a force. What it is made of, for il
+Camoscio's 0.66 g from 56 km/h: about 0.46 is the sand's shear under the sliding tyre, 0.10 the pressing of
+the rut, which a free wheel has too, and 0.11 the sand thrown aside, which fades with speed (0.56 g from
+20 km/h). With the factor at 2.8 it is 0.77, without any throwing 0.56.
 
 What comes out (tests `soil.rs`, numbers printed there). Motion resistance at each
-car's static loads: dry sand 0.12-0.16 of the load, against the 0.30 published for car
+car's static loads: dry sand 0.11-0.16 of the load, against the 0.30 published for car
 tyres on sand (Wong, after Bekker): a miss, about half. What the model leaves out that
 the published figure may hold: the figure is for sand at large, at unstated pressures
 and sinkages; Bekker's theory counts the bulldozing of soil pushed ahead of the wheel,
@@ -1389,68 +1436,95 @@ gives 0.12-0.16 of the load at each tyre's own sinkage, tread width and static l
 (4-7 cm, 0.10-0.22 m, 1.1-3.0 kN): of the order of the gap (an estimate of what the gap
 could be, not added to the model; z² in it moves the figure by about 30 % per
 centimetre, and the unit weight scales it). Also left out: the
-lateral bulldozing of a wheel sliding sideways, the rut's side walls, and the soil's
-dependence on speed. Sandy loam 0.05-0.06 and clayey soil similar, against 0.08 for
+lateral bulldozing of a wheel sliding sideways, the rut's side walls, and the
+strength's dependence on speed. Sandy loam 0.05-0.07 and clayey soil similar, against 0.08 for
 medium-hard soil.
 
-Drawbar pull of one driven wheel, against slip (gross traction over load in brackets;
-before this change the rubber share's shear followed the soil's curve scaled down):
+Drawbar pull of one driven front wheel over its load, against slip:
 
 | slip | 2.5 % | 5 % | 7.5 % | 10 % | 15 % | 20 % | 30 % | 50 % |
 |---|---|---|---|---|---|---|---|---|
-| la Scheggia, sandy loam, before | +0.02 | +0.07 | +0.11 | +0.14 | +0.18 | +0.20 | +0.22 | +0.22 |
-| la Scheggia, sandy loam, now | +0.06 | +0.13 | +0.19 | +0.22 | +0.24 | +0.26 | +0.26 | +0.24 |
-| la Scheggia, dry sand, before | −0.09 | −0.06 | −0.04 | −0.03 | −0.01 | −0.00 | −0.02 | −0.16 |
-| la Scheggia, dry sand, now | −0.07 | −0.02 | +0.01 | +0.04 | +0.07 | +0.07 | +0.04 | −0.12 |
-| il Camoscio front, dry sand, before | −0.08 | −0.04 | −0.00 | +0.02 | +0.05 | +0.06 | +0.04 | −0.14 |
-| il Camoscio front, dry sand, now | −0.07 | −0.02 | +0.03 | +0.05 | +0.08 | +0.09 | +0.06 | −0.12 |
+| la Scheggia, sandy loam | +0.06 | +0.13 | +0.20 | +0.24 | +0.31 | +0.35 | +0.38 | +0.37 |
+| il Camoscio, sandy loam | +0.08 | +0.18 | +0.25 | +0.29 | +0.34 | +0.37 | +0.39 | +0.36 |
+| la Gipippa, sandy loam | +0.11 | +0.22 | +0.28 | +0.33 | +0.38 | +0.40 | +0.42 | +0.41 |
+| la Scheggia, dry sand | −0.07 | −0.02 | +0.01 | +0.04 | +0.08 | +0.11 | +0.12 | −0.01 |
+| il Camoscio, dry sand | −0.07 | −0.02 | +0.03 | +0.06 | +0.10 | +0.12 | +0.10 | −0.07 |
+| la Gipippa, dry sand | −0.03 | +0.03 | +0.08 | +0.12 | +0.17 | +0.19 | +0.19 | +0.06 |
 
-On the sandy loam the best pull, 0.22-0.33 of the load, sits within the 0.11-0.33
+On the sandy loam the best pull is 0.34-0.42 of the load, above the 0.11-0.33
 measured for a car tyre on a loamy sand (He, Sandu and Osorio 2019, as cited by
-Shokanbi et al. 2026); the measured pull peaks near 7.5 % slip, the model's levels off
-from about 10 % and peaks at 20-30 %: still a miss, a smaller one. Against two
-empirical fits to many tyre tests, the model's gross traction builds up as they do:
-on the dry sand it reaches 0.44, 0.56 and 0.79 of its largest at 7.5, 10 and 20 %
-slip, Brixius's 1 − e^(−7.5 i) (1987, as given by Mason et al. 2018) 0.43, 0.53 and
-0.78; in the dry-sand records of wheeled vehicles collected by Mason et al. (2018) gross
-traction is largest beyond 10 % slip (Brixius fitted bias-ply tyres on agricultural
-soils rated by cone index, not sand: a check of the shape only, his +0.04 offset left
-out). On the firmer soils the model's rises faster than
-Brixius's (sandy loam: 0.66 of its largest at 7.5 %). On the dry sand the drawbar pull
-of one driven wheel peaks at +0.07 to +0.09 near 15-20 % slip, too little to pull a
-2WD car's undriven wheels (0.12-0.14 each): 2WD cars on the dry sand hardly move on the
-flat, the car's own figures agreeing (−4 to +1 %).
+Shokanbi et al. 2026): a miss. The measured pull peaks near 7.5 % slip, the model's levels off
+from about 15 % and peaks near 30 %: a miss too. Against an
+empirical fit to many tyre tests, Brixius's 1 − e^(−7.5 i) (1987, as given by Mason et al. 2018;
+bias-ply tyres on agricultural soils rated by cone index, not sand: a check of the shape only), gross
+traction builds up a little slower on the dry sand (la Scheggia, the slowest, 0.32, 0.41 and 0.66 of its value at 80 % slip
+at 7.5, 10 and 20 %; the fit 0.43, 0.53 and 0.78) and faster on the sandy loam (0.48-0.62 at 7.5 %). In the
+dry-sand records of wheeled vehicles collected by Mason et al. (2018) gross
+traction is largest beyond 10 % slip. On the dry sand the pull
+of one driven wheel is largest near 20-30 % slip, little more than what a
+2WD car's undriven wheels need (0.11-0.16 each): most 2WD cars on the deep dry sand get 3 to 16
+metres in ten seconds on the flat, the car's own figures agreeing (−2 to +5 %).
 
-Climbing from rest (best of a driver feathering the throttle against wheelspin and
-three fixed throttles, 1st gear, 3 m in 10 s counts):
-
-| ground | la Scheggia | il Camoscio, lever out | il Camoscio, lever in | la Piera | la Peperina, slicks | la Peperina, road tyres | la Paciosa | la Gipippa, lever out | la Gipippa, lever in |
-|---|---|---|---|---|---|---|---|---|---|
-| dry sand | nothing (figures: −1 %) | nothing (−1 %) | 10 % (8 %) | flat only, 5.9 m (0 %) | nothing (−4 %) | nothing (1 %) | nothing (−3 %) | 5 % (3 %) | 20 % (16 %) |
-| wet sand | 10 % (16 %) | 15 % (22 %) | 30 %, the steepest tried (41 %) | 15 % (21 %) | 5 % (17 %) | 15 % (21 %) | 10 % (15 %) | 20 % (21 %) | 30 % (43 %) |
-| sandy loam | 5 % (12 %) | 10 % (16 %) | 25 % (33 %) | 15 % (16 %) | 5 % (11 %) | 5 % (16 %) | 5 % (10 %) | 10 % (17 %) | 30 % (36 %) |
-
-In brackets what the car's figures say: the best steady balance over slip of its driven
+Climbing from rest: the steepest grade on which the best of a driver feathering the throttle against wheelspin and
+three fixed throttles, 1st gear, gets 3 m up in 10 s. In brackets what the car's figures say: the best steady balance over slip of its driven
 wheels' traction against every wheel's motion resistance at its static loads (the same
-model's steady state, not a published figure). On the flat, metres in 10 s from rest:
+model's steady state, not a published figure). 30 % is the steepest tried.
 
-| ground | la Scheggia | il Camoscio, lever out | il Camoscio, lever in | la Piera | la Peperina, slicks | la Peperina, road tyres | la Paciosa | la Gipippa, lever out | la Gipippa, lever in |
-|---|---|---|---|---|---|---|---|---|---|
-| dry sand | 0.2 | 1.4 | 33 | 5.9 | 0.1 | 0.9 | 0.4 | 9.5 | 58 |
-| wet sand | 45 | 59 | 68 | 56 | 56 | 76 | 63 | 87 | 102 |
-| sandy loam | 29 | 46 | 66 | 50 | 9.3 | 44 | 27 | 68 | 99 |
-| wet sandy loam | 13 | 23 | 63 | 28 | 4.1 | 22 | 11 | 50 | 94 |
-| clayey soil | 0.2 | 4.7 | 40 | 9.6 | 0.1 | 4.2 | 0.9 | 8.4 | 55 |
-| mud, deep | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| mud 15 cm on firm ground | 0 | 0.2 | 31 | 0.1 | 0 | 0.1 | 0.1 | 0.4 | 47 |
+| car | dry sand | wet sand | sandy loam |
+|---|---|---|---|
+| la Scheggia | flat only (1 %) | 20 % (24 %) | 10 % (19 %) |
+| il Camoscio, lever out | flat only (1 %) | 15 % (26 %) | 10 % (19 %) |
+| il Camoscio, lever in | 15 % (11 %) | 30 % (48 %) | 25 % (38 %) |
+| la Piera | 5 % (2 %) | 25 % (28 %) | 20 % (22 %) |
+| la Peperina, slicks | nothing (−2 %) | 15 % (25 %) | 10 % (18 %) |
+| la Peperina, road tyres | flat only (4 %) | 20 % (28 %) | 15 % (22 %) |
+| la Paciosa | flat only (−1 %) | 15 % (20 %) | 10 % (15 %) |
+| la Berta | 5 % (2 %) | 20 % (25 %) | 20 % (19 %) |
+| la Gipippa, lever out | 5 % (5 %) | 25 % (25 %) | 15 % (20 %) |
+| la Gipippa, lever in | 25 % (19 %) | 30 % (50 %) | 30 % (42 %) |
+| la Lepre | flat only (2 %) | 20 % (26 %) | 15 % (20 %) |
+| la Scatoletta | flat only (2 %) | 20 % (28 %) | 10 % (21 %) |
+| la Zeppa | flat only (0 %) | 15 % (21 %) | 15 % (15 %) |
+| la Codamozza | flat only (0 %) | 15 % (26 %) | 10 % (19 %) |
+| il Soffione | flat only (0 %) | 20 % (22 %) | 15 % (16 %) |
 
-In deep mud no car moves: the cars rest on their floors. La Peperina on its slicks
-is the worst of all off the road (no grooves, the heaviest wheel loads of the
-front-drive cars); on the road car's tyres it does about as well as il Camoscio with the
-lever out. La Paciosa, rear-driven on road tyres, does about as la Scheggia on the
-loams and better on wet sand, and bogs down on the dry sand. An open differential spins the wheel in the mud and leaves the one on firm
+On the flat, metres in 10 s from rest:
+
+| car | dry sand | wet sand | sandy loam | wet sandy loam | clayey soil | mud 15 cm on firm ground |
+|---|---|---|---|---|---|---|
+| la Scheggia | 6.4 | 92 | 58 | 44 | 4.3 | 0.0 |
+| il Camoscio, lever out | 3.6 | 61 | 52 | 33 | 13 | 0.3 |
+| il Camoscio, lever in | 32 | 68 | 68 | 65 | 48 | 38 |
+| la Piera | 16 | 56 | 55 | 52 | 26 | 0.2 |
+| la Peperina, slicks | 0.5 | 82 | 54 | 24 | 3.0 | 0.0 |
+| la Peperina, road tyres | 6.3 | 94 | 70 | 54 | 8.4 | 0.2 |
+| la Paciosa | 4.0 | 80 | 52 | 26 | 3.9 | 0.2 |
+| la Berta | 11 | 64 | 59 | 38 | 7.9 | 0.4 |
+| la Gipippa, lever out | 11 | 92 | 80 | 59 | 19 | 1.8 |
+| la Gipippa, lever in | 55 | 104 | 102 | 99 | 63 | 55 |
+| la Lepre | 8.1 | 92 | 59 | 35 | 7.9 | 0.3 |
+| la Scatoletta | 6.5 | 73 | 60 | 37 | 6.6 | 0.2 |
+| la Zeppa | 6.2 | 84 | 61 | 32 | 4.8 | 0.2 |
+| la Codamozza | 3.2 | 79 | 51 | 26 | 6.2 | 0.3 |
+| il Soffione | 6.6 | 77 | 67 | 39 | 7.7 | 0.2 |
+
+In deep mud no car moves: the cars rest on their floors. La Peperina on her slicks
+is the worst of all on soft sand (no grooves, the heaviest wheel loads of the
+front-drive cars); on road tyres she gets about as far there as la Scheggia. An open differential spins the wheel in the mud and leaves the one on firm
 ground standing; on soft sand it spins the lighter side's wheels, which dig in, unless
 the driver feathers the throttle.
+
+**Rubber on soil** (`soil::RUBBER_ON_LOAM`). T. Yu's thesis (University of Pretoria, 2006,
+chapter 6) measured a smooth rubber track element on three fields of sandy loam, and the soil's own strength
+beside it. The rubber's friction angle was 33, 36 and 32 degrees where the soil's was 38.5, 37 and 30, so
+tan δ over tan φ is 0.82, 0.96 and 1.08 (our working). The rubber holds the mean of the three,
+0.95 tan φ, on every soil: for sand, clay and mud that is ASSUMED. The adhesion measured beside it (1.9 to
+3.0 kPa, 3 to 4 % of the rubber's hold at 100 kPa under the tyre, 6 to 8 % at 50 kPa) is
+left out.
+
+With its wheels locked on deep sandy loam a car stops at 0.54 to 0.58 g (`locked_wheels_on_loose_loam`),
+against the 0.60-0.65 Noon's table lists for loose moist dirt: a miss. No published cornering
+figure on loam was found.
 
 Limits: soils whose shear curve peaks and falls to a residual (firm undisturbed soils,
 and organic terrain, Wong pp. 145-150) are given the no-peak curve; the ground has no
@@ -1459,12 +1533,15 @@ not follow the front ones' ruts); the unloading values are the LETE sand's for e
 soil (only published values found; unverified beyond a search snippet); the rate at
 which a wheel digs and climbs out is one contact length of slip or travel (assumption),
 the digging held to a 5 mm layer dragged out at half the slip speed (estimate, the same
-for every soil); the rubber holds to the soil below the interface's strength
+for every soil), so in its first metres from rest a car pulls more on deep soil than it does once
+dug in (la Gipippa, lever in, gets 4.3 m up 25 % of dry sand in 10 s, 7.4 m in a minute, and has
+stopped by then; her steady figures say 19 %); the rubber holds to the soil below the interface's strength
 (assumption);
 no side walls of the rut and no lateral bulldozing; no lug thrust, no tread clogging,
-no camber thrust on soil; no speed dependence of the soil; the aligning moment keeps
-the tarmac pneumatic trail; the tread factors and the 2/3 φ interface angle are
-estimates; the dry-sand motion resistance is about half the published car-tyre figure.
+no camber thrust on soil; no speed dependence of the soil's strength; the aligning moment keeps
+the tarmac pneumatic trail; the tread factors are estimates, and the rubber's 0.95 is measured on one soil; the dry-sand motion resistance is about half the published car-tyre figure;
+on sandy loam a driven wheel pulls up to 0.42 of its load, 0.11-0.33 measured on a loamy sand; la Scheggia gets 1.3 m up a 10 % slope of
+dry beach in 8 s, where every other car gets 8 m and more.
 A held car creeps (no static stick in the rut; the static hold is taken equal to the
 rolling compaction resistance). The floor rests on the undisturbed surface: it neither
 sinks into the soil nor ploughs it. Cost: the off-road step costs 1.0-1.25 times the
@@ -2272,8 +2349,8 @@ side by side, as plain pieces on a gravel yard (the player's side is in the
   sand, clayey soil, mud; the mud pit is the mud as a layer 15 cm deep over firm ground
   (`Soil::with_depth`, the depth the soil tests use for mud on firm ground), the deep mud
   has no bottom; the ruts are in the wet sandy loam. Asphalt is the tyre's reference
-  surface (1.0), the gravel strip and the yard the scenes' gravel (0.5, an estimate
-  flagged there). Every other piece is concrete, ASSUMED as grippy as dry asphalt (1.0):
+  surface (1.0), the gravel strip loose gravel and the yard packed gravel
+  (see "Loose ground"). Every other piece is concrete, ASSUMED as grippy as dry asphalt (1.0):
   no measured figure for brushed concrete is used.
 - **Geometry** (choices, not period data): strips 75 × 15 m; ramps 6 m wide, a 2 m
   easing at half the grade, 10 m at the grade, a 2 m easing, an 8 m top, down the far
@@ -2406,10 +2483,10 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   between 10 and 46 m inside the bounds, wandering, over 9 m (`OUTLINE`, `outside`): the
   place has no straight edge. All choices.
 - **The grounds** (`surfaces`). The track (the lap's, the Trial's and the berms' faces):
-  rigid, the scenes' gravel friction (`Cover::Gravel`, an estimate flagged there), as the
+  rigid, packed gravel (`PACKED_GRAVEL_MU`, see "Loose ground"), as the
   training area's yard. The land and the verges: loose gravel and soil over a firm bed
-  (`infield`: the sandy loam 5 cm deep, `INFIELD_DEPTH`, under the scrub's grip;
-  ESTIMATE, the owner's reading of a photo of such a track; the physics has no tabled
+  (`infield`: the sandy loam 3 cm deep, ASSUMED, `INFIELD_DEPTH`, under the scrub's grip;
+  read off a photo of such a track; the physics has no tabled
   gravel soil, so the loam stands in). The windrows: loose sandy loam 10 cm deep under
   grass grip (`ROW_DEPTH`, ESTIMATE: graded spoil, not compacted). The ford's bed: the
   track's rigid gravel, drawn wet (ASSUMED: wet gravel as dry, no figure found). Thin
@@ -2469,57 +2546,52 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   measured on the lap's line, slowing at 1.5 m/s², 5 m/s through the ford and the ruts, 6
   over the whoops, 7 on the bowl's sand) holds its speed feathering the throttle against
   wheelspin (`drive`: no more throttle once the fastest rim runs 10 % plus 0.5 m/s ahead
-  of the car; from the pull-away on the land, where la Scheggia moves off on 0.15 of
-  throttle and not on a quarter, and from the minibus, whose inner rear wheel spun its tail
-  wide round the carousel at the training tests' 25 %). Every car's lap
+  of the car, a choice; at the training tests' 25 % the minibus's inner rear wheel spun her tail
+  wide round the carousel). Every car's lap
   (`a_fair_lap_for_every_car`, all of it asserted): no station missed, no penalty,
   never off the way, the floor never touching (la Zeppa's front apron brushes the ground once), never all four wheels off the ground;
   the most off the line
-  1.0 to 1.9 m:
+  1.0 to 1.7 m:
 
   | Car | Careful lap | The Trial | The carousel |
   | --- | --- | --- | --- |
-  | il Camoscio, lever in | 2:27.8 | 28.9 s (+9.0 s) | 19.9 s |
-  | il Camoscio, lever out | 2:30.3 | 33.4 s (+13.5 s) | 19.9 s |
-  | la Scheggia | 2:27.4 | stuck in the bog | 19.8 s |
-  | la Piera | 2:34.9 | stops on the climb | 20.6 s |
-  | la Peperina, slicks | 2:25.6 | stuck in the bog | 19.8 s |
-  | la Peperina, road tyres | 2:26.5 | 28.1 s (+8.3 s) | 19.9 s |
-  | la Paciosa | 2:27.7 | stops on the climb | 19.9 s |
-  | la Berta | 2:30.6 | 30.8 s (+10.7 s) | 20.2 s |
-  | la Lepre | 2:27.1 | 28.6 s (+8.8 s) | 19.9 s |
-  | la Scatoletta | 2:28.3 | 29.2 s (+9.3 s) | 19.9 s |
-  | la Zeppa | 2:26.8 | 28.3 s (+8.4 s) | 19.9 s |
-  | la Codamozza | 2:27.9 | 29.1 s (+9.2 s) | 19.9 s |
+  | il Camoscio, lever in | 2:28.5 | 28.8 s (+8.9 s) | 19.9 s |
+  | il Camoscio, lever out | 2:30.4 | 30.8 s (+10.9 s) | 19.9 s |
+  | la Scheggia | 2:29.5 | stuck in the bog | 19.8 s |
+  | la Piera | 2:37.4 | stops on the climb | 20.6 s |
+  | la Peperina, slicks | 2:27.0 | 30.8 s (+11.0 s) | 19.8 s |
+  | la Peperina, road tyres | 2:25.9 | 28.1 s (+8.3 s) | 19.8 s |
+  | la Paciosa | 2:27.4 | 28.4 s (+8.5 s) | 19.9 s |
+  | la Berta | 2:29.5 | 29.3 s (+9.3 s) | 20.0 s |
+  | la Gipippa, lever in | 2:25.9 | 28.0 s (+8.1 s) | 19.9 s |
+  | la Gipippa, lever out | 2:26.7 | 28.2 s (+8.3 s) | 19.9 s |
+  | la Lepre | 2:27.1 | 28.0 s (+8.1 s) | 19.9 s |
+  | la Scatoletta | 2:29.0 | 28.7 s (+8.8 s) | 19.9 s |
+  | la Zeppa | 2:25.8 | 27.8 s (+7.9 s) | 19.9 s |
+  | la Codamozza | 2:27.7 | 28.3 s (+8.4 s) | 19.9 s |
+  | il Soffione | 2:25.7 | 27.8 s (+7.9 s) | 19.8 s |
 
   The Trial's driver (`TRIAL_PACE`, choices) asks 6 m/s into the bog and up the climb and
   4 down; the Trial's and the carousel's times run from the fork to the join. Over the
-  Trial every car that gets through touches its floor (la Peperina on road tyres
-  for 1.46 s, la Zeppa for 0.71 s, the others for at most 0.24 s). Too fast into the bowl
-  (`the_bowls_berm_gives_a_car_back`, the careful lap with the sand asked at 10 and
-  12 m/s): at 10 m/s no car goes more than 2.3 m off its line or off the way; at 12 m/s
-  every car slides 4.0 to 5.5 m wide onto the berm, off the way for up to 1.9 s (the
-  minibus), and comes back; none is left on it.
+  Trial every car that gets through but la Gipippa touches her floor (la Peperina
+  for 2.5 s on slicks and 1.4 s on road tyres, il Soffione for 1.4 s, la Paciosa for 1.1 s, la Zeppa for 0.7 s, the others for at most 0.24 s). Too fast into the bowl
+  (`the_bowls_berm_gives_a_car_back`, the careful lap with the sand asked at 10, 12 and
+  14 m/s): at 10 m/s no car goes more than 1.8 m off its line; at 12 they hold the bend within 3.7 m; at 14 m/s
+  they slide 4.9 to 6.4 m wide onto the berm, off the way for up to 1.0 s, and
+  come back; la Piera, who goes no faster than some 13 m/s there, stays within 3.6 m. None is left on it.
 - **Windrows driven** (`course_tests.rs`, all eight rows, beside the first straight of
   the lap that is lined both sides, level within 3 %, clear of the ford, the whoops and
   the ruts and with open land beside it: at 629 m, the windrow 0.33 m there; the place
   is pinned in the test, so a move of it is reported). Running off
-  at 8 m/s turned 20 and 45° off the way, every car gets across in 2.5 to 4.8 s but one,
-  a MISS pinned in the test: la Peperina on slicks at 20° is turned back by the
-  windrow, slides across the track and stops astride the windrow on the other side.
+  at 8 m/s turned 20 and 45° off the way, every car gets across in 2.5 to 4.8 s.
   Back from the land from rest, about 25 m from the windrow's foot, square on and at
   45°, on 0.15 to full throttle (`windrows_are_crossed_and_climbed`): every car gets
-  back both ways, most on any throttle from a quarter up (0.15 is often too little; la
-  Scheggia at 45° only up to a quarter). Low cars scrape (la Paciosa with 65 kN on its
-  floor square on). Left astride a windrow's crest, its floor on it
-  (`a_car_left_on_a_windrow_gets_off`, `BEACHED_ASTRIDE`): the 4x4 with either lever and
-  la Piera get off in 2.6 to 3.7 s, la Scheggia in 27 s; la Peperina on
-  either tyres, la Paciosa, the minibus, la Gipippa with the lever out, la Zeppa and la Codamozza stay beached; la Lepre and la
-  Scatoletta get off in about 4 s. It goes by the place: before the
-  trees were moved back from the ways the test stood at 901 m (0.31 m), where la
-  Scheggia, la Peperina on slicks and la Paciosa stayed beached, la Peperina
-  on road tyres got off, and several cars only climbed back at 45° on a light throttle,
-  more throttle digging the driven wheels into the land's loose layer. The windrows'
+  back both ways on a quarter of throttle or more (0.15 is too little for la Piera and la Peperina at
+  45°). Low cars scrape (la Paciosa with 61 kN on her
+  floor square on). Left astride a windrow's crest, the floor on it
+  (`a_car_left_on_a_windrow_gets_off`, `BEACHED_ASTRIDE`): most cars get off in 2.5 to 4.4 s,
+  la Berta in 10 s, la Gipippa with the lever out and il Soffione in 28 s; la Peperina on
+  slicks, la Paciosa and la Zeppa stay beached. The windrows'
   crests as the field has them stand at 71 to 100 % of their height, by where its 1 m
   cells' nodes fall across the 2.5 m base: with `ROW_VARY`, about 0.15 to 0.39 m. No
   careful lap leaves a car on one; R brings it back.
@@ -2528,8 +2600,7 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   the 4x4 with the lever in on the way at the careful pace and straight across the land
   at 6, 9, 12 and 15 m/s where no station lies on the stretch cut off, at 6 and 12 m/s
   where one does. Every cut lap either takes no less time than the lap on the way, with
-  its penalties, or misses a station whole and has no time; the cuts that got across all
-  missed a station, the rest stuck on the land or a windrow. No cut pays.
+  its penalties, or misses a station whole and has no time; the rest stuck on the land. No cut pays.
 - **What is solid** (`Circuit::solids`, appended to the lot's obstacles after every
   earlier one, so their indices are kept). The start/finish posts, every tree's and
   pine's trunk (a circle of 0.03 of its height plus 8 cm) and every rock (a circle of
@@ -2822,11 +2893,9 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   Past the places' bounds the land is the lot's outer grass (rigid, flat) as before. The
   station flags and the start/finish banner are scenery only (the posts are obstacles).
   A station's line is crossed either way (a car driving the loop backwards is caught by
-  the stations it then misses whole). On the loose land a spinning wheel digs in: in
-  places a car pulls away there only on a light throttle, and a player on a full pedal
-  stands digging. Four cars at one place, three at another, stay beached astride a
-  windrow's crest and need R, and la Peperina on slicks run off at a shallow
-  angle ended astride the far windrow. The shape the field is cut from jumps by up to
+  the stations it then misses whole). On the loose land a spinning wheel digs in, down to the firm
+  bed. Three cars stay beached astride a
+  windrow's crest and need R. The shape the field is cut from jumps by up to
   about a centimetre on the inside of the tight bends (the nearest point of a way's 1 m
   polyline; `ground_is_continuous`): the ground itself has no step, a facet lies a
   centimetre off. No test drives the lap on a full throttle as a player might. The
@@ -3927,8 +3996,8 @@ reach of the side roads).
   - *Not modelled.* Rain on stone (polished granite loses most of its grip when wet),
     other pavings (slabs, river cobbles, concrete blocks), a stone's tilt and cleft
     texture, wear in the wheel tracks, the kerb stones and gutters of a real street.
-- **Grip.** `mu_scale` / `mu_near`: asphalt 1.0, paint 0.9, verge 0.6, kerb and island
-  0.5, grass 0.55, scrub 0.45, orchard 0.5, sand 0.35, wetland 0.3, sea 0.3 (off the
+- **Grip.** `mu_scale` / `mu_near`: asphalt 1.0, paint 0.9, packed gravel 0.78, verge 0.72, kerb and island
+  0.5, loose gravel 0.66, grass 0.50, scrub 0.45, orchard 0.5, sand 0.35, wetland 0.3, sea 0.3 (off the
   road most of these grounds are soil, `Surface::soil_of`, where the soil's strength sets
   the forces instead).
   `flat_region` stays `None` (nothing is flat), so every tyre uses the enveloping contact.

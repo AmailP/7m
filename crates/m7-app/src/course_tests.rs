@@ -1372,8 +1372,8 @@ fn windrow_cars() -> &'static [(&'static str, CarKind, bool, bool)] {
 fn windrows_are_crossed_and_climbed() {
     // Every car over a windrow: from the track out onto the land at 8 m/s (a car running
     // off), turned 20 and 45 degrees off the way, and back from the land onto the track,
-    // square and at 45 degrees, on 0.15 to full throttle. Each gets out at both angles,
-    // but for the one miss pinned at the end, and climbs back in one of these ways at
+    // square and at 45 degrees, on 0.15 to full throttle. Each gets out at both angles
+    // and climbs back in one of these ways at
     // least (a low car scraping its floor, at an angle if need be).
     let cases = [
         (true, 20.0, 8.0),
@@ -1437,11 +1437,8 @@ fn windrows_are_crossed_and_climbed() {
             fails.push((name, "cannot climb back"));
         }
     }
-    // A MISS, pinned: the cup hatchback on slicks run off at 20 degrees is turned back by
-    // the windrow, slides across the track and stops astride the one on the other side
-    // (6.5 m beyond the way's line). R brings it back. Every other car gets out at both
-    // angles and climbs back.
-    assert_eq!(fails, [("la Peperina, slicks", "stuck going out")]);
+    // Every car gets out at both angles and climbs back.
+    assert!(fails.is_empty(), "{fails:?}");
 }
 
 /// A car left on a windrow lengthwise, astride its crest (the floor on it): the driver
@@ -1514,23 +1511,10 @@ fn off_a_windrow(kind: CarKind, lever: bool, road: bool) -> Option<f64> {
 }
 
 /// The cars that stay beached astride a windrow's crest (measured, an open diff's
-/// unloaded driven wheel spinning or the floor carrying the car). It goes by the place:
-/// the windrows' height wanders along the way (`circuit::ROW_VARY`, and the field's 1 m
-/// cells), and where the test stands, at 629 m of the lap (0.33 m there), it is these
-/// eight, the roadster getting off in 27 s; on a 0.31 m stretch at 901 m, measured before
-/// the trees were moved back from the ways, it was the roadster, the cup hatchback on
-/// slicks and the saloon. The hatchback 4x4 and the city car got off both; the open one needs its lever in. The owner's call on the
-/// lap before: it stands, R brings them back.
-const BEACHED_ASTRIDE: [&str; 8] = [
-    "la Peperina, slicks",
-    "la Peperina, road tyres",
-    "la Paciosa",
-    "la Berta",
-    "la Gipippa, lever out",
-    "la Zeppa",
-    "la Codamozza",
-    "il Soffione",
-];
+/// unloaded driven wheel spinning or the floor carrying the car). It goes by the place: the
+/// windrows' height wanders along the way (`circuit::ROW_VARY`, and the field's 1 m cells),
+/// 0.33 m where the test stands, at 629 m of the lap. A choice: it stands, R brings them back.
+const BEACHED_ASTRIDE: [&str; 3] = ["la Peperina, slicks", "la Paciosa", "la Zeppa"];
 
 #[test]
 fn a_car_left_on_a_windrow_gets_off() {

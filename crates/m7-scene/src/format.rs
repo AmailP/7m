@@ -81,11 +81,12 @@ impl Cover {
             // 0.36 (long) and 0.38 (short) (Cenek, Jamieson and McLarin 2005, Table 4) and
             // on gravel and dirt roads 0.35, over 0.65 on dry asphaltic concrete (the
             // accident-reconstruction table they reproduce as their Table 1): 0.54-0.58 of
-            // dry asphalt, taken as 0.55. Assumed: the peak scales as the sliding value
+            // dry asphalt. Forkenbrock and others (SAE 1999-01-1287, Fig. 8 by eye): 0.35-0.42 g on
+            // grass from 40 km/h, dry for eight of the nine cars. Taken as 0.50, whose locked stops are 0.39-0.42 g. Assumed: the peak scales as the sliding value
             // does (the measurements are slides). Dry white clover slid at 0.21 (0.32 of
             // asphalt): a clover verge is slipperier, not modelled. It was 0.45 without a
             // source.
-            Cover::Grass => 0.55,
+            Cover::Grass => 0.50,
             Cover::Scrub => 0.45,
             Cover::Trees => 0.45,
             Cover::Rock => 0.7,
@@ -93,7 +94,12 @@ impl Cover {
             Cover::Ballast => 0.55,
             Cover::Orchard => 0.5,
             Cover::Wetland => 0.3,
-            Cover::Gravel => 0.5,
+            // Loose gravel and shingle, what a locked wheel holds. Wong, "Theory of Ground
+            // Vehicles", Fig. 1.18 by eye: 0.48-0.54 locked over 0.82 on dry asphalt, so
+            // 0.59-0.66. Nine cars locked on 5 cm of crushed stone (SAE 1999-01-1287, Fig. 9
+            // by eye; very wet for one of them): 0.48-0.57 g. Baker's table (Traffic Accident Investigation Manual, 1975;
+            // dry, under 30 mph): 0.40-0.70. A choice: the upper end of Wong's.
+            Cover::Gravel => 0.66,
         }
     }
 }
