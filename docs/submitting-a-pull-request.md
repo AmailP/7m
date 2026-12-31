@@ -85,7 +85,8 @@ fast Mac) and read the code of every crate: which source, folder or licence may 
 - **No Mac with Apple silicon?** Run the list all the same; it compares a little less exactly there. (On Windows
   nobody has tried it yet: if it does not run, leave it out.) Say in the pull request which computer it ran
   on. A maintainer repeats it on such a Mac before the merge.
-- **A change to docs alone** needs no tests before the push.
+- **A change to docs alone** needs no tests before the push, and GitHub runs none for it. `docs/manual.md`,
+  `SCENE-LICENCE.md` and the `.md` files beside the models are read by tests: for them GitHub runs everything.
 - **A change that reaches everything**, such as a new version of the engine, has the full round before the
   push: `scripts/check.sh`, whose last line is `CHECK PASSED`. It needs Python 3 and Rust's
   `wasm32-unknown-unknown` target, and runs on macOS and Linux. On Windows, ask a maintainer to run it.
@@ -111,7 +112,7 @@ When you open the game for somebody to try the change, follow [the rules for dem
 
 | When | What | Who |
 |---|---|---|
-| On every push to the pull request, on the change merged with main | the other tests, the self-test, a check that the web version compiles | GitHub, about half an hour |
+| On every push to the pull request, on the change merged with main | the other tests, the self-test, a check that the web version compiles | GitHub, about half an hour; for docs alone nothing is built or tested |
 | When main has moved | main merged in, then step 4 again on the result | you |
 | The merge | when GitHub's jobs and the fixed list have passed | a maintainer |
 | Once a day on main, and before a release | the full round | the maintainers |

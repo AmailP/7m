@@ -5,6 +5,14 @@
 #   crates  the tests of the physics, the scene crates (cells, the two bakers, scene) and the MCP server,
 #           which need neither the game nor its system packages, and the web build's check.
 #
+# A pull request that changes documents alone builds and tests nothing: a first small job, "what changed",
+# reads the list of its files (scripts/docs-only.py says which count as documents), and both jobs are then
+# skipped. Two minutes are billed ($0.01). When the list cannot be read, everything runs. There is no `paths`
+# filter for it on the workflow: then the check that main's rule has to ask for would never report.
+#
+# Main's rule has to ask for "build, test, self-test, web check" (the last job here) and for no other: GitHub
+# counts a job that is skipped as passed, and only this one tells why the two big ones were.
+#
 # Runs for pull requests into main and when started by hand; never on a schedule. A newer
 # push to the same pull request cancels the run in progress. It also runs on main, but only
 # for a push that changes Cargo.lock or this file: that run saves the build cache every pull
@@ -19,7 +27,8 @@
 #
 # Actions minutes are paid: these are Linux ARM runners (cheaper than x86-64, $0.005 a
 # minute at list price), and the jobs are billed as the sum of their minutes, with one
-# minute for the job that reports both under the name main's rule asks for. macOS, Windows,
+# minute for the job that reads what changed and one for the job that reports both under
+# one name for main's rule. macOS, Windows,
 # iOS and the packages stay in release.yml.
 #
 # On 24 Dec 2026 the game job took 50 min without main's cache (build 12, the tests' build
@@ -66,8 +75,31 @@ env:
   RUSTFLAGS: -D warnings
 
 jobs:
+  # On main and by hand everything runs, so there is nothing to look at.
+  changes:
+    name: what changed
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 3
+    outputs:
+      docs-only: ${{ steps.look.outputs.docs-only }}
+    steps:
+      # The pull request merged with main, and both its parents; of the files only scripts/.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+          sparse-checkout: scripts
+      # (With main's copy of the script, so that a pull request that breaks it is not judged by its own.
+      # Where main has none, nothing is said and everything runs.)
+      - name: Documents alone?
+        id: look
+        run: echo "docs-only=$(git show HEAD^1:scripts/docs-only.py | python3 - HEAD)" | tee -a "$GITHUB_OUTPUT"
+
   game:
     name: game (build, tests, self-test)
+    # (Also when "what changed" failed or did not run: only its plain word skips the job.)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.docs-only != 'true' }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
     defaults:
@@ -119,6 +151,8 @@ jobs:
 
   crates:
     name: crates (physics, scene, MCP server tests, web check)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.docs-only != 'true' }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
     defaults:
@@ -147,6 +181,8 @@ jobs:
           -- --skip roadster_trace_is_bit_identical_to_reference
       - name: MCP server builds (no warnings)
         run: cargo build --release -p m7-mcp
+      - name: What counts as a document
+        run: python3 tools/test-docs-only.py
       # (a check, not a build: no system packages are needed for it)
       - name: Web build compiles
         run: cargo check --release --target wasm32-unknown-unknown -p m7-app --bin 7m
@@ -157,19 +193,28 @@ jobs:
           path: ${{ env.CACHED }}
           key: ${{ steps.cache.outputs.cache-primary-key }}
 
-  # The one check main's rule asks for, under the name the single job had before it was
-  # split. It runs whatever happened to the two jobs and passes only when both passed: a
-  # job that is merely skipped would count as passed for the rule. A few seconds of a
-  # runner, billed as one minute ($0.005).
+  # The one check main's rule has to ask for, under the name the single job had before it was
+  # split. It runs whatever happened to the others, because a job that is merely skipped
+  # would count as passed for the rule. It passes when both jobs passed, or when both were
+  # skipped because "what changed" passed and said that documents alone changed. A few
+  # seconds of a runner, billed as one minute ($0.005).
   all:
     name: build, test, self-test, web check
     if: always()
-    needs: [game, crates]
+    needs: [changes, game, crates]
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 2
     steps:
-      - name: Both jobs passed
+      - name: Both jobs passed, or documents alone changed
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          DOCS_ONLY: ${{ needs.changes.outputs.docs-only }}
+          GAME: ${{ needs.game.result }}
+          CRATES: ${{ needs.crates.result }}
         run: |
-          echo "game: ${{ needs.game.result }}, crates: ${{ needs.crates.result }}"
-          test "${{ needs.game.result }}" = success
-          test "${{ needs.crates.result }}" = success
+          echo "what changed: $CHANGES, documents alone: ${DOCS_ONLY:-not said}, game: $GAME, crates: $CRATES"
+          case "$CHANGES $DOCS_ONLY $GAME $CRATES" in
+            *" success success") echo "both jobs passed" ;;
+            "success true skipped skipped") echo "documents alone: nothing to build or test" ;;
+            *) exit 1 ;;
+          esac

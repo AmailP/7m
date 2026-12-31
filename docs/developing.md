@@ -100,7 +100,11 @@ Packages:
   job builds the game with warnings as errors, runs its tests and the self-test (its
   last line must be `SELFTEST PASSED`). The `crates` job runs the tests of the physics,
   the scene crate and the MCP server, with warnings as errors too, and checks that the
-  web build compiles. The tests drive on made-up places that
+  web build compiles. A pull request that changes documents alone has neither: a first small job reads the
+  list of its files, and the last job then passes in a minute or so ($0.01). A document is a `.md` file in the
+  top folder or under `docs/`, or a picture under `docs/`; not `docs/manual.md`, `SCENE-LICENCE.md` and the ones
+  beside the models, which tests read. The rule is `scripts/docs-only.py`, and `tools/test-docs-only.py` tests it; GitHub
+  runs main's copy, so a change to the rule counts from the pull request after its own. The tests drive on made-up places that
   they write themselves; those that need a baked set of bricks (`M7_WORLD`) say so and pass
   without doing anything there. A newer push cancels the run in progress; it never runs on a
   schedule. It also runs on main for a push that changes `Cargo.lock` or the workflow,
@@ -158,11 +162,12 @@ Packages:
   - macOS, Windows and iOS, which stay in `release.yml`.
 
   Cost at list price ($0.005 a minute, the jobs' minutes added up): about 45 min, $0.23 a
-  run, estimated from the runs of 24 December 2026 (game about 29 min, crates 15, the third
-  job 1). Without main's cache the game's build takes about 5.5 min more, $0.03.
-  A third job of a few seconds, `build, test, self-test, web check`, passes only when
-  both passed: it is the one check main's rule requires, so the two jobs can be split
-  or renamed without touching the rule. It is billed as one more minute.
+  run, estimated from the runs of 24 December 2026 (game about 29 min, crates 15, the last
+  job 1), and one more since for the job that reads what changed. Without main's cache the game's build takes about 5.5 min more, $0.03.
+  The last job, of a few seconds, is `build, test, self-test, web check`. It passes when both
+  passed, or when both were skipped for documents alone. Main's rule (the repository's settings, Rules)
+  has to require it, and it alone: GitHub counts a skipped job as passed, and the two jobs can then
+  be split or renamed without touching the rule. It is billed as one more minute.
 - The app icon is a drawing, `packaging/icon/icon.svg` (and `icon-fullbleed.svg`, the
   same without the rounded corners), exported to `assets/`: `icon-1024.png` and
   `icon-256.png`, `7m.icns` (macOS), `7m.ico` (Windows) and `icon-fullbleed-1024.png`
