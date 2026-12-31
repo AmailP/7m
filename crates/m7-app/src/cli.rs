@@ -782,7 +782,8 @@ pub static OPTIONS: &[Opt] = &[
         short: None,
         takes: Takes::Nothing,
         group: Group::Controls,
-        about: "Log controller connections, what each device is bound to, raw axis changes and buttons.",
+        about: "Log controller connections, what each device is bound to, raw axis changes and buttons.\n\
+                A picture or bench run reads the controllers only with this; a hidden one never.",
         values: none,
         default: "",
         needs: None,

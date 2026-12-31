@@ -979,6 +979,40 @@ mod tests {
         assert!(a.pressed.contains(super::Function::ShiftUp));
     }
 
+    /// A gamepad with its throttle held drives the car of a normal start; in a hidden run it does not
+    /// come in, and the car stays where it stands.
+    #[test]
+    fn a_hidden_run_s_car_stays_with_a_pad_s_throttle_held() {
+        use crate::devices::Devices;
+        use bevy::prelude::*;
+        // (In the place of the real reader, which would open what is plugged in here.)
+        fn held_pad(app: &mut App) {
+            let mut pad = Gamepad::default();
+            pad.digital_mut().press(GamepadButton::RightTrigger2);
+            pad.analog_mut().set(GamepadButton::RightTrigger2, 1.0);
+            app.world_mut().spawn(pad);
+        }
+        let moved = |devices: Devices| {
+            let mut app = App::new();
+            devices.add(&mut app, held_pad);
+            let mut w = world(crate::sim::Sim::new());
+            let pads = app.world_mut().query_filtered::<Entity, With<Gamepad>>().iter(app.world()).collect::<Vec<_>>();
+            for pad in pads {
+                w.spawn(app.world_mut().entity_mut(pad).take::<Gamepad>().unwrap());
+            }
+            let x = |w: &World| w.resource::<crate::SimRes>().0.cars[0].car.chassis_pose().translation.vector.x;
+            let start = x(&w);
+            for _ in 0..180 {
+                run_input(&mut w);
+                let raw = w.resource::<crate::controls::Seat>().frame().raw;
+                w.resource_mut::<crate::SimRes>().0.advance(1.0 / 60.0, &raw);
+            }
+            (x(&w) - start).abs()
+        };
+        assert!(moved(Devices::of(false, false, false)) > 2.0);
+        assert!(moved(Devices::of(true, false, false)) < 0.05);
+    }
+
     /// The left stick's click asks for the map in a start box; not there under a pause (a
     /// replay, a card, the touch menu).
     #[test]

@@ -606,11 +606,11 @@ macOS may add when Finder opens the app, is ignored.
 | `--control-port N` | the same on port N |
 | `--qr-card` | show the tuning page's QR code card in a `--screenshot`, `--shots` or bench run too (with one of the options above; it is on at a normal start and off in tool runs, as the help card is) |
 | `--try-card FILE`, `--try "line; line"` | show a "Try this" card over the game at a normal start, for whoever opens the game for someone else. The file's first line is the card's subtitle, then up to 8 lines (what to look at, which keys); `--try` gives lines after a semicolon each, added after the file's. The card sits in the bottom right corner, just above the clock and inclinometer, 300 px wide with its text wrapped, clear of the road and of the tuning page's card at the top left (`try_card::Place`, from the HUD's own measures; on the touch layer it stays at the top centre). Keep the lines short: a subtitle and eight one-row lines (about 36 characters each) make it 234 px high, which fits under the minimap from a window about 840 px high; longer lines wrap, and a taller card or a lower window reaches up over the minimap. A click on the card, Enter or Esc closes it (Esc does not quit the game while it shows). It is the QR card's frame (`qr::card_frame`), drawn by `try_card`; not in `--screenshot`, `--shots` or bench runs unless `--try-card-shot` is given, not in the browser |
-| `--no-ffb` | no force feedback (no access to the wheel's HID device) |
+| `--no-ffb` | no force feedback (no access to the wheel's HID device); it is off by itself in picture and bench runs and in every run that [reads no controller](#runs-that-read-no-controller) |
 | `--ffb-test [--invert]` | pull the wheel left, then right (1 s each at 20 %; a free rim turns some 40 degrees each way), print every report and whether it was written, and exit |
 | `--ffb-record FILE` | while driving, write the force feedback's input per frame to a torque trace, overwriting the file if it exists (works without a wheel and with `--no-ffb`; see [Force-feedback traces](#force-feedback-traces)) |
 | `--ffb-trace FILE [--ffb-strength X] [--ffb-real]` | replay a torque trace through the force-feedback path into a fake G29 and exit; with `--ffb-real` into the wheel, a 2 ms sleep a step |
-| `--pad-debug` | log controller connections, what each device is bound to, raw axis changes and buttons |
+| `--pad-debug` | log controller connections, what each device is bound to, raw axis changes and buttons; with it a picture or bench run reads the controllers too, unless its window is hidden |
 | `--demo-wheel` | add a simulated bound wheel (layout checks without hardware) |
 | `--telemetry`, `--telemetry-window 10\|30\|60` | open the telemetry panel, set its span |
 | `--size WxH` | window size (default 1600x900); a window, also where full screen was the last choice |
@@ -673,6 +673,25 @@ output), `M7_AUTO_PICK=low|medium|high` (what `auto` quality picks for this mach
 see another machine's first choice; the governor still steps from there), `M7_QUALITY=FILE`
 (the quality levels' settings from this file instead of the built-in one, below),
 `M7_LAMPS=FILE` (the same for the cars' lamps).
+
+### Runs that read no controller
+
+A run for a picture or a measurement goes the same whatever is plugged in, or in somebody's
+hands. So a run whose window is hidden (`M7_SNAPSHOT_AT_FRAME` set) reads no gamepad, wheel or
+pedals and opens no wheel's force feedback, whatever the game's other options; nor does a run with
+`--screenshot`, `--shots` or `--bench`, in a window that shows, nor one with `--headless`. The log says once that they are ignored,
+and why. `devices.rs` decides it, and is the one place where controllers come into the game. The
+options that have to do with a device:
+
+- `--pad-debug` is for looking at what a device sends: with it a picture or bench run in a window
+  that shows reads the controllers, still without force feedback. A hidden run does not.
+- `--demo-wheel` needs no device: its simulated wheel is there in every run.
+- `--ffb-record FILE` records in every run. Without a controller the car it records is driven by
+  `--autodrive`, or by the keyboard in a window that shows.
+- `--ffb-test` and `--ffb-trace FILE --ffb-real` are for the wheel itself, and end before there is
+  a window: they open it as ever.
+- `--control` alone, and `--autodrive`, are normal starts: the controllers are read. A run over the
+  control channel that is to have none is a hidden one.
 
 ### The quality levels' settings
 
@@ -2575,7 +2594,7 @@ The touch layer (`touch.rs` for the layout and the fingers, `touch_view.rs` for 
 overlay and the HUD's fit, `touch_menu.rs` for the menu, the replay bar and the help
 picture) is on only on iOS or with `--touch`; elsewhere its systems do not run and the PC
 game is as before. Controllers on iOS are read by `ios_pad.rs`, because gilrs has no iOS
-backend: it polls Apple's GameController framework each frame and writes Bevy's own
+backend (`devices.rs` adds both readers): it polls Apple's GameController framework each frame and writes Bevy's own
 gamepad messages, so the rest of the game takes an iOS controller as any other. That is
 the one dependency the iPad adds, `objc2-game-controller` 0.3, iOS only; it is built on
 `objc2` 0.6 and `objc2-foundation` 0.3, which the tree already compiles for iOS.

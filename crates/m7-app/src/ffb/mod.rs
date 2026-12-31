@@ -132,7 +132,8 @@ impl Drop for Recorder {
 }
 
 pub struct FfbPlugin {
-    /// Start the writer thread (off for screenshots and `--no-ffb`).
+    /// Start the writer thread (off for pictures, the bench and `--no-ffb`, and where the
+    /// run reads no controller, `devices`).
     pub enabled: bool,
     pub demo: bool,
     /// `--ffb-record FILE`.
