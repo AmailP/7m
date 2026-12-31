@@ -2127,7 +2127,7 @@ fn overlay(
     let (cloud, disk) = (linear(CLOUD), linear(DISK));
     for (c, on_disk) in lit_cells(&tiles, cell_level, middle, cap) {
         // (none under the map)
-        let much = drawn.square(c, v.height);
+        let much = drawn.square(c);
         if much <= 0.0 {
             continue;
         }

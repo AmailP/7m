@@ -4,7 +4,7 @@
 //!
 //! **Pictures.** A level-9 cell and a brick (level 11) each have a picture of relief, water and cover, laid on the sphere.
 //! Only those in view are drawn, those nearest the middle first, a few at a time beside the game ([`stream`]), as large as
-//! the screen can show ([`side_for`]); the squares stand until a cell's picture is there. Those out of view go when all
+//! the screen can show ([`side_for`]); a cell's squares go as its picture comes in. Those out of view go when all
 //! take more than [`KEPT`] bytes, and none is left when the globe is closed. Nothing is written to a file: a picture holds what the two folders'
 //! licences keep apart.
 //!
@@ -387,10 +387,10 @@ impl Default for Drawn {
 }
 
 impl Drawn {
-    /// How much of a lit square is seen: none where the map is drawn.
-    pub fn square(&self, c: Cell, up: f64) -> f32 {
-        let there = c.level >= 9 && self.pieces.contains_key(&c.parent(9));
-        1.0 - if there { seen_from(up) } else { 0.0 }
+    /// How much of a lit square is seen: what its cell's picture leaves, so that one goes as the other comes in.
+    pub fn square(&self, c: Cell) -> f32 {
+        let picture = if c.level >= 9 { self.pieces.get(&c.parent(9)) } else { None };
+        1.0 - picture.map_or(0.0, |p| p.alpha)
     }
 
     /// It could not be read: asked for again after the store's pauses, longer each time (an address may have no answer for
@@ -644,6 +644,10 @@ pub(super) fn stream(
         let a = all * grown * if c.level == 9 { 1.0 } else { between(BRICKS_FROM, up) };
         if (a - p.alpha).abs() > 0.004 || (a != p.alpha && (a == 0.0 || a == 1.0)) {
             p.alpha = a;
+            if c.level == 9 {
+                // (the squares go by it)
+                globe.drawn = None;
+            }
             if let Some(mut m) = materials.get_mut(&p.look) {
                 m.base_color = Color::WHITE.with_alpha(a);
             }
@@ -924,7 +928,6 @@ mod tests {
         assert!(w.resource::<Drawn>().asked.is_empty() && drawn(&mut w) == 0);
         w.resource_mut::<Globe>().shot = None;
         until(&mut w, "the pictures", &|d| d.mesh.is_some() && [brick, brick.parent(9)].iter().all(|c| d.pieces.contains_key(c)));
-        assert_eq!((w.resource::<Drawn>().square(brick.child(0, 0, 2), 10.0), w.resource::<Drawn>().square(brick, 1000.0)), (0.0, 1.0));
         let n = drawn(&mut w);
         w.resource_mut::<Globe>().dark = true;
         until(&mut w, "the dark look", &|d| d.pieces.values().all(|p| p.dark) && d.mesh.as_ref().is_some_and(|m| m.1.dark));
@@ -996,6 +999,44 @@ mod tests {
         send();
         step(&mut w);
         assert!(w.resource::<Drawn>().take.lock().unwrap().try_recv().is_err(), "kept while the globe is closed");
+        std::fs::remove_dir_all(root).ok();
+    }
+
+    /// A square goes as its cell's picture comes in, so that no bare land shows between the two, and the squares are drawn
+    /// anew for as long as that takes, no longer.
+    #[test]
+    fn a_square_goes_as_its_picture_comes_in() {
+        let (root, _) = town("map-fade");
+        let mut w = globe_over(&root);
+        let brick = Cell::of_latlon(AT[0], AT[1], 11);
+        let (tile, nine) = (brick.child(0, 0, 2), brick.parent(9));
+        let square = |w: &World| w.resource::<Drawn>().square(tile);
+        // (as if the squares had been drawn for this view; whether they are to be drawn again)
+        let anew = |w: &mut World| {
+            let v = w.resource::<Globe>().view;
+            w.resource_mut::<Globe>().drawn = Some((v, [1600, 900]));
+            step(w);
+            w.resource::<Globe>().drawn.is_none()
+        };
+        until(&mut w, "the cell's picture", &|d| d.pieces.contains_key(&nine));
+        let mut last = square(&w);
+        assert_eq!(last, 1.0, "the picture is not seen yet");
+        let mut between = 0;
+        for _ in 0..70 {
+            let again = anew(&mut w);
+            let (now, seen) = (square(&w), w.resource::<Drawn>().pieces[&nine].alpha);
+            assert!((now + seen - 1.0).abs() < 1e-6, "{now} of the square with {seen} of the picture");
+            assert!(again || now == last, "the squares stay as they were drawn");
+            between += (now > 0.0 && now < 1.0) as usize;
+            last = now;
+        }
+        assert_eq!(last, 0.0);
+        assert!(between > 40, "{between} frames of 5 ms in 0.3 s");
+        until(&mut w, "all of it", &|d| d.asked.is_empty() && d.pieces.contains_key(&brick));
+        assert!(!anew(&mut w), "drawn anew with nothing changed");
+        w.resource_mut::<Globe>().view = over(1000.0);
+        step(&mut w);
+        assert_eq!(square(&w), 1.0, "from far up the squares alone");
         std::fs::remove_dir_all(root).ok();
     }
 }

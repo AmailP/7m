@@ -486,7 +486,7 @@ screen; in a tunnel it is paler.
 the map changes with them. It starts dark. No key: decided by the one who asked for it.
 
 **When.** Only what is in view, nearest the middle first, on half the machine's threads (8 at most). A cell stays a square
-until its picture is there. The pictures are as large as the screen can show them; those out of view go
+until its picture is there, which then comes in over 0.3 s as the square goes. The pictures are as large as the screen can show them; those out of view go
 when all take more than 128 MB.
 
 **Choices by eye**, with no source behind them: the palettes, the widths of the roads, the heights from which each thing is
