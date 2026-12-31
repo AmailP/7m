@@ -224,7 +224,7 @@ format there goes on reading JSON too.
 ## 3. Components of the game
 
 The modules of `m7-app` fall into five groups. The simulation core in the middle runs without
-a Bevy app: it is the same code the window, the self-test, `--replay`, `--where`, the road
+a Bevy app: it is the same code the window, the self-test, `--replay`, `--where`, `--headless`, the road
 evaluation and the control channel's tests run.
 
 The core and the bricks in memory are to name nothing above them: nothing that draws, shows or
@@ -245,7 +245,7 @@ flowchart TB
         direction LR
         control["control · control_web · qr<br/>MCP lines and the tuning page,<br/>handle() on Sim; the last notes<br/>written (notes, course_map)"]
         tele["telemetry (the plots, the recorder)<br/>drivelog · road_records<br/>(the records of the races on the roads)"]
-        tools["selftest · incidents (--where)<br/>last_drive (--replay)<br/>snapshot · notes · picture · bench<br/>results_demo<br/>challenge_watch (--watch-challenges:<br/>the list and the challenges' files read again)<br/>overrides_watch (a changed file of<br/>overrides/ read again)<br/>world_bake (pictures) · world_bricks (bricks)"]
+        tools["selftest · incidents (--where)<br/>last_drive (--replay)<br/>headless (--headless: a drive<br/>without a picture)<br/>snapshot · notes · picture · bench<br/>results_demo<br/>challenge_watch (--watch-challenges:<br/>the list and the challenges' files read again)<br/>overrides_watch (a changed file of<br/>overrides/ read again)<br/>world_bake (pictures) · world_bricks (bricks)"]
         store["store · paths · cli<br/>data_file (data files read with<br/>file, line and field in their errors)"]
     end
 
@@ -863,7 +863,7 @@ the same flag. Builds without the real sky (web, iPad, hole checks) see `sky::su
 | Choice | Why it pays |
 | --- | --- |
 | Physics on `nalgebra`, f64; its one file is a car's, read before anything moves | Deterministic, testable alone; the hashed regression trace is possible at all. |
-| A `Sim` that needs no Bevy app | The self-test, replays, `--where`, the road evaluation and the control handler run headless on the code the game runs. |
+| A `Sim` that needs no Bevy app | The self-test, replays, `--where`, `--headless`, the road evaluation and the control handler run headless on the code the game runs. |
 | The `Terrain` trait at the bottom | Real roads plug into the physics without the physics knowing about maps. |
 | One folder per car | The rest of the game is car-agnostic; command-line flags cannot fall behind; a car needs no build. |
 | Floating render origin | A frame up to 200 km from its centre in f64, small f32 numbers on the GPU. |

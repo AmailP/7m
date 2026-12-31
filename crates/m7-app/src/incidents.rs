@@ -366,6 +366,14 @@ pub fn run(path: &str) -> bool {
         }
         Ok(scene) => sim.set_scene(scene).map_err(|e| println!("(off-road check skipped: {e})")).is_ok(),
     };
+    report(&rec, &mut sim, there);
+    true
+}
+
+/// Prints where the recorded car left the asphalt and what it hit. `sim`: in the recording's
+/// scene when `there`; without it nothing is said of the asphalt.
+pub fn report(rec: &Recording, sim: &mut crate::sim::Sim, there: bool) {
+    let rows = &rec.rows;
     let layout = std::cell::RefCell::new(std::mem::take(&mut sim.layout));
     let roads = sim.roads().filter(|_| there);
     // (ground that cannot be had is waited for once: the check ends there)
@@ -417,7 +425,7 @@ pub fn run(path: &str) -> bool {
         println!("\nparking lot: no road, so no off-road check");
     }
 
-    let im = impacts(&rec);
+    let im = impacts(rec);
     println!(
         "\nimpacts: {} ({})",
         im.len(),
@@ -449,7 +457,6 @@ pub fn run(path: &str) -> bool {
             e.speed_loss.max(0.0)
         );
     }
-    true
 }
 
 #[cfg(test)]

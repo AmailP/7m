@@ -20,7 +20,7 @@ pub struct Autodrive {
     reverse: bool,
     /// The number of the road `road` names, once it is found.
     kept: Option<u32>,
-    /// The tick of the last gear change on a road.
+    /// The tick of the last gear change, on a road or backwards.
     last_shift: u64,
     /// The lane of the training area the drive started in (its centre line's z).
     lane: Option<f64>,
@@ -58,7 +58,7 @@ impl Autodrive {
     /// road instead (`on_the_road`). An error: the road asked for is not there, or its name fits several.
     pub fn drive(&mut self, sim: &mut Sim) -> Result<RawInput, String> {
         if self.reverse {
-            return Ok(straight_back(sim));
+            return Ok(straight_back(sim, &mut self.last_shift));
         }
         if sim.roads().is_some() {
             // (scene bricks: the car is still to be put where it was asked for)
@@ -312,12 +312,13 @@ pub(crate) fn soft_ground(sim: &mut Sim, lane: f64, feather: &mut f64) -> RawInp
 /// `--autodrive-reverse` (pictures of the reverse view): select reverse, one gear down at
 /// a time once the car is still, then back straight up at a parking pace, the throttle and
 /// brake on a simple speed loop. A picture tool, not a driver model: every figure below
-/// is an estimate, set by eye on the roadster and the lot's asphalt.
-fn straight_back(sim: &mut Sim) -> RawInput {
+/// is an estimate, set by eye on the roadster and the lot's asphalt. `last_shift`: the tick of
+/// the last gear change, the driver's between ticks.
+fn straight_back(sim: &mut Sim, last_shift: &mut u64) -> RawInput {
     // Target speed backwards [m/s] (a parking pace, about 5 km/h).
     const PACE: f64 = 1.5;
-    // Held still for the gear changes: below this speed [m/s], a shift every 30 ticks
-    // (0.5 s at 60 Hz, time for a change), on this much brake.
+    // Held still for the gear changes: below this speed [m/s], a shift at most every
+    // 30 ticks (0.03 s; a change under way is waited for), on this much brake.
     const STILL: f64 = 0.2;
     const HOLD_BRAKE: f64 = 0.3;
     // Speed loop: throttle per m/s of error plus a base that keeps the car rolling at idle
@@ -335,8 +336,10 @@ fn straight_back(sim: &mut Sim) -> RawInput {
         ..Default::default()
     };
     if gear >= 0 {
-        if speed.abs() < STILL && sim.ticks % 30 == 0 && !sim.cars[0].shift_busy() {
+        let due = sim.ticks.saturating_sub(*last_shift) >= 30 || *last_shift > sim.ticks;
+        if speed.abs() < STILL && due && !sim.cars[0].shift_busy() {
             sim.cars[0].queue_shift(false);
+            *last_shift = sim.ticks;
         }
         r.brake = HOLD_BRAKE;
         return r;

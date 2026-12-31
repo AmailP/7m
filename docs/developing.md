@@ -615,6 +615,7 @@ macOS may add when Finder opens the app, is ignored.
 | `--drawer <tab>` | open the setup drawer on a tab (`tyres_front`, ..., `setups`, `controller`, `keyboard`), or on a group of figures in one, unfolded and in view (`keyboard_feel`, `controller_feel`, `wheel_feel`, `aids`); `records` opens the records pane (a picture run reads the saved records, best times, driver's name and ghost choice, and never writes them) |
 | `--selftest` | headless physics, input and contact checks; prints `SELFTEST PASSED` |
 | `--replay [file.csv] [--raw]` | headless open-loop replay of a recorded drive (`--raw`: aids off), in the scene it was recorded in, from the first row's place, car and speed; `telemetry.csv` or a note's `shot-....csv` |
+| `--headless [S]` | the car drives itself for S seconds of the game's time (default 60) with no window, no picture and no controller, as fast as the machine goes: for "does the car get through, does it stay on the road, is ground missing". Prints a line every 10 s, how long the car stood, then what `--where` prints. It exits 1 when the drive was cut short (ground that cannot be read, no road of that name, a physics fault); a car that got stuck or reached the end of its road shows in the lines and in the time it stood. With `--car` and its options, `--setup`, `--scene`, `--at`, `--bench-road NAME`, `--bench-speed KMH`, `--autodrive-reverse`, and `--log FILE`, which writes the recording for `--where` and `--replay`. It waits for the ground 1.5 km round the car, so it finds the same road however fast it goes |
 | `--where [file.csv]` | where a recorded drive left the asphalt or hit something (see [the guide](manual.md#telemetry-and-replay)) |
 | `--baked-url URL` | where the world scene's bricks are read from: an http(s) address, a folder or a zip of scene bricks (`--zip-bricks`); a bucket's address or a folder holding `v12/` is read in its `v12/`, an address ending in `/v12` or a folder holding `osm/` and `open/` as given; older versions are refused; wins over `M7_WORLD` (read the same way); an address is the choice of online, made at the start |
 | `--zip-bricks DIR --zip-out FILE` | the scene bricks in DIR as one zip, a scene pack as one file, read by `--baked-url` and `M7_WORLD` as the folder is |
@@ -1019,6 +1020,26 @@ cargo test --release -p m7-app sound_diagnose -- --ignored --nocapture
 `--autodrive` started in the training area (`--at gravel`, `--at mud-pit`, ...) drives
 down the strip it starts on: up to 8 m/s, a weave on the throttle from 5 to 9 s, then hard
 braking. Elsewhere on the lot it does the lot's usual pull-away and power slide.
+
+### A drive without a picture
+
+Does the car get through a street, does it stay on the asphalt, is ground missing? That is a question for the simulation,
+and `7m --headless` asks it there. It opens no window and no sound, reads no controller, wheel or pedals of the machine, and
+leaves the saved settings and the last drive's recording as they are, so it runs beside a game that somebody is playing. A
+minute's drive takes as long as the ground takes to read and the physics to run:
+
+```sh
+export M7_HOME=<a scratch folder> M7_WORLD=<bricks>
+7m --headless 120 --scene world --at Finale --log drive.csv
+    # two minutes along the main road from Finale, and the recording
+7m --headless 60 --scene world --at Castel --bench-road Ruggero --bench-speed 20 --car berta
+    # a town's street, slowly, in the minibus
+7m --where drive.csv
+    # where that drive left the road or hit something, once more
+```
+
+A hidden run of the game (`--screenshot`, `--shots`, `--autodrive` with the window kept hidden) is for what is drawn: a
+picture, a frame time, a brick whose picture comes late. The control channel is the game's too.
 
 ### The places to check
 

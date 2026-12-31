@@ -16,6 +16,8 @@
   wedge-shaped V6 saloon of 1987 with her gearbox at the rear axle. Each has two or three engines (L), two sizes of tyre and
   paints of her own.
 - A car's file can bring its own paints, by name and colour (`own_colours`).
+- `7m --headless [S]` lets the car drive itself without a window or a picture and prints how it went: where it left the
+  asphalt, what it hit, where ground is missing. `--log FILE` keeps the recording.
 - La Piera's floor no longer reaches out through her front wheels.
 - La Peperina has five doors, as the car her weight is taken from, and the lining over her windscreen no longer shows outside. She
   touches things a little differently and drives as before.

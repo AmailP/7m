@@ -1069,7 +1069,8 @@ pub static OPTIONS: &[Opt] = &[
         short: None,
         takes: Takes::Value("KMH"),
         group: Group::Bench,
-        about: "Autodrive's target speed on a road scene (with --bench or --autodrive).",
+        about: "Autodrive's target speed on a road scene (with --bench, --autodrive or\n\
+                --headless).",
         values: none,
         default: "50",
         needs: None,
@@ -1082,8 +1083,8 @@ pub static OPTIONS: &[Opt] = &[
         takes: Takes::Value("NAME"),
         group: Group::Bench,
         about: "Autodrive follows the road of this name, or the one road whose name holds\n\
-                it, instead of the main road (with --bench or --autodrive; start on it\n\
-                with --at). A name the scene lacks, or held by several, stops the run.",
+                it, instead of the main road (with --bench, --autodrive or --headless;\n\
+                start on it with --at). A name the scene lacks, or held by several, stops the run.",
         values: none,
         default: "the main road",
         needs: None,
@@ -1282,6 +1283,36 @@ pub static OPTIONS: &[Opt] = &[
         needs: None,
         check: any,
         example: "--selftest",
+    },
+    Opt {
+        name: "--headless",
+        short: None,
+        takes: Takes::Optional("S"),
+        group: Group::Tools,
+        about: "The car drives itself for S seconds of the game's time with no window, no\n\
+                picture and no controller, as fast as the machine goes, and prints how it went:\n\
+                a line every 10 s, how long it stood, where it left the asphalt, what it hit.\n\
+                Exit 1 when the drive was cut short (ground that cannot be read, no such road,\n\
+                a physics fault); a car that got stuck shows in the lines. With --car and its\n\
+                options, --setup, --scene, --at, --bench-road, --bench-speed,\n\
+                --autodrive-reverse, --log.",
+        values: none,
+        default: "60 seconds",
+        needs: None,
+        check: positive,
+        example: "--headless 120 --scene world --bench-speed 40 --log drive.csv",
+    },
+    Opt {
+        name: "--log",
+        short: None,
+        takes: Takes::Value("FILE"),
+        group: Group::Tools,
+        about: "Write the drive's recording to FILE, for --where and --replay.",
+        values: none,
+        default: "",
+        needs: Some("--headless"),
+        check: any,
+        example: "--headless --log drive.csv",
     },
     Opt {
         name: "--replay",
@@ -1838,6 +1869,10 @@ pub fn check(args: &[String]) -> Result<(), Wrong> {
             }
         }
     }
+    const DRAWN: [&str; 6] = ["--screenshot", "--shots", "--bench", "--keys", "--control", "--drawer"];
+    if let (true, Some(other)) = (seen.contains(&"--headless"), seen.iter().find(|n| DRAWN.contains(n))) {
+        return Err(Wrong(format!("{other} does not work with --headless: it drives without the game round it")));
+    }
     // (The cars are written as their files are: a car's option flag would change nothing, so it
     // is refused rather than ignored.)
     let export = seen.iter().find(|n| n.starts_with("--export-"));
@@ -2249,6 +2284,10 @@ mod tests {
         assert!(m.contains("--car is given twice"), "{m}");
         let m = wrong(&["--raw"]);
         assert!(m.contains("--raw only works with --replay"), "{m}");
+        let m = wrong(&["--log", "x.csv"]);
+        assert!(m.contains("--log only works with --headless"), "{m}");
+        let m = wrong(&["--headless", "5", "--bench"]);
+        assert!(m.contains("--bench does not work with --headless"), "{m}");
         let m = wrong(&["--bench", "x"]);
         assert!(m.contains("--bench x: 'x' is not a number"), "{m}");
         let m = wrong(&["--bench", "--bench-off", "fog"]);
