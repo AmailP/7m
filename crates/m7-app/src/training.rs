@@ -17,8 +17,8 @@
 //! - Concrete (ramps, side slopes, axle twister, steps, ditch, crests): rigid, friction
 //!   1.0, the tyre's reference dry surface. ASSUMED: brushed concrete taken as dry
 //!   asphalt; no measured figure for it here.
-//! - The yard around the pieces and the gravel strip: rigid, the scenes' gravel
-//!   friction (`Cover::Gravel`, an estimate flagged there).
+//! - The yard around the pieces: rigid, packed gravel (`PACKED_GRAVEL_MU`); the gravel strip:
+//!   rigid, the scenes' loose gravel (`Cover::Gravel`).
 //! - The soil strips and soil ramps: the scenes' soils, with the scenes' friction scale
 //!   for their cover (ignored on loose ground: the soil's own shear sets the forces).
 //!   The mud pit is the mud as a layer `MUD_PIT_DEPTH` deep over firm ground (a choice).
@@ -505,9 +505,9 @@ pub fn concrete() -> Ground {
     Ground::rigid(CONCRETE_MU)
 }
 
-/// The yard between the pieces: rigid, gravel friction.
+/// The yard between the pieces: rigid, packed gravel.
 pub fn yard() -> Ground {
-    Ground::rigid(Cover::Gravel.mu())
+    Ground::unpaved(m7_scene::terrain::PACKED_GRAVEL_MU)
 }
 
 /// A place outside the lot: its pieces, the ground between them (`yard`, flat at 0) and
@@ -585,7 +585,7 @@ fn strips() -> Vec<(&'static str, &'static str, Look, Ground)> {
             "gravel",
             "GRAVEL",
             Look::Gravel,
-            Ground::rigid(Cover::Gravel.mu()),
+            Ground::stones(Cover::Gravel.mu()),
         ),
         (
             "loam",
@@ -1276,7 +1276,7 @@ mod tests {
         let (_, _, g) = at(&a, "asphalt", 50.0, 0.0);
         assert_eq!(g, Ground::rigid(1.0));
         let (_, _, g) = at(&a, "gravel", 50.0, 0.0);
-        assert_eq!(g, Ground::rigid(Cover::Gravel.mu()));
+        assert_eq!(g, Ground::stones(Cover::Gravel.mu()));
         let (_, _, g) = at(&a, "mud-pit", 50.0, 0.0);
         assert_eq!(g.soil.unwrap().depth, MUD_PIT_DEPTH);
         // Yard: gravel, flat.

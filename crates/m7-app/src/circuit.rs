@@ -31,8 +31,7 @@
 //! unless said; nothing is a sourced measurement of a real track):
 //! - Track widths: 9 m on the home straight and in the bowl, 7 to 8 m elsewhere, 4.8 m
 //!   on the Trial (choices).
-//! - Track: rigid, the scenes' gravel friction (`Cover::Gravel`, an estimate flagged
-//!   there), as the training area's yard.
+//! - Track: rigid, dry packed gravel (`PACKED_GRAVEL_MU`), as the training area's yard.
 //! - Land and verges: loose gravel and soil over a firm bed (`INFIELD_DEPTH` of the sandy
 //!   loam; ESTIMATE, the owner's reading of a photo of such a track).
 //! - Windrows: `ROW_H` high on a `ROW_W` base a verge out from the edge, the height and
@@ -190,7 +189,7 @@ pub const S_BOG: u8 = 9;
 pub const S_STEEP: u8 = 10;
 
 pub fn gravel() -> Ground {
-    Ground::rigid(Cover::Gravel.mu())
+    Ground::unpaved(m7_scene::terrain::PACKED_GRAVEL_MU)
 }
 /// The land inside and around the lap, off the track: loose gravel and soil over a firm
 /// bed (the sandy loam as a layer `INFIELD_DEPTH` deep, the scrub's grip).

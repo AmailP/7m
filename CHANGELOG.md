@@ -8,6 +8,13 @@
 - **The globe is a map close in.** Under some 400 km the coloured squares go over into the country itself: mountains, whole lakes,
   the coast and the main roads, and lower down the streets, tracks, fields and houses. A line shows where you can drive, green on this machine
   and orange online. The plate **light | dark** at the top left changes its colours; it starts dark.
+- **The ground off the road holds more like the real one**, with figures chosen from published measurements where there are any (a
+  verge's is assumed). Packed gravel (gravel and dirt roads, the training yard, the Scrub
+  Loop's track) has 0.78 of the tarmac's grip and loose gravel 0.66, both 0.50 before; verges 0.72, 0.60 before; dry grass
+  0.50, 0.55 before. Best times on the Scrub Loop from before were driven on less grip.
+- On gravel, verges and dry grass a tyre counts at most as a good road tyre: la Scheggia and la Peperina on slicks lose most of
+  their lead there. In a slide the side grip stays where it is instead of falling off, and on loose gravel locked wheels
+  stop a car sooner than turning ones.
 - Tyres hold more on sand, loam, clay and mud, as rubber was measured to on sandy loam. The cars brake and corner harder there and
   pull away better; deep dry sand still stops most of them. Fewer cars stay on the Scrub Loop's windrows.
 - Dry sand drags more the faster a car goes, as the tyres throw it aside.

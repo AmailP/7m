@@ -580,9 +580,20 @@ there) and down when released.
 Off the asphalt the ground can give way. Beach sand, scrub, woodland, orchards and
 wetland are soil: the tyres sink in (you can see the wheels go down into it), the soil
 ahead of them slows the car as if the brakes were dragging, and grip builds up gently
-with wheelspin instead of peaking as it does on tarmac. Grass, bare earth and dirt
-tracks are firm ground: the grip peaks and falls off as on the road, at a little over
-half of it (0.55 of the tarmac's). Gravel, shingle, verges and rock stay firm and
+with wheelspin instead of peaking as it does on tarmac.
+
+Gravel, verges and dry grass are firm ground, each with less grip than the one before:
+
+- **A hard track** (a gravel or dirt road, the training yard, the Scrub Loop) holds a little over three quarters of what
+  tarmac does (0.78). It is the best ground off the road: a stop with the wheels locked takes about 16 m from 50 km/h.
+- **A verge** holds a little less (0.72), **loose gravel** and shingle less again (0.66, locked).
+  On loose gravel a locked wheel ploughs the stones up before it and stops the car a little sooner than a wheel that
+  still turns.
+- **Dry grass** and bare earth hold half of what tarmac does (0.50): the same stop takes about 25 m, and bends
+  want to be taken much slower.
+
+On all of them the tyres give no sudden break-away in a slide: the side grip rises to its top and stays there. Sticky tyres are no help:
+a tyre counts at most as a good road tyre, so la Scheggia and la Peperina on slicks lose most of their lead. Rock is firm and
 slippery as well.
 
 Wheelspin digs: a wheel spinning in soft sand digs itself a hole up to four times its

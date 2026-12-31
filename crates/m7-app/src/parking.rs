@@ -782,7 +782,7 @@ fn wheel_pose(
 /// Made ground for a parked wheel: carriageway, shoulder strip, kerb, pavement, paving (not
 /// grass, earth, sand, rock).
 fn made_ground(s: Surface) -> bool {
-    !matches!(s, Surface::Ground(c) if c != Cover::Paved)
+    s != Surface::Packed && !matches!(s, Surface::Ground(c) if c != Cover::Paved)
 }
 
 /// Grade along and across (rise per metre) of the carriageway beside a vehicle at `c`

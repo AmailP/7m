@@ -15,7 +15,7 @@ use crate::suspension::{
 use crate::soil::{dig_rate, slip_sinkage_factor, wheel_on_soil_near, SoilTyre};
 use crate::terrain::{Flat, Terrain};
 use crate::twist::{PairMotion, TwistPair};
-use crate::tyre::{angle_wrap, TyreInput, TyreParams};
+use crate::tyre::{angle_wrap, Slide, TyreInput, TyreParams};
 use std::sync::Arc;
 use nalgebra::{
     Isometry3, Matrix3, Matrix4, Matrix6, Point3, Quaternion, Rotation3, Translation3, UnitQuaternion, Vector3, Vector4,
@@ -1172,12 +1172,13 @@ impl Model {
                         // bottomed wheel slides as the body does, steel on that soil.)
                         let mu = match ground.soil {
                             Some(soil) if ct.through_face => soil.steel_mu,
-                            _ => ground.mu_scale,
+                            // (The peak lengthways, as the tables': one share for both ways.)
+                            _ => ground.mu_for(tyre.mux),
                         };
-                        (tyre.transient(&TyreInput { fz, vx, vsx, vsy: vy, gamma, ex: x[EX + w], ey: x[EY + w], mu }), mu)
+                        (tyre.transient(&TyreInput { fz, vx, vsx, vsy: vy, gamma, ex: x[EX + w], ey: x[EY + w], mu, slide: if ground.soil.is_none() { ground.slide } else { Slide::Falls } }), mu)
                     }
                     Some((_, sw)) => {
-                        let ti = TyreInput { fz, vx, vsx, vsy: vy, gamma, ex: x[EX + w], ey: x[EY + w], mu: sw.friction };
+                        let ti = TyreInput { fz, vx, vsx, vsy: vy, gamma, ex: x[EX + w], ey: x[EY + w], mu: sw.friction, slide: Slide::Falls };
                         wt[w].sinkage = sw.sinkage;
                         // Compaction, plus the climb out of a hole the wheel dug while it
                         // rolls on (dug falls back by its excess over the target per

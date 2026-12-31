@@ -42,12 +42,13 @@ use crate::layout::{
 };
 use crate::training::{ArcFrame, Area, Kind, Look, LotTerrain, Piece, Turn};
 use crate::vehicles::VehicleKind;
-use m7_physics::{BumpProfile, Edge, Feature, Ground, Soil};
+use m7_physics::{BumpProfile, Edge, Feature, Ground, Slide, Soil};
 
 /// The record's first bytes.
 pub const MAGIC: [u8; 8] = *b"M7LOT\0\0\0";
 /// The record's format version: 2 since `STRT` and `CONE` hold the lot's own only (the
-/// challenges' come from their files), 3 since a soil says what a rolling tyre throws aside.
+/// challenges' come from their files), 3 since a ground says how much of a tyre's grip counts
+/// and what its forces do at large slip, and a soil what a rolling tyre throws aside.
 pub const VERSION: u32 = 3;
 
 /// The sections, in their written order.
@@ -386,6 +387,12 @@ pub(crate) fn r_shape(r: &mut R) -> Result<Shape, String> {
 
 fn w_ground(w: &mut W, g: &Ground) {
     w.f(g.mu_scale);
+    w.f(g.tyre_most);
+    w.u8(match g.slide {
+        Slide::Falls => 0,
+        Slide::Levels => 1,
+        Slide::Ploughs => 2,
+    });
     match g.soil {
         None => w.u8(0),
         Some(s) => {
@@ -414,6 +421,13 @@ fn w_ground(w: &mut W, g: &Ground) {
 
 fn r_ground(r: &mut R) -> Result<Ground, String> {
     let mu_scale = r.f()?;
+    let tyre_most = r.f()?;
+    let slide = match r.u8()? {
+        0 => Slide::Falls,
+        1 => Slide::Levels,
+        2 => Slide::Ploughs,
+        t => return r.err(format!("slide {t}")),
+    };
     let soil = match r.u8()? {
         0 => None,
         1 => Some(Soil {
@@ -431,7 +445,7 @@ fn r_ground(r: &mut R) -> Result<Ground, String> {
         }),
         t => return r.err(format!("soil {t}")),
     };
-    Ok(Ground { mu_scale, soil })
+    Ok(Ground { mu_scale, tyre_most, slide, soil })
 }
 
 fn w_edge(w: &mut W, e: &Edge) {

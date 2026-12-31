@@ -1161,8 +1161,8 @@ dependence) and the same on every surface.
 
 Surfaces: on rigid ground the terrain gives a friction scale that multiplies each
 tyre's peak and sliding forces (`steady_mu`); the slip stiffnesses, the curve's shape and
-the rolling resistance stay those of tarmac. That suits wet or icy tarmac and, as a
-choice, gravel, shingle and verges (see below). Ground that gives way is the loose-ground
+the rolling resistance stay those of tarmac. On gravel, verges and dry grass the curves have a shape of
+their own and a sticky tyre's lead does not count ("Loose ground" below). Ground that gives way is the loose-ground
 model that follows.
 
 #### Loose ground (`soil`, `terrain::Soil`)
@@ -1280,48 +1280,17 @@ determined). The
 scene's covers map onto them (`Surface::soil_of`): beach sand dry, 3 cm deep (wet: LETE sand),
 scrub, woodland and orchards sandy loam (wet: Rubicon), wetland clayey soil (wet: mud).
 Dry grass (meadows, bare earth, dirt tracks: the bake's default land) is rigid with
-friction scale 0.55 (wet: Rubicon); gravel, shingle, ballast and verges stay rigid with
-their friction scale; rock and paved ground are rigid. Scrub, woodland and orchards on
+friction scale 0.50 (wet: Rubicon); gravel, shingle, ballast and verges stay rigid with
+their friction scale (gravel: below); rock and paved ground are rigid. Scrub, woodland and orchards on
 the loam are a choice (tilled orchard earth and the litter under scrub and trees taken
 as soft; no car figure found for them).
 
-*Grass is firm ground.* On the sandy loam, the grip at a driver's slips (5-10 %
-longitudinal, 2-8 degrees of slip angle) was 0.13-0.37 of the load with no peak: snow's
-level, on what is mostly dry grass over hard ground. Published car figures for that
-ground are slides of a rubber tyre on a firm surface: locked-wheel stops of a car from
-35-45 km/h on dry rye-grass over ground made very hard by a dry spell, 0.36 (long) and
-0.38 (short) of the load on average over the slide (Cenek, Jamieson and McLarin,
-"Frictional Characteristics of Roadside Grass Types", 2005, Table 4; on white clover
-0.21), and an accident-reconstruction table they reproduce (their Table 1, after Noon
-1994): gravel and dirt road 0.35, dry asphaltic concrete 0.65. Over the dry asphalt
-that is 0.54-0.58; taken as 0.55 (`Cover::mu`, scaling the tyre's own asphalt grip,
-peak and slide alike: an assumption, the measurements being slides). Both figures are
-at the hard end for such ground: the paper's grass is over ground made very hard by a
-dry spell, and the table it reproduces gives one figure for gravel and dirt roads, while
-Noon's table lists loose moist dirt at 0.60-0.65; softer or damper grass would grip
-differently. A body point sliding on dry grass now has the body's own sliding
-friction, steel on asphalt (0.5, `BodyContact::mu`), as on every rigid surface: it had
-the sandy loam's steel friction before. The wet values
-(0.21-0.24, water sprayed on the same hard ground) are not used: wet grass in the game
-stands for a soaked field and takes the wet loam (a choice).
-
-Dry grass, per car (a scratch probe, not a test: constant radius 30 m with the speed
-raised slowly until the circle is lost, highest lateral acceleration held; stops from 50
-km/h with the wheels locked and with the worst wheel held at 15 % slip):
-
-| car | asphalt: R30, locked, threshold | grass as 0.45 (main) | grass on the sandy loam | grass now, 0.55 |
-|---|---|---|---|---|
-| la Scheggia | 1.19 g, 7.9 m, 8.5 m | 0.54 g, 17.4 m, 20.6 m | 0.34 g, 23.7 m, 36.1 m | 0.65 g, 14.2 m, 16.0 m |
-| il Camoscio | 0.75 g, 12.0 m, 13.8 m | 0.38 g, 26.4 m, 31.8 m | 0.31 g, 18.5 m, 27.6 m | 0.45 g, 21.6 m, 25.1 m |
-| la Piera | 0.58 g, 11.9 m, 13.4 m | 0.36 g, 26.7 m, 34.9 m | 0.43 g, 21.4 m, 34.9 m | 0.43 g, 21.9 m, 27.3 m |
-| la Peperina, slicks | 1.29 g, 11.1 m, 10.5 m | 0.68 g, 22.3 m, 30.8 m | 0.22 g, 24.0 m, 36.4 m | 0.81 g, 19.2 m, 24.2 m |
-
-(La Paciosa came after this probe and has no row: not probed.)
-
-The locked stops on grass now average 0.45-0.69 g (50 km/h over 14-22 m), against the
-0.36-0.38 measured for one test car on dry rye-grass: the scale keeps each car's own
-tyres, which slide at 0.82-1.25 g on our asphalt against the table's 0.65. La Piera's
-loam figure is reached at 19-20 degrees of slip angle, a slide no driver holds. `SceneTerrain::set_moisture` switches dry and wet
+*Grass is firm ground.* The sandy loam holds 0.10 to 0.34 of the load at 2.5 to 7.5 % of slip,
+with no peak: less than dry grass over hard ground does. The published figures for that ground are
+of a rubber tyre sliding on a firm surface, so dry grass is rigid with a friction scale. A body point sliding on it has
+the body's own sliding friction, steel on asphalt (0.5, `BodyContact::mu`), as on every
+rigid surface. The wet values published for it (water sprayed on hard ground) are left out: wet grass in the game stands for
+a soaked field and takes the wet loam (a choice). `SceneTerrain::set_moisture` switches dry and wet
 (nothing in the game sets it yet). Every scene soil but a dry beach's is taken as deeper
 than a wheel can reach.
 
@@ -1331,11 +1300,54 @@ figures. CHOSEN: ours, within a measured range. ASSUMED: nothing measured was fo
 
 | figure | value | basis |
 |---|---|---|
+| packed gravel, of dry asphalt | 0.78 | CHOSEN, from the upper part of 0.54 to 0.87: 0.71 and 0.73 are Wong's gravel over his asphalt, peak and sliding (Table 1.2); 0.54 a table for gravel and dirt roads (Noon); 0.87 Wong's dry earth road. Its locked stops, 0.59 to 0.64 g, are inside the 0.53 to 0.64 g measured on a compacted gravel road from 40 to 80 km/h (Proctor-Parker and Stopforth, SATC; our working from their distances) |
+| loose gravel, locked wheel, of dry asphalt | 0.66 | CHOSEN, the upper end: 0.48-0.54 over 0.82 on asphalt (Wong, Fig. 1.18, by eye); 0.48-0.57 g on 5 cm of crushed stone (Forkenbrock, Flick and Garrott, SAE 1999-01-1287, by eye; very wet for one of its nine cars) |
+| dry grass, of dry asphalt | 0.50 | CHOSEN: 0.35-0.42 g (SAE 1999-01-1287, by eye; dry for eight of its nine cars); 0.36-0.38 on rye-grass over hard ground (Cenek, Jamieson and McLarin 2005) over 0.65 on asphalt, 0.55-0.58 |
+| verge, of dry asphalt | 0.72 | ASSUMED, between packed and loose gravel |
+| the most of a tyre that counts there | 0.85 | MEASURED on asphalt (Wong, Table 1.2, the middle of 0.80-0.90); that it is a limit off the road is ASSUMED |
+| braking: sliding over peak, packed gravel | 0.92 | MEASURED (Wong, Table 1.2, 0.55 over 0.60); for verge and grass ASSUMED |
+| braking: rolling over locked, loose gravel | 0.9, the rest over the last fifth of skid | MEASURED (Wong, Fig. 1.18, by eye); that a spinning wheel does the same is ASSUMED |
+| cornering: scales as braking does | all four | ASSUMED, no figure for cornering on them was found |
+| cornering: levels off without a peak | all four | ASSUMED, on one sentence about dry gravel; other sources disagree (below) |
+| cornering: how soon it builds up | the tyre's own on asphalt | ASSUMED; on loose gravel probably too soon |
 | dry sand: strength and sinkage | n 1.1, k_c 0.99, k_phi 1528, c 1.04 kPa, 28° | MEASURED (Wong, Table 2.3), another sand than the beach's |
 | dry sand: shear modulus K | 2.5 cm | MEASURED (Wong, p. 148, and Fig. 2.44 by eye) |
 | rubber on soil | 0.95 of the soil's | MEASURED on sandy loam ("Rubber on soil" below); for the other soils ASSUMED |
 | dry sand: density thrown aside | 1540 kg/m³ | DERIVED: quartz 2648 x (1 - 0.42) = 1536, the pore space measured on another beach of fine sand (Coastal Engineering Manual, Part III-1, pp. 27, 28). A loose top may be lighter: 1320 at the 0.50 that natural sands reach. Loose sands in its table: 1430-1610 (p. 30) |
 | dry sand: factor λ of the throwing law | 1 | the paper's own for wheels, in poppy seeds; for a tyre in sand ASSUMED (its other shapes: 1.1 to 2.8) |
+
+Rock (0.7), ballast (0.55) and paint (0.9) have figures without a source. No figure is fitted to a drive.
+
+*Off the road a tyre counts at most as a good road tyre.* On gravel, packed or loose, on a verge
+and on dry grass the ground shears under the tyre, so stickier rubber is given no more than
+the grip of a road tyre: the scale holds up to a peak of 0.85 on dry asphalt
+(`terrain::ROAD_TYRE_PEAK`), and above it falls as 0.85 over
+the tyre's own peak lengthways (`Ground::unpaved`, `Ground::mu_for`). One limit for all four keeps their
+order for every car. The others (ballast, rock, traffic islands) scale whatever the tyre brings.
+
+*It levels off* (`tyre::Slide::Levels`). On these four grounds a tyre does not keep asphalt's
+curve. Lengthways, but on loose gravel (next), it falls beyond its peak to 0.92 of it.
+Sideways it rises to its top without a peak and stays there: on dry gravel the curve "does
+not reach a distinct peak and simply levels off" (Hsu, Laws and Gerdes, 2010; their measured
+curve was not seen). The evidence disagrees. A thesis on a four-wheel-drive rally car (Croft-White,
+Cranfield 2006, pp. 116-119, wet loose gravel) has the side force peak near 12 degrees and fall to about
+0.64 of it near 30, but noisy, with the car driving and braking; its author warns that other gravels may do otherwise. On
+tarmac the same method has it fall as far (4000 to 2500 N, pp. 112-114), further than our road tyres do (0.92
+at 30 degrees), so part of the fall is taken to be the method's (our inference). Its simulations
+(pp. 138-140) and those of Tavernini and others (2013, pp. 7-9), whose off-road curves level off, are
+chosen shapes, not measurements. NOT READ: Coutermarsh and Shoop, SAE 2010-01-0374, which measured side
+force on wet gravel and pea stone. How soon it levels off: il Camoscio's tyre is at 90 % at 8 degrees on packed
+gravel and 6.5 on loose, since the stiffness stays and the top is lower. Tavernini and others say, after the literature
+they cite, that ground soft against the tyre lowers the stiffness itself (p. 7): so loose gravel
+builds up too soon here.
+
+*On loose gravel a locked wheel holds the most* (`Slide::Ploughs`): it ploughs the stones up
+before it. Wong's Fig. 1.18 (p. 28, a car tyre at 64 km/h), the middle of its band read by eye: 0.43 at
+20 % skid, 0.45 at 60 %, 0.46 at 80 %, 0.51 locked. So a wheel that turns levels off at 0.9 of the locked
+one (a little over the reading at 20 %), and the rest comes over the last fifth of the skid. ASSUMED: speed changes nothing. On 5 cm of loose crushed stone from 56 km/h nine cars (one of them on very wet stone) needed 25 to 30 %
+more road with anti-lock brakes than with locked wheels (SAE 1999-01-1287,
+pp. 3, 6, 10), more than the 12 to 21 % this
+curve gives a wheel held at 10 to 20 % of slip.
 
 *A dry beach is loose only on top.* 3 cm of the dry sand (`terrain::BEACH_DRY`) over a
 rigid bottom, wherever the cover is `Sand`; the wet beach stays the LETE sand, without a
@@ -1474,7 +1486,8 @@ tan δ over tan φ is 0.82, 0.96 and 1.08 (our working). The rubber holds the me
 left out.
 
 With its wheels locked on deep sandy loam a car stops at 0.54 to 0.58 g (`locked_wheels_on_loose_loam`),
-against the 0.60-0.65 Noon's table lists for loose moist dirt: a miss.
+against the 0.60-0.65 Noon's table lists for loose moist dirt: a miss. No published cornering
+figure on loam was found.
 
 Limits: soils whose shear curve peaks and falls to a residual (firm undisturbed soils,
 and organic terrain, Wong pp. 145-150) are given the no-peak curve; the ground has no
@@ -2298,8 +2311,8 @@ side by side, as plain pieces on a gravel yard (the player's side is in the
   sand, clayey soil, mud; the mud pit is the mud as a layer 15 cm deep over firm ground
   (`Soil::with_depth`, the depth the soil tests use for mud on firm ground), the deep mud
   has no bottom; the ruts are in the wet sandy loam. Asphalt is the tyre's reference
-  surface (1.0), the gravel strip and the yard the scenes' gravel (0.5, an estimate
-  flagged there). Every other piece is concrete, ASSUMED as grippy as dry asphalt (1.0):
+  surface (1.0), the gravel strip loose gravel and the yard packed gravel
+  (see "Loose ground"). Every other piece is concrete, ASSUMED as grippy as dry asphalt (1.0):
   no measured figure for brushed concrete is used.
 - **Geometry** (choices, not period data): strips 75 × 15 m; ramps 6 m wide, a 2 m
   easing at half the grade, 10 m at the grade, a 2 m easing, an 8 m top, down the far
@@ -2432,7 +2445,7 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   between 10 and 46 m inside the bounds, wandering, over 9 m (`OUTLINE`, `outside`): the
   place has no straight edge. All choices.
 - **The grounds** (`surfaces`). The track (the lap's, the Trial's and the berms' faces):
-  rigid, the scenes' gravel friction (`Cover::Gravel`, an estimate flagged there), as the
+  rigid, packed gravel (`PACKED_GRAVEL_MU`, see "Loose ground"), as the
   training area's yard. The land and the verges: loose gravel and soil over a firm bed
   (`infield`: the sandy loam 5 cm deep, `INFIELD_DEPTH`, under the scrub's grip;
   ESTIMATE, the owner's reading of a photo of such a track; the physics has no tabled
@@ -3953,8 +3966,8 @@ reach of the side roads).
   - *Not modelled.* Rain on stone (polished granite loses most of its grip when wet),
     other pavings (slabs, river cobbles, concrete blocks), a stone's tilt and cleft
     texture, wear in the wheel tracks, the kerb stones and gutters of a real street.
-- **Grip.** `mu_scale` / `mu_near`: asphalt 1.0, paint 0.9, verge 0.6, kerb and island
-  0.5, grass 0.55, scrub 0.45, orchard 0.5, sand 0.35, wetland 0.3, sea 0.3 (off the
+- **Grip.** `mu_scale` / `mu_near`: asphalt 1.0, paint 0.9, packed gravel 0.78, verge 0.72, kerb and island
+  0.5, loose gravel 0.66, grass 0.50, scrub 0.45, orchard 0.5, sand 0.35, wetland 0.3, sea 0.3 (off the
   road most of these grounds are soil, `Surface::soil_of`, where the soil's strength sets
   the forces instead).
   `flat_region` stays `None` (nothing is flat), so every tyre uses the enveloping contact.

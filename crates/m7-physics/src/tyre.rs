@@ -248,24 +248,38 @@ impl TyreParams {
         self.ky1 * self.fz0 * (2.0 * (fz / (self.ky2 * self.fz0)).atan()).sin()
     }
 
-    /// Pure longitudinal force and Fx/κ (secant ratio) at slip ratio κ.
-    fn fx0(&self, fz: f64, kappa: f64, mu: f64) -> (f64, f64) {
+    /// Pure longitudinal force and Fx/κ (secant ratio) at slip ratio κ. Beyond
+    /// the peak it does as `slide` says.
+    /// `skid`: the slip speed over the faster of road and rim, 1 for a wheel that is locked,
+    /// or spins on the spot, whichever way the car goes (used on loose gravel alone).
+    fn fx0(&self, fz: f64, kappa: f64, mu: f64, slide: Slide, skid: f64) -> (f64, f64) {
         let d = self.mu_x(fz) * fz * mu;
         let k = self.slip_stiffness(fz);
-        let b = k / (self.cx * d);
+        // (The formula's value at large slip is sin(C π/2) of its peak.)
+        let (d, cx, ex) = match slide {
+            Slide::Falls => (d, self.cx, self.ex),
+            Slide::Levels => (d, 2.0 - UNPAVED_SLIDING.asin() / std::f64::consts::FRAC_PI_2, self.ex),
+            Slide::Ploughs => (d * STONE_ROLLING, 1.0, 0.0),
+        };
+        let b = k / (cx * d);
         let bk = b * kappa;
-        let f = d * (self.cx * (bk - self.ex * (bk - bk.atan())).atan()).sin();
+        let mut f = d * (cx * (bk - ex * (bk - bk.atan())).atan()).sin();
+        if slide == Slide::Ploughs {
+            f *= 1.0 + (1.0 / STONE_ROLLING - 1.0) * ((skid.min(1.0) - STONE_FROM) / (1.0 - STONE_FROM)).max(0.0).powi(2);
+        }
         let ratio = if kappa.abs() < 1e-9 { k } else { f / kappa };
         (f, ratio)
     }
 
     /// Pure lateral force from slip (without camber shift), and its secant ratio Fy/tanα.
-    fn fy0(&self, fz: f64, alpha: f64, gamma: f64, mu: f64) -> (f64, f64) {
+    /// Where it does not fall (`slide`) it rises to its top without a peak (C = 1, E = 0).
+    fn fy0(&self, fz: f64, alpha: f64, gamma: f64, mu: f64, slide: Slide) -> (f64, f64) {
         let d = self.mu_y(fz, gamma) * fz * mu;
         let k = self.cornering_stiffness(fz);
-        let b = k / (self.cy * d);
+        let (cy, ey) = if slide == Slide::Falls { (self.cy, self.ey) } else { (1.0, 0.0) };
+        let b = k / (cy * d);
         let ba = b * alpha;
-        let f = d * (self.cy * (ba - self.ey * (ba - ba.atan())).atan()).sin();
+        let f = d * (cy * (ba - ey * (ba - ba.atan())).atan()).sin();
         let t = alpha.tan();
         let ratio = if t.abs() < 1e-9 { k } else { f / t };
         (f, ratio)
@@ -290,11 +304,18 @@ impl TyreParams {
     /// As [`steady`](Self::steady) on a surface whose friction is `mu` × the reference
     /// (slip stiffnesses unchanged, peak and sliding forces scaled).
     pub fn steady_mu(&self, fz: f64, kappa: f64, alpha: f64, gamma: f64, mu: f64) -> Steady {
+        self.steady_on(fz, kappa, alpha, gamma, mu, Slide::Falls, 0.0)
+    }
+
+    /// As [`steady_mu`](Self::steady_mu), with the curves of the ground's
+    /// `slide` and the wheel's `skid` (`fx0`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn steady_on(&self, fz: f64, kappa: f64, alpha: f64, gamma: f64, mu: f64, slide: Slide, skid: f64) -> Steady {
         if fz <= 0.0 {
             return Steady::default();
         }
-        let (fx0, rx0) = self.fx0(fz, kappa, mu);
-        let (fy0, ry0) = self.fy0(fz, alpha, gamma, mu);
+        let (fx0, rx0) = self.fx0(fz, kappa, mu, slide, skid);
+        let (fy0, ry0) = self.fy0(fz, alpha, gamma, mu, slide);
         let gxa = self.g_x_alpha(kappa, alpha);
         let gyk = self.g_y_kappa(kappa, alpha);
         let bias = gyk * self.camber_thrust * fz * gamma;
@@ -329,8 +350,8 @@ impl TyreParams {
             }
             best.0
         };
-        let k = arg_max(&|k| self.fx0(fz, k, 1.0).0, 0.5);
-        let a = arg_max(&|a| self.fy0(fz, a, 0.0, 1.0).0, 0.5);
+        let k = arg_max(&|k| self.fx0(fz, k, 1.0, Slide::Falls, 0.0).0, 0.5);
+        let a = arg_max(&|a| self.fy0(fz, a, 0.0, 1.0, Slide::Falls).0, 0.5);
         (k, a)
     }
 }
@@ -366,6 +387,8 @@ pub struct TyreInput {
     pub ey: f64,
     /// Surface friction scale (1 = reference surface).
     pub mu: f64,
+    /// What the forces do at large slip.
+    pub slide: Slide,
 }
 
 /// Transient tyre output.
@@ -380,6 +403,39 @@ pub struct TyreOutput {
     pub alpha: f64,
 }
 
+/// Sliding over peak grip lengthways on gravel: 0.55 over 0.60 (Wong, "Theory of Ground
+/// Vehicles", Table 1.2). Sideways the force levels off without a peak: ASSUMED, on one
+/// sentence about dry gravel (Hsu, Laws and Gerdes, IEEE Trans. Control Systems Technology
+/// 18 (2010), "does not reach a distinct peak and simply levels off"; its measured curve was
+/// not seen). How soon it levels off is ASSUMED too: by the tyre's own stiffness on asphalt.
+/// Verges and dry grass are taken as gravel in both (ASSUMED).
+/// (Other sources disagree on the fall, and soft ground should lower the stiffness too:
+/// `docs/design.md`, "Loose ground": "It levels off".)
+const UNPAVED_SLIDING: f64 = 0.55 / 0.60;
+
+/// On loose gravel a locked wheel holds more than one that still turns: it ploughs the stones
+/// up before it. Wong, Fig. 1.18 (p. 28: a car tyre on loose gravel at 64 km/h), the middle of its band
+/// read by eye: 0.43 at 20 % skid, 0.45 at 60 %, 0.46 at 80 %, 0.47 at 90 %, 0.51 locked. So the
+/// wheel that turns levels off at 0.9 of the locked one, and the rest comes over the last fifth
+/// of the skid, with its square. (At 20 % that is a little over the reading, 0.88 of the locked
+/// wheel against 0.84.) ASSUMED: a spinning wheel does as a locked one (the figure is
+/// of braking alone), at every speed. Sideways the force levels off as on packed gravel, at the
+/// whole of `Ground::mu_scale`.
+const STONE_ROLLING: f64 = 0.9;
+const STONE_FROM: f64 = 0.8;
+
+/// What a tyre's forces do on a surface at large slip.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Slide {
+    /// As the tyre's own curves say, measured on asphalt.
+    #[default]
+    Falls,
+    /// Unpaved ground: sideways they level off, lengthways they fall a little (`UNPAVED_SLIDING`).
+    Levels,
+    /// Loose gravel: as `Levels`, and a wheel near locked holds the most (`STONE_ROLLING`).
+    Ploughs,
+}
+
 impl TyreParams {
     /// Evaluate forces and deflection rates.
     pub fn transient(&self, i: &TyreInput) -> TyreOutput {
@@ -387,7 +443,9 @@ impl TyreParams {
         let kappa = -i.vsx / vref;
         let sy = -i.vsy / vref;
         let alpha = sy.atan();
-        let s = self.steady_mu(i.fz, kappa, alpha, i.gamma, i.mu);
+        // (The rim's speed over the ground is vx − vsx.)
+        let skid = i.vsx.abs() / (i.vx.abs().max((i.vx - i.vsx).abs()) + self.v_low);
+        let s = self.steady_on(i.fz, kappa, alpha, i.gamma, i.mu, i.slide, skid);
         let gx = s.ratio_x.max(0.0) / vref;
         let gy = s.ratio_y.max(0.0) / vref;
         let fssx = -gx * i.vsx;
@@ -454,6 +512,47 @@ mod tests {
 
     fn tyres() -> [TyreParams; 2] {
         { let p = roadster(); [p.tyre_front, p.tyre_rear] }
+    }
+
+    /// On loose gravel the braking force follows the figure's shares of the locked wheel's
+    /// (Wong, Fig. 1.18), sideways as on other unpaved ground, and asphalt's curves stay.
+    #[test]
+    fn a_locked_wheel_holds_most_on_loose_gravel() {
+        let t = roadster().tyre_front;
+        let fz = t.fz0;
+        let fx = |k: f64, s: Slide| t.steady_on(fz, k, 0.0, 0.0, 0.66, s, k.abs()).fx;
+        let locked = fx(-1.0, Slide::Ploughs);
+        assert!((-locked / (0.66 * t.mu_x(fz) * fz) - 1.0).abs() < 0.02, "{locked}");
+        // (0.40: between the readings at 0.20 and 0.60.)
+        for (skid, share) in [(0.4, 0.87), (0.6, 0.88), (0.8, 0.90), (0.9, 0.92)] {
+            let got = fx(-skid, Slide::Ploughs) / locked;
+            assert!((got - share).abs() < 0.03, "at {skid}: {got}, read {share}");
+        }
+        assert!(fx(-1.0, Slide::Levels) / fx(-0.2, Slide::Levels) < 1.0);
+        let fy = |s: Slide| t.steady_on(fz, 0.0, 0.3, 0.0, 0.66, s, 0.0).fy;
+        assert_eq!(fy(Slide::Ploughs), fy(Slide::Levels));
+    }
+
+    /// On loose gravel a wheel does the same whichever way the car goes: locked it holds the
+    /// most, and driven at twice the road's speed less, against the way it slips.
+    #[test]
+    fn loose_gravel_is_the_same_in_reverse() {
+        let t = roadster().tyre_front;
+        // (The steady force against the slip, the carcass at rest in its deflection.)
+        let at = |vx: f64, rim: f64| {
+            let i = TyreInput { fz: t.fz0, vx, vsx: vx - rim, mu: 0.66, slide: Slide::Ploughs, ..Default::default() };
+            let mut ex = 0.0;
+            for _ in 0..20_000 {
+                ex += 1e-4 * t.transient(&TyreInput { ex, ..i }).dex;
+            }
+            t.transient(&TyreInput { ex, ..i }).fx
+        };
+        for (v, rim) in [(10.0, 0.0), (10.0, 5.0), (10.0, 20.0), (1.0, 8.0), (1e-9, 8.0)] {
+            let (ahead, back) = (at(v, rim), at(-v, -rim));
+            assert!((ahead + back).abs() < 1e-6 * ahead.abs(), "{v} m/s, rim {rim}: {ahead} and {back}");
+        }
+        assert!(at(-10.0, 0.0) > 1.05 * at(-10.0, -5.0), "locked {} against rolling {}", at(-10.0, 0.0), at(-10.0, -5.0));
+        assert!(at(10.0, 20.0) > 0.0 && at(-10.0, -20.0) < 0.0);
     }
 
     #[test]
@@ -548,7 +647,7 @@ mod tests {
         let t = roadster().tyre_front;
         let fz = t.fz0;
         let (vx, vsx, vsy) = (20.0, -0.6, 0.8);
-        let mut i = TyreInput { fz, vx, vsx, vsy, gamma: 0.0, ex: 0.0, ey: 0.0, mu: 1.0 };
+        let mut i = TyreInput { fz, vx, vsx, vsy, gamma: 0.0, ex: 0.0, ey: 0.0, mu: 1.0, slide: Slide::Falls };
         let dt = 1e-4;
         for _ in 0..20000 {
             let o = t.transient(&i);
@@ -572,7 +671,7 @@ mod tests {
         let mut e = 0.0;
         let dt = 1e-3;
         for _ in 0..5000 {
-            let o = t.transient(&TyreInput { fz: 1600.0, vx: 0.0, vsx: 0.0, vsy: v, gamma: 0.0, ex: 0.0, ey: e, mu: 1.0 });
+            let o = t.transient(&TyreInput { fz: 1600.0, vx: 0.0, vsx: 0.0, vsy: v, gamma: 0.0, ex: 0.0, ey: e, mu: 1.0, slide: Slide::Falls });
             e += o.dey * dt;
             v += o.fy / m * dt;
             x += v * dt;
