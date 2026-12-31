@@ -276,15 +276,13 @@ fn a_wheel_behind_a_wall_is_pushed_back_out_of_its_face() {
 #[test]
 fn a_wheel_on_a_walls_top_stands_and_one_partly_behind_its_face_keeps_the_road() {
     for (name, mut p) in cars() {
-        let tyre = p.tyre_front.clone();
+        let tyres = [p.tyre_front.clone(), p.tyre_rear.clone()];
         let mut car = neutral(p.clone());
         car.set_terrain(low_wall());
-        // These without a body, for the wheel not hit before: with a third of the tyre behind the face, a body as wide as the
+        // This one without a body, for the wheel not hit before: with a third of the tyre behind the face, a body as wide as the
         // track stands inside the wall and would be thrown out of it. (The hits need the body.)
-        if name == "la Codamozza" {
-            p.body.contact.points.clear();
-            p.body.contact.skin.clear();
-        }
+        p.body.contact.points.clear();
+        p.body.contact.skin.clear();
         let mut no_body = neutral(p);
         no_body.set_terrain(low_wall());
         let hub = |car: &Car, i: usize| car.wheel_pose(i).translation;
@@ -322,15 +320,23 @@ fn a_wheel_on_a_walls_top_stands_and_one_partly_behind_its_face_keeps_the_road()
                     car.step(DT, &Controls::default());
                 }
             }
-            let (w, far) = (0..4).map(|i| (i, hub(car, i))).max_by(|a, b| a.1.x.total_cmp(&b.1.x)).unwrap();
+            // (the wheel whose outermost station reaches furthest)
+            let reach = |i: usize| hub(car, i).x + tyres[i / 2].width / 3.0 * angle.to_radians().cos();
+            let w = (0..4).max_by(|&a, &b| reach(a).total_cmp(&reach(b))).unwrap();
+            let far = hub(car, w);
+            let tyre = &tyres[w / 2];
             let pose = car.chassis_pose();
             let shift = 0.01 - tyre.width / 3.0 * angle.to_radians().cos() - far.x;
             car.set_pose(pose.translation.vector + Vector3::new(shift, 0.0, 0.0), pose.rotation);
             car.set_motion(Vector3::zeros(), Vector3::zeros());
             let mut lowest = f64::INFINITY;
-            for _ in 0..1000 {
+            for i in 0..1000 {
                 car.step(DT, &Controls::default());
                 lowest = lowest.min(hub(car, w).y);
+                // (At 20 degrees it may be pushed out along the face. Along the wall it is still behind it after 0.1 s, or nothing was
+                // tried. Later the push on the car's other wheel on that side may take it away.)
+                let left = far.x + shift + 0.01 - hub(car, w).x;
+                assert!(i != 100 || angle > 0.0 || left < 0.02, "{name}: out of the face, {left:.3} m, after 0.1 s (hit before: {hit})");
             }
             let static_deflection = tyre.radius - far.y;
             println!("{name}: beside the wall (hit before: {hit}, {angle} deg) the hub sinks {:.1} mm, static deflection {:.1} mm", 1e3 * (far.y - lowest), 1e3 * static_deflection);
