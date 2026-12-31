@@ -1007,7 +1007,7 @@ mod tests {
                         }
                         let [Some(c), Some(g), Some(u)] = [0, 1, 2].map(|q| over(&maps[q], p)) else { continue };
                         // (open ground, past the last verge: the outlines end about there)
-                        if matches!(road.terrain.surface(p[0], p[1]).0, m7_scene::terrain::Surface::Ground(_)) {
+                        if matches!(road.terrain.surface(p[0], p[1]).0, m7_scene::terrain::Surface::Ground(_) | m7_scene::terrain::Surface::Packed) {
                             open += 1;
                             continue;
                         }

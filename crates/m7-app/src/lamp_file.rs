@@ -17,6 +17,7 @@
 
 use crate::data_file::{self, join, key, FileError, Reader, Seg};
 use crate::lamp_supply::{Crank, Supply};
+use crate::lamp_switches::Flash;
 use bevy::prelude::LinearRgba;
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -196,15 +197,6 @@ pub struct Head {
     pub table: &'static Table,
     /// How many times stronger than its table the lamp is.
     pub strength: f32,
-}
-
-/// A car's turn signals' rhythm.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Flash {
-    /// Flashes a second.
-    pub hz: f32,
-    /// The lit share of each, at its start.
-    pub lit: f32,
 }
 
 /// What a lamp's place says.

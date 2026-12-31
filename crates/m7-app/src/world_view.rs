@@ -63,6 +63,14 @@ pub fn settled() -> bool {
     SETTLED.load(Ordering::Relaxed)
 }
 
+/// Whether ground in range is missing that nothing waits for: a chunk given up (`given_up`), a tile that could
+/// not be read so far.
+static LACKING: AtomicBool = AtomicBool::new(false);
+
+pub fn lacking() -> bool {
+    LACKING.load(Ordering::Relaxed)
+}
+
 /// sRGB u8 to linear, as `MeshBuilder::build` converts the palette's colours.
 fn lut() -> &'static [f32; 256] {
     static L: std::sync::OnceLock<[f32; 256]> = std::sync::OnceLock::new();
@@ -593,6 +601,7 @@ pub(crate) fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Ti
             wv.failed.clear();
         }
         SETTLED.store(sim.0.world.is_none(), Ordering::Relaxed);
+        LACKING.store(false, Ordering::Relaxed);
         return;
     };
     let preset = crate::quality::current();
@@ -920,6 +929,9 @@ pub(crate) fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Ti
     let waits = |k: ChunkKey| !wv.settled_chunk(&k) || wv.chunks.get(&k).is_some_and(earlier) && !wv.given_up(&k);
     let waiting = wanted.iter().any(|c| waits((c.i, c.j))) || !pictures.there(p) || pictures.renewing() || sim.0.world_hold || !all_cut || !w.ready_near(p);
     SETTLED.store(!waiting, Ordering::Relaxed);
+    let gone = |c: &Cell| !wv.chunks.contains_key(&(c.i, c.j)) && wv.given_up(&(c.i, c.j));
+    let lacking = wanted.iter().any(gone) || w.lost(p, load, 1).is_some();
+    LACKING.store(lacking, Ordering::Relaxed);
     let now = time.elapsed_secs_f64();
     if now - wv.last_log > 10.0 {
         wv.last_log = now;

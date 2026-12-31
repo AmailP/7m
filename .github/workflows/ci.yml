@@ -1,44 +1,38 @@
-# Checks for pull requests, as two Linux jobs side by side so that the answer comes in
-# about half an hour:
-#   game    the game built without warnings, its tests (on made-up places: the tests that
-#           need a baked set of bricks skip without one) and the self-test;
-#   crates  the tests of the physics, the scene crates (cells, the two bakers, scene) and the MCP server,
-#           which need neither the game nor its system packages, and the web build's check.
+# Checks for pull requests: two Linux machines build, four run the tests, so that the answer comes in an estimated 20 minutes:
+#   game    builds the game without warnings and its tests;
+#   crates  builds the tests of the physics, the scene crates (cells, the two bakers, scene) and the MCP server, and
+#           checks that the web build compiles;
+#   tests   four machines, each with every fourth test of them all (on made-up places: the tests that need a baked
+#           set of bricks skip without one). The self-test is one of them.
+# scripts/test-parts.py builds, says what goes to the other machines, and runs a part.
 #
 # A pull request that changes documents alone builds and tests nothing: a first small job, "what changed",
-# reads the list of its files (scripts/docs-only.py says which count as documents), and both jobs are then
+# reads the list of its files (scripts/docs-only.py says which count as documents), and the others are then
 # skipped. Two minutes are billed ($0.01). When the list cannot be read, everything runs. There is no `paths`
 # filter for it on the workflow: then the check that main's rule has to ask for would never report.
 #
 # Main's rule has to ask for "build, test, self-test, web check" (the last job here) and for no other: GitHub
-# counts a job that is skipped as passed, and only this one tells why the two big ones were.
+# counts a job that is skipped as passed, and only this one tells why the others were.
 #
 # Runs for pull requests into main and when started by hand; never on a schedule. A newer
 # push to the same pull request cancels the run in progress. It also runs on main, but only
 # for a push that changes Cargo.lock or this file: that run saves the build cache every pull
 # request reads. Main's cache is missing after a new stable Rust, after a week in which
 # nothing read it, or when the run on main failed: start the workflow by hand on main then
-# (Actions, ci, Run workflow). Without it the game's build takes about 12.5 min, not 7.
+# (Actions, ci, Run workflow). Without it the game's dependencies are built too, about 5.5 min more.
 #
 # Only main saves a cache. One saved by a pull request is read by that pull request alone,
 # and theirs took half of the 10 GB GitHub keeps for the repository. One set of main's (both
 # jobs) was 2.6 GB on 29 Dec 2026; past 10 GB GitHub removes the ones read longest ago, so the set the
-# pull requests read goes last.
+# pull requests read goes last. What the builds hand to the tests is kept for a day: after
+# that "Re-run failed jobs" finds nothing to test, and "Re-run all jobs" is the way.
 #
 # Actions minutes are paid: these are Linux ARM runners (cheaper than x86-64, $0.005 a
-# minute at list price), and the jobs are billed as the sum of their minutes, with one
-# minute for the job that reads what changed and one for the job that reports both under
-# one name for main's rule. macOS, Windows,
-# iOS and the packages stay in release.yml.
-#
-# On 24 Dec 2026 the game job took 50 min without main's cache (build 12, the tests' build
-# and run 36) and a run was billed as 67 min ($0.34). With the four longest tests left to the
-# Mac (below), two spots in the tests put right and main's cache in place, it is estimated at
-# 29 min, a run at 45 min ($0.23); runners differ by a quarter. The limit of 60 min only
-# stops a run that hangs ($0.30 for that job).
+# minute at list price), and the jobs are billed as the sum of their minutes, each rounded up. macOS, Windows,
+# iOS and the packages stay in release.yml. The times and the cost of a run are in docs/developing.md.
 #
 # The game's four longest tests are skipped here, by name in the Tests step: each many drives
-# over the lot's courses or the coast road, 45% of the tests' working time. They run on a Mac:
+# over the lot's courses or the coast road. They run on a Mac:
 # in the list of tests before every push and in the daily full round on main (AGENTS.md,
 # "Running and checking"); the list and the reasons are in docs/developing.md. A test renamed
 # there runs here again until its new name is in the list.
@@ -95,23 +89,22 @@ jobs:
         id: look
         run: echo "docs-only=$(git show HEAD^1:scripts/docs-only.py | python3 - HEAD)" | tee -a "$GITHUB_OUTPUT"
 
+  # The two builds: every test program of the workspace, and what they start. Nothing is run here but the web
+  # check and what takes seconds.
   game:
-    name: game (build, tests, self-test)
+    name: build (game)
     # (Also when "what changed" failed or did not run: only its plain word skips the job.)
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.docs-only != 'true' }}
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 60
+    timeout-minutes: 35
     defaults:
       run:
         shell: bash
     steps:
       - uses: actions/checkout@v7
-      # Settings, setups and notes of the run go to a scratch folder.
-      - name: Folders
-        run: echo "M7_HOME=$RUNNER_TEMP/m7home" >> "$GITHUB_ENV"
       - name: System packages
-        run: |
+        run: &packages |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends pkg-config \
             libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev libx11-dev
@@ -130,19 +123,24 @@ jobs:
           # version is part of the key and of the fallback.
           key: ci-game-${{ runner.os }}-${{ runner.arch }}-rust${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock') }}
           restore-keys: ci-game-${{ runner.os }}-${{ runner.arch }}-rust${{ steps.rust.outputs.version }}-
-      # The other crates are built, without warnings too, by the crates job.
+      # The game and its tests at once, m7-app in 16 units, so that its compile uses the four cores (the full round
+      # tests the build that ships, in one unit). The other crates are built, without warnings too, by the job below.
       - name: Build (no warnings)
-        run: cargo build --release -p m7-app
-      - name: Tests
         run: >
-          cargo test --release -p m7-app --no-fail-fast --
-          --skip course_tests::cutting_across_the_land
-          --skip loop_tests::the_trial_beside_the_carousel
-          --skip loop_tests::the_bowls_berm_gives_a_car_back
-          --skip road_eval::road_setup_beats_default_on_the_road
-      - name: Self-test
-        run: target/release/7m --selftest | tee "$RUNNER_TEMP/selftest.txt" && tail -n 1 "$RUNNER_TEMP/selftest.txt" | grep -qx "SELFTEST PASSED"
-      - name: Save main's cache
+          scripts/test-parts.py build game.json
+          --release --config profile.release.package.m7-app.codegen-units=16 -p m7-app
+      # (Beside the programs the engine's sources, which some tests read.)
+      - name: Pack
+        run: (scripts/test-parts.py files game.json; ls -d ~/.cargo/registry/src/*/bevy_*) | tar -cPf game.tar.zst --zstd -T -
+      - &hand-over
+        uses: actions/upload-artifact@v7
+        with:
+          name: built-${{ github.job }}
+          path: ${{ github.job }}.tar.zst
+          compression-level: 0
+          retention-days: 1
+      - &save
+        name: Save main's cache
         if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:
@@ -150,7 +148,7 @@ jobs:
           key: ${{ steps.cache.outputs.cache-primary-key }}
 
   crates:
-    name: crates (physics, scene, MCP server tests, web check)
+    name: build (crates), web check
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.docs-only != 'true' }}
     runs-on: ubuntu-24.04-arm
@@ -158,10 +156,11 @@ jobs:
     defaults:
       run:
         shell: bash
+    env:
+      # (All with a library; m7-mcp, which has none, is named beside them.)
+      CRATES: -p m7-physics -p m7-cells -p m7-inputs -p m7-osm-format -p m7-open-format -p m7-osm -p m7-open -p m7-scene
     steps:
       - uses: actions/checkout@v7
-      - name: Folders
-        run: echo "M7_HOME=$RUNNER_TEMP/m7home" >> "$GITHUB_ENV"
       - name: Rust
         id: rust
         run: |
@@ -175,46 +174,85 @@ jobs:
           path: ${{ env.CACHED }}
           key: ci-crates-${{ runner.os }}-${{ runner.arch }}-rust${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock') }}
           restore-keys: ci-crates-${{ runner.os }}-${{ runner.arch }}-rust${{ steps.rust.outputs.version }}-
-      - name: Tests (no warnings)
-        run: >
-          cargo test --release -p m7-physics -p m7-cells -p m7-inputs -p m7-osm-format -p m7-open-format -p m7-osm -p m7-open -p m7-scene -p m7-mcp --no-fail-fast
-          -- --skip roadster_trace_is_bit_identical_to_reference
+      - name: Build (no warnings)
+        run: scripts/test-parts.py build crates.json --release $CRATES -p m7-mcp
+      - name: Pack
+        run: scripts/test-parts.py files crates.json | tar -cPf crates.tar.zst --zstd -T -
+      - *hand-over
       - name: MCP server builds (no warnings)
         run: cargo build --release -p m7-mcp
-      - name: What counts as a document
-        run: python3 tools/test-docs-only.py
+      # (None today; they are not among the programs built above.)
+      - name: Examples in the docs
+        run: cargo test --release --doc $CRATES
+      # The tests of this file's own scripts.
+      - name: Scripts
+        run: python3 tools/test-docs-only.py && python3 tools/test-test-parts.py
       # (a check, not a build: no system packages are needed for it)
       - name: Web build compiles
         run: cargo check --release --target wasm32-unknown-unknown -p m7-app --bin 7m
-      - name: Save main's cache
-        if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v6
+      - *save
+
+  # Every test of both builds, shared out: each machine takes every fourth test. More tests, or a new car, make each
+  # machine's share a little longer; when it is too long, add a part here.
+  tests:
+    name: tests (${{ matrix.part }} of ${{ strategy.job-total }})
+    needs: [game, crates]
+    if: ${{ !cancelled() && needs.game.result == 'success' && needs.crates.result == 'success' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - name: System packages
+        run: *packages
+      - uses: actions/download-artifact@v8
         with:
-          path: ${{ env.CACHED }}
-          key: ${{ steps.cache.outputs.cache-primary-key }}
+          pattern: built-*
+          merge-multiple: true
+      # (To the places they were built at, which are the same on every machine.)
+      - name: Unpack
+        run: for f in game crates; do tar -xPf $f.tar.zst --zstd; done
+      # Settings, setups and notes of the run go to a scratch folder. The self-test is one of the tests:
+      # `the_self_test_prints_the_saved_lines` runs it whole, and its last line must be SELFTEST PASSED.
+      - name: Tests
+        run: >
+          M7_HOME="$RUNNER_TEMP/m7home"
+          scripts/test-parts.py run game.json crates.json --part ${{ matrix.part }}/${{ strategy.job-total }} --skip
+          course_tests::cutting_across_the_land
+          loop_tests::the_trial_beside_the_carousel
+          loop_tests::the_bowls_berm_gives_a_car_back
+          road_eval::road_setup_beats_default_on_the_road
+          roadster_trace_is_bit_identical_to_reference
 
   # The one check main's rule has to ask for, under the name the single job had before it was
   # split. It runs whatever happened to the others, because a job that is merely skipped
-  # would count as passed for the rule. It passes when both jobs passed, or when both were
+  # would count as passed for the rule. It passes when all of them passed, or when all were
   # skipped because "what changed" passed and said that documents alone changed. A few
   # seconds of a runner, billed as one minute ($0.005).
   all:
     name: build, test, self-test, web check
     if: always()
-    needs: [changes, game, crates]
+    needs: [changes, game, crates, tests]
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 2
     steps:
-      - name: Both jobs passed, or documents alone changed
+      - name: Built and tested, or documents alone changed
         env:
           CHANGES: ${{ needs.changes.result }}
           DOCS_ONLY: ${{ needs.changes.outputs.docs-only }}
           GAME: ${{ needs.game.result }}
           CRATES: ${{ needs.crates.result }}
+          TESTS: ${{ needs.tests.result }}
         run: |
-          echo "what changed: $CHANGES, documents alone: ${DOCS_ONLY:-not said}, game: $GAME, crates: $CRATES"
-          case "$CHANGES $DOCS_ONLY $GAME $CRATES" in
-            *" success success") echo "both jobs passed" ;;
-            "success true skipped skipped") echo "documents alone: nothing to build or test" ;;
+          echo "what changed: $CHANGES, documents alone: ${DOCS_ONLY:-not said}, game: $GAME, crates: $CRATES, tests: $TESTS"
+          case "$CHANGES $DOCS_ONLY $GAME $CRATES $TESTS" in
+            *" success success success") echo "built and tested" ;;
+            "success true skipped skipped skipped") echo "documents alone: nothing to build or test" ;;
             *) exit 1 ;;
           esac

@@ -40,12 +40,6 @@ impl Scripted {
     pub fn hands(&self) -> &Hands {
         &self.hands
     }
-
-    /// To start a replay from the recorded steering (`road_eval`).
-    #[cfg(test)]
-    pub fn hands_mut(&mut self) -> &mut Hands {
-        &mut self.hands
-    }
 }
 
 impl Controller for Scripted {
@@ -62,18 +56,23 @@ impl Controller for Scripted {
 #[cfg(test)]
 mod tests {
     use super::super::shaping::BASE_LOCK_DEG;
+    use super::super::Grip;
     use super::*;
 
     const CAR: CarSide = CarSide {
         wheel_turn_deg: 612.0,
         full_lock_deg: 24.7,
+        top_speed: 55.5556,
         wheelbase_m: 2.225,
         speed: 15.0,
-        front_alpha: 0.02,
         rear_alpha: 0.01,
         // (The wheels spin: the traction aid's ceiling comes down too.)
         rear_slip: 0.4,
-        slip_rate: 0.1,
+        grip: Grip {
+            best_g: 1.0,
+            slip_deg: 2.0,
+            second_lock: 0.4,
+        },
     };
 
     fn bits(c: &Controls) -> [u64; 5] {
@@ -92,10 +91,7 @@ mod tests {
             ..Default::default()
         };
         // (Without the traction aid, whose ceiling moves the throttle too.)
-        let aids = Aids {
-            traction: false,
-            flick: true,
-        };
+        let aids = Aids { traction: false };
         hands.set(&raw, aids);
         let before = (0..50).map(|_| hands.step(&CAR, 0.001)).last().unwrap();
         let mut slow = settings;
@@ -114,7 +110,7 @@ mod tests {
         assert_eq!(hands.hands().settings(), &slow);
     }
 
-    /// A reset in the middle of a key press, and in the middle of a flick of the stick: the
+    /// A reset in the middle of a key press, and in the middle of a push of the stick: the
     /// controller goes on bit for bit as a new one that is asked the same, the aids as they
     /// were set.
     #[test]
@@ -130,12 +126,11 @@ mod tests {
         let stick = RawInput {
             steer: 1.0,
             analog_steer: true,
-            stick_travel: Some(1.0),
             ..keys
         };
         for raw in [keys, stick] {
-            for (traction, flick) in [(true, true), (true, false), (false, true), (false, false)] {
-                let aids = Aids { traction, flick };
+            for traction in [true, false] {
+                let aids = Aids { traction };
                 let mut used = Scripted::new(BASE_LOCK_DEG, settings);
                 used.set(&raw, aids);
                 for _ in 0..80 {
@@ -144,7 +139,7 @@ mod tests {
                 let h = used.hands();
                 assert!(h.steer() > 0.0 && h.throttle() > 0.0, "mid press: {h:?}");
                 used.reset();
-                // (`Debug` shows every field: the flick's state and the aid's ceiling too.)
+                // (`Debug` shows every field: the aid's ceiling too.)
                 assert_eq!(
                     format!("{:?}", used.hands()),
                     format!("{:?}", Hands::new(BASE_LOCK_DEG, settings))

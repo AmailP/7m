@@ -924,6 +924,8 @@
         // The driver sits on the left. The eye is the model's `camera_forward`.
         camera: (chase_back: 6.3, chase_up: 2.1, chase_look: 0.8, chase_ahead: 2.0, eye: (-0.094, 1.092, -0.33)),
         speedometer: (to: 180, step: 20),
+        // [km/h] The form's figure (above).
+        top_speed_kmh: 150,
         // An evenly firing small four. The weights are la Peperina's: assumed, no recording was used and nobody has listened.
         voice: (orders: (0.55, 0.36, 0.24, 0.0), edge: 3.6, hiss: 0.3, volume: 0.21, pulse: 0.0),
         parked: (

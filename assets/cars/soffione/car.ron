@@ -925,6 +925,8 @@
         // The driver sits on the left. The eye is the model's `camera_forward`, 16 mm lower as the model's origin has it.
         camera: (chase_back: 6.8, chase_up: 2.2, chase_look: 0.85, chase_ahead: 2.0, eye: (-0.25, 1.014, -0.36)),
         speedometer: (to: 300, step: 50), // the model's dial; he reaches 255
+        // [km/h] A named magazine's test, 244.4 (above).
+        top_speed_kmh: 244,
         // An evenly firing big four with balance shafts. The weights are chosen by hand: assumed, no recording was used and nobody has
         // listened. The turbocharger's share has the usual strengths (`cars::TurboVoice`): the air it sends back when the throttle shuts
         // is quiet, as the factory's car returns it to the intake (owners' forums).

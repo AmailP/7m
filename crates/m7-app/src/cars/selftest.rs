@@ -19,16 +19,8 @@ pub(crate) fn drives(sim: &mut Sim, ck: &mut Checker, kind: CarKind, test: &Self
     let wall = Instant::now();
     let t0 = sim.ticks;
     let mut run = Run {
+        ck: Checker::beginning(sim),
         sim,
-        ck: Checker {
-            failures: Vec::new(),
-            max_speed: 0.0,
-            max_lat_g: 0.0,
-            max_strain: 0.0,
-            min_node_y: f64::INFINITY,
-            strain: Vec::new(),
-            nodes: Vec::new(),
-        },
         key: kind.key(),
         label: kind.label(),
         driven: kind.traction_axle(),

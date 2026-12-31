@@ -65,7 +65,9 @@ pub enum Shown {
     KeyboardTab,
     /// At the end of the Controller tab, folded.
     ControllerTab,
-    /// Above the devices in the Controller tab, folded: the player's, not a device's.
+    /// On the Controller tab's page of the gamepad, drawn as curves (`gamepad_page`).
+    GamepadPage,
+    /// Below the devices in the Controller tab, folded: the player's, not a device's.
     Player,
 }
 
@@ -125,23 +127,15 @@ pub static KEYBOARD: Kind<KeySettings> = Kind {
 pub static CONTROLLER: Kind<ControllerSettings> = Kind {
     word: "controller",
     key: "controller_feel",
-    title: "Gamepad feel",
-    shown: Shown::ControllerTab,
+    title: "Gamepad",
+    shown: Shown::GamepadPage,
     parts: &[
-        ("stick", "Stick steering"),
-        ("slide", "Slide"),
-        ("flick", "Flick steering"),
+        ("steering", "Steering"),
         ("throttle", "Throttle"),
         ("brake", "Brake"),
-        ("handbrake", "Handbrake"),
     ],
     table: CONTROLLER_TABLE,
-    order: &[
-        ("stick.allowance_whole_to", "stick.fast_allowance_at"),
-        ("stick.fast_allowance_at", "stick.top_allowance_from"),
-        ("slide.begins_at", "slide.whole_at"),
-        ("slide.catch_from", "slide.catch_whole_at"),
-    ],
+    order: &[("steering.up_to", "steering.from")],
     game_file: "assets/controls/controller.json",
     text: include_str!("../../../../assets/controls/controller.json"),
     game: ControllerSettings::built_in,
@@ -238,107 +232,40 @@ const KEYBOARD_TABLE: &[Figure<KeySettings>] = figures! { KeySettings:
         "how fast the handbrake lets go";
 };
 
-/// The gamepad's figures. (The flick's rates and reach carry the keyboard's names: the same
-/// law, on figures of their own.)
+/// The gamepad's figures on its page.
 const CONTROLLER_TABLE: &[Figure<ControllerSettings>] = figures! { ControllerSettings:
-    "stick.full_stick_corner" = stick.grip, "Full stick corner", "g", 0.3, 3.0,
-        "with aids on, full stick turns the wheels as far as a corner of this many g needs at the \
-         speed driven, and by the slip allowance more";
-    "stick.slip_allowance" = stick.margin, "Slip allowance", "degrees", 0.1, 20.0,
-        "how much further full stick turns the wheels than the corner needs, for the tyres' slip, \
-         before speed takes some of it away";
-    "stick.allowance_whole_to" = stick.margin_speed, "Allowance whole up to", "km/h", 10.0, 300.0,
-        "the slip allowance over speed, first point: up to this speed it is whole";
-    "stick.fast_allowance" = stick.margin_fast, "Allowance when fast", "degrees", 0.0, 20.0,
-        "what is left of the slip allowance when driving fast; less of it keeps the car steadier";
-    "stick.fast_allowance_at" = stick.margin_fast_speed, "Fast allowance at", "km/h", 20.0, 400.0,
-        "the slip allowance over speed, second point: at this speed it has come down to the one \
-         when fast";
-    "stick.top_allowance" = stick.margin_top, "Allowance at the top", "degrees", 0.0, 20.0,
-        "what is left of the slip allowance at the highest speeds";
-    "stick.top_allowance_from" = stick.margin_top_speed, "Top allowance from", "km/h", 30.0, 500.0,
-        "the slip allowance over speed, third point: from this speed on it is the one at the top";
-    "stick.slide_front_slip" = stick.slip, "Front slip in a slide", "degrees", 1.0, 30.0,
-        "in a slide: how far full stick points the front tyres away from where they are going";
-    "stick.follow_rate" = stick.follow, "Wheels follow rate", "per second", 1.0, 60.0,
-        "how eagerly the wheels follow the stick: each second they would cover the distance left \
-         this many times";
-    "stick.follow_slows_from" = stick.follow_speed, "Follow slows from", "km/h", 5.0, 300.0,
-        "in a slide: the speed above which the wheels follow the stick more slowly";
-    "stick.follow_slows_sharpness" = stick.follow_fade, "Follow slows sharpness", "exponent", 0.0, 8.0,
-        "in a slide: how sharply the wheels follow the stick more slowly as the speed grows; 0 is \
-         not at all";
-    "stick.fastest_turn" = stick.follow_limit, "Fastest turn", "full locks per second", 1.0, 40.0,
-        "the fastest the wheels turn to follow the stick";
-    "stick.hand_speed" = stick.hand_speed, "Hand speed", "degrees of steering wheel per second",
-        100.0, 3000.0,
-        "how fast the hands turn the steering wheel at most while the tail is in line";
-    "slide.begins_at" = slide.from, "Slide begins at", "degrees of rear slip", 0.5, 20.0,
-        "how far out the tail is when the wheels start to steer into the slide by themselves; \
-         from there on there are no flicks";
-    "slide.whole_at" = slide.full, "Slide whole at", "degrees of rear slip", 1.0, 40.0,
-        "how far out the tail is when the wheels steer into the slide fully";
-    "slide.catch" = slide.catch, "Catch", "degrees per rad/s", 0.0, 20.0,
-        "how much the hands steer against the car's rotation, for each rad/s of it";
-    "slide.catch_from" = slide.catch_from, "Catch from", "km/h", 5.0, 300.0,
-        "with the tail in line: the speed at which steering against the car's rotation starts to \
-         come in";
-    "slide.catch_whole_at" = slide.catch_full, "Catch whole at", "km/h", 10.0, 400.0,
-        "with the tail in line: the speed at which steering against the car's rotation is whole";
-    "slide.help_from" = stick.aid_from, "Slide help from", "km/h", 0.0, 50.0,
-        "with aids on: the speed from which steering into a slide and the catch come in";
-    "slide.help_whole_over" = stick.aid_over, "Slide help whole over", "km/h", 1.0, 50.0,
-        "with aids on: how much more speed it takes until they are whole";
-    "slide.counts_from" = stick.slide_speed, "Slide counts from", "km/h", 0.0, 50.0,
-        "the speed above which a tail that is out counts as a slide, in which there are no flicks";
-    "flick.edge" = flick.edge, "Edge", "share of stick travel", 0.3, 1.0,
-        "how far out the stick is at its edge; reaching it starts a flick";
-    "flick.starts_at" = flick.speed, "Flick starts at", "stick travels per second", 1.0, 50.0,
-        "how fast an outward push of the stick has to be to start a flick";
-    "flick.ends_after" = flick.settle, "Flick ends after", "seconds", 0.0, 0.5,
-        "how long the stick has to be slower than what starts a flick for the flick to end";
-    "flick.smoothing" = flick.filter, "Smoothing", "seconds", 0.001, 0.2,
-        "the time over which the stick's speed is measured";
-    "flick.ends_within" = flick.converged, "Flick ends within", "share of full lock", 0.0001, 0.1,
-        "how near the wheels have to be to the stick's own angle for a flick that reached the \
-         edge to end";
-    "flick.turn_in_speed" = flick.turn, "Turn-in speed", "full locks per second", 0.2, 10.0,
-        "how fast a flick turns the wheel, standing still";
-    "flick.turn_in_halves_at" = flick.turn_half_speed, "Turn-in halves at", "km/h", 5.0, 200.0,
-        "the speed at which a flick turns the wheel half as fast";
-    "flick.return_speed" = flick.centre, "Return speed", "full locks per second", 0.2, 10.0,
-        "how fast a flick brings the wheel back, standing still; it never comes back slower than \
-         it turns in";
-    "flick.return_halves_at" = flick.centre_half_speed, "Return halves at", "km/h", 5.0, 300.0,
-        "the speed at which a flick brings the wheel back half as fast";
-    "flick.reach_halves_at" = flick.reach_half_speed, "Reach halves at", "km/h", 5.0, 200.0,
-        "a flick's turning and return slow with its reach too: the speed at which that is half of \
-         what it is when parking";
-    "flick.least_reach" = flick.reach_floor, "Least reach", "share of full lock", 0.01, 1.0,
-        "the reach a flick's turning and return slow with is always at least this, however fast";
-    "flick.parking_lock_halves_at" = flick.extra_lock_speed, "Parking lock halves at", "km/h",
-        2.0, 100.0,
-        "a car with more lock than the reference: the speed at which half of its extra lock is \
-         left in a flick's reach";
-    "throttle.press_speed" = triggers.throttle.rise, "Throttle press speed",
-        "pedal travels per second", 1.0, 100.0,
-        "how fast the throttle follows its trigger down; 30 is a thirtieth of a second for all of \
-         it";
-    "throttle.release_speed" = triggers.throttle.fall, "Throttle release speed",
-        "pedal travels per second", 1.0, 100.0,
-        "how fast the throttle comes up when its trigger is let go";
-    "brake.press_speed" = triggers.brake.rise, "Brake press speed", "pedal travels per second",
-        1.0, 100.0,
-        "how fast the brake follows its trigger down";
-    "brake.release_speed" = triggers.brake.fall, "Brake release speed", "pedal travels per second",
-        1.0, 100.0,
-        "how fast the brake comes up when its trigger is let go";
-    "handbrake.pull_speed" = handbrake.rise, "Handbrake pull speed", "lever travels per second",
-        0.5, 20.0,
-        "how fast the handbrake comes on";
-    "handbrake.release_speed" = handbrake.fall, "Handbrake release speed",
-        "lever travels per second", 0.5, 20.0,
-        "how fast the handbrake lets go";
+    "steering.starts_at" = stick.starts_at, "starts at", "%", 0.0, 30.0,
+        "the stick's movement around the centre that counts as none; more if the car wanders with \
+         the thumb off the stick";
+    "steering.curve" = stick.curve, "curve", "%", 10.0, 50.0,
+        "aids off: what half the stick gives of the whole stick; 50 is a straight line, less is \
+         finer around the centre with more left for the end";
+    "steering.curve_aids" = stick.curve_aids, "curve, aids on", "%", 10.0, 50.0,
+        "aids on: what half the stick gives of the whole stick, which corners as hard as the car \
+         can at its speed; 50 is a straight line";
+    "steering.most" = stick.most, "most", "%", 20.0, 100.0,
+        "aids off: how much of full lock the whole stick gives when slow";
+    "steering.up_to" = stick.up_to, "up to", "%", 0.0, 100.0,
+        "aids off: up to how much of the car's top speed the whole stick gives the most";
+    "steering.least" = stick.least, "least", "%", 5.0, 100.0,
+        "aids off: how much of full lock the whole stick gives when fast; in between it goes in a \
+         straight line with the speed; less is calmer";
+    "steering.from" = stick.from, "from", "%", 30.0, 120.0,
+        "aids off: from how much of the car's top speed the whole stick gives the least";
+    "throttle.starts_at" = throttle.starts_at, "starts at", "%", 0.0, 30.0,
+        "the start of the throttle trigger's travel that counts as none";
+    "throttle.curve" = throttle.curve, "curve", "%", 10.0, 50.0,
+        "what half the trigger gives of the whole trigger; 50 is a straight line, less is gentler";
+    "throttle.max" = throttle.max, "max", "%", 10.0, 100.0,
+        "how much of the throttle the whole trigger gives";
+    "brake.starts_at" = brake.starts_at, "starts at", "%", 0.0, 30.0,
+        "the start of the brake trigger's travel that counts as none";
+    "brake.curve" = brake.curve, "curve", "%", 10.0, 60.0,
+        "what half the trigger gives of the whole trigger; 50 is a straight line, less starts \
+         softer, more bites sooner";
+    "brake.max" = brake.max, "max", "%", 10.0, 100.0,
+        "how much of the brake the whole trigger gives; with the aids on 100 lets one wheel lock, \
+         and in a bend one that hangs beside it";
 };
 
 /// The wheel's figures.
@@ -773,7 +700,7 @@ mod tests {
     fn the_manuals_tables_are_these() {
         const HEADINGS: [(&str, &str); 4] = [
             ("keyboard", "#### The keyboard's feel"),
-            ("controller", "#### The gamepad's feel"),
+            ("controller", "#### The gamepad's page"),
             ("wheel", "#### The wheel's feel"),
             ("aids", "#### The driving aids' figures"),
         ];
@@ -912,10 +839,13 @@ mod tests {
             let at = |path: &str| CONTROLLER.table.iter().position(|f| f.row.path == path);
             let (l, h) = (at(low).unwrap(), at(high).unwrap());
             let mut set = Settings::fixture();
-            let x = CONTROLLER.value(&set, l);
+            // (Both at the least the higher one may be.)
+            let x = CONTROLLER.table[h].row.min;
             let text = edited(CONTROLLER_FIXTURE, |v| {
-                let (part, name) = CONTROLLER.table[h].row.place();
-                v["settings"][part][name] = json!(x);
+                for i in [l, h] {
+                    let (part, name) = CONTROLLER.table[i].row.place();
+                    v["settings"][part][name] = json!(x);
+                }
             });
             let e = CONTROLLER.from_text("controller.json", &text).unwrap_err();
             assert_eq!(e.field, format!("settings.{high}"));
@@ -925,32 +855,26 @@ mod tests {
                 "{e}"
             );
 
-            let e = CONTROLLER.set(&mut set, &[(h, x)]).unwrap_err();
+            let e = CONTROLLER.set(&mut set, &[(l, x), (h, x)]).unwrap_err();
             assert!(e.contains(low) && e.contains(high), "{e}");
             assert_eq!(set, Settings::fixture(), "nothing is taken");
         }
         let mut set = Settings::fixture();
         let at = |name: &str| find(name).unwrap().1;
         let both = [
-            (at("controller.slide.begins_at"), 9.0),
-            (at("controller.slide.whole_at"), 12.0),
+            (at("controller.steering.up_to"), 80.0),
+            (at("controller.steering.from"), 110.0),
         ];
-        assert!(CONTROLLER.set(&mut set, &both[..1]).is_err());
+        assert!(CONTROLLER.set(&mut set, &[(both[0].0, 100.0)]).is_err());
         assert_eq!(CONTROLLER.set(&mut set, &both), Ok(()));
-        assert_eq!(
-            (set.controller.slide.from, set.controller.slide.full),
-            (9.0, 12.0)
-        );
+        let k = set.controller.stick;
+        assert_eq!((k.up_to, k.from), (80.0, 110.0));
     }
 
-    /// 169.2 km/h is read as 47 m/s to the bit, and the keyboard's speeds as the metres a second
+    /// The keyboard's speeds as the metres a second
     /// they have always been.
     #[test]
     fn a_speed_is_read_as_whole_as_it_was_written() {
-        let set = CONTROLLER
-            .from_text("controller.json", CONTROLLER_FIXTURE)
-            .unwrap();
-        assert_eq!(set.stick.margin_fast_speed.to_bits(), 47f64.to_bits());
         for (kmh, ms) in [(36.0, 10.0), (90.0, 25.0), (50.4, 14.0), (14.4, 4.0)] {
             let mut keys = KeySettings::default();
             let speeds = KEYBOARD.table.iter().filter(|f| f.row.is_speed());

@@ -252,7 +252,8 @@ pub(crate) fn record_and_replay(
     rw.snap_camera = false;
     // (set again below while the live car waits for its ground)
     flags.waiting = false;
-    auto.frame += 1;
+    // (`--rewind`: from when the car stands where it was asked for, and drives)
+    auto.frame += u32::from(sim.0.world_place.is_none() && !sim.0.still);
     if let Some((at, back)) = auto.at {
         if auto.frame == at {
             flags.paused = true;
@@ -312,7 +313,9 @@ pub(crate) fn record_and_replay(
             rw.ring.mark_gap();
         }
         let t = sim.0.ticks as f64 * crate::sim::DT;
-        if rw.ring.wants(t) {
+        // (`--rewind`: nothing of where the car waits for the place asked for)
+        let elsewhere = auto.at.is_some() && sim.0.world_place.is_some();
+        if rw.ring.wants(t) && !elsewhere {
             let f = capture(&sim.0, &seat.frame().raw, &mut rw.links);
             rw.ring.push(f);
             // (Full length: its start is where the oldest frames were let go.)

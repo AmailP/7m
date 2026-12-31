@@ -18,7 +18,7 @@ use m7_scene::Surface;
 /// (`m7_scene::format::RoadPiece::number`; its place in the scene's list in recordings of 0.7 and before), station along it [m] and offset from its
 /// centre line [m, positive right] (empty on the lot), the largest static contact
 /// force since the previous row [N] and the car (`scheggia`, `camoscio`, `piera`, `peperina`, `paciosa`, `berta`, `gipippa`,
-/// `lepre`, `scatoletta`, `zeppa`, `codamozza`, `soffione`).
+/// `lepre`, `scatoletta`, `zeppa`, `codamozza`, `soffione`, `visiera`, `tozza`, `briciola`, `cassapanca`).
 pub const HEADER: &str = "x,y,z,scene,road,station,offset,contact_n,car";
 
 /// The appended fields for one row (same order as [`HEADER`]).

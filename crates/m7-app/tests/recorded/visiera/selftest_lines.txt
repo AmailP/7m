@@ -1,0 +1,8 @@
+  la Visiera launch: 3 s full throttle -> 53.9 km/h in gear 0, at x = -58.5 m, rear wheel slip up to 5.77 (over 0.3 for 0.12 s); traction aid off: 48.7 km/h, slip up to 5.77 (over 0.3 for 1.61 s)
+  la Visiera gears: changing up at 2500 rpm at full throttle, into 1 at -0 km/h, 2 at 6 km/h, 3 at 7 km/h, 4 at 7 km/h, 5 at 7 km/h; 70 km/h in fifth after 13.9 s and 111 m; stopped 25 m further on (brake key), -0.0 km/h at the end
+  la Visiera slalom: 7 cones 10 m apart at 23 km/h in 22.5 s, peak lateral 0.74 g, off the line by up to 0.28 m, 0.01 m off the centre line after the last cone, cones touched 0
+  la Visiera brake: 0-80 km/h in 4.6 s, stop in 30.2 m (2.6 s), wheels locked (FL FR RL RR) [1, 1, 0, 1] in the order FR at 0.22 s, FL at 0.25 s, RR at 1.62 s, heading at rest 0.7 deg (straight ahead: 0)
+  la Visiera constant radius 16 m: held up to 0.86 g within 1 m of the line, at most 4.0 m wide; ended 4 m wide after 28.5 s; inside rear wheel slip up to 0.09 (at 0.84 g; over 0.3 for 0.0 s)
+  la Visiera speed bump 30 km/h: 6.9 s, max 28.7 km/h, wheel ground max [0.060 0.060 0.060 0.060] m, peak Fz [5591 5320 7630 7310] N, underbody 0 N, end (1.4, 48.2) up 1.000, origin -0.001 m above ground
+  la Visiera square 120 mm kerb at walking pace, front wheels: 8.0 s, max 4.6 km/h, wheel ground max [0.120 0.120 0.000 0.000] m, peak Fz [4057 3811 4146 3850] N, underbody 0 N, end (88.0, 15.8) up 0.998, origin -0.059 m above ground
+  la Visiera totals: 113.8 s simulated, max speed 81 km/h, max lat 0.87 g, lowest frame node 0.056 m, max beam strain 1.0e-4, NaN resets 0, physics faults 0

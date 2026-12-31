@@ -19,27 +19,7 @@
 
 use super::*;
 use crate::meshes::cylinder;
-
-/// The kinds of the game's own folders, by their places (`order`).
-#[allow(non_upper_case_globals)]
-impl VehicleKind {
-    pub const Camoscio: VehicleKind = VehicleKind(0);
-    pub const Bus: VehicleKind = VehicleKind(1);
-    pub const Paciosa: VehicleKind = VehicleKind(2);
-    pub const Lepre: VehicleKind = VehicleKind(3);
-    pub const Codamozza: VehicleKind = VehicleKind(4);
-    pub const Piera: VehicleKind = VehicleKind(5);
-    pub const Peperina: VehicleKind = VehicleKind(6);
-    pub const ALL: [VehicleKind; 7] = [
-        VehicleKind::Piera,
-        VehicleKind::Bus,
-        VehicleKind::Paciosa,
-        VehicleKind::Codamozza,
-        VehicleKind::Lepre,
-        VehicleKind::Camoscio,
-        VehicleKind::Peperina,
-    ];
-}
+use crate::vehicle_kinds::{self, VehicleSpec, PALETTE};
 
 /// How many of `PALETTE`'s first colours suit the 1950s/60s city car and van.
 pub const CLASSIC_COLOURS: usize = 6;
@@ -256,7 +236,7 @@ pub fn build_driven_peperina(colour: usize) -> (VehicleMesh, MeshBuilder) {
 }
 
 fn assemble_in_code(kind: VehicleKind, colour: usize, wheels: bool) -> VehicleMesh {
-    if spec(kind) == super::spec(kind) {
+    if spec(kind) == vehicle_kinds::spec(kind) {
         return as_drawn(kind, colour, wheels);
     }
     let mut vm = as_drawn(kind, colour, false);
@@ -264,7 +244,7 @@ fn assemble_in_code(kind: VehicleKind, colour: usize, wheels: bool) -> VehicleMe
         p[0] = fitted_x(kind, p[0]);
     }
     vm.wheels = wheels;
-    for c in super::spec(kind).wheel_centres().into_iter().filter(|_| wheels) {
+    for c in vehicle_kinds::spec(kind).wheel_centres().into_iter().filter(|_| wheels) {
         let w = wheel_part(kind, PALETTE[colour % PALETTE.len()].1, c.z.signum());
         vm.body.pos.extend(w.pos.iter().map(|p| (Vec3::from(*p) + c).to_array()));
         vm.body.nor.extend(w.nor);
@@ -284,7 +264,7 @@ fn as_drawn(kind: VehicleKind, colour: usize, wheels: bool) -> VehicleMesh {
 /// have had other lengths and overhangs since (30 December 2026). Only these two figures are the old ones; the
 /// 4x4's width and height are his file's, 1.5 and 0.9 cm less than the body here.
 fn spec(kind: VehicleKind) -> VehicleSpec {
-    let now = super::spec(kind);
+    let now = vehicle_kinds::spec(kind);
     let (length, front) = match kind {
         VehicleKind::Paciosa => (4.27, 0.76),
         VehicleKind::Camoscio => (3.43, 0.64),
@@ -296,7 +276,7 @@ fn spec(kind: VehicleKind) -> VehicleSpec {
 /// Where a point `x` along a body drawn to `spec` is on the vehicle of the kind's figures: moved with the
 /// wheels, and beyond them (from 0.4 m off an axle) stretched to the length.
 pub(crate) fn fitted_x(kind: VehicleKind, x: f32) -> f32 {
-    let (was, now) = (spec(kind), super::spec(kind));
+    let (was, now) = (spec(kind), vehicle_kinds::spec(kind));
     if was == now {
         return x;
     }
@@ -6214,7 +6194,7 @@ mod tests {
             .unwrap_or(*VehicleKind::ALL.last().unwrap());
         let colour = std::env::var("VEHICLE_COLOUR")
             .ok()
-            .and_then(|c| palette_index(&c))
+            .and_then(|c| vehicle_kinds::palette_index(&c))
             .unwrap_or(2);
         let vm = build(kind, colour);
         std::fs::write(format!("{dir}/tris.bin"), raw(&vm)).unwrap();
@@ -6674,7 +6654,7 @@ mod tests {
             // at rest is the wheel's less half the axle's weight.)
             const DAMPER_RATIO: f64 = 1.016;
             let p = crate::cars::CarKind::Paciosa.params();
-            let car = m7_physics::Car::new(p.clone());
+            let car = crate::sim_car::built(p.clone());
             let rest =
                 car.info().design_loads[2] - 0.5 * p.rear.unsprung_mass() * 9.81;
             let c = &p.rear_coilover;
@@ -6782,7 +6762,7 @@ mod tests {
     fn collider_covers_the_footprint() {
         for kind in VehicleKind::ALL {
             let d = kind.dims();
-            let Shape::Turned { c, half, turn } = obstacle(kind, [10.0, -5.0], 0.3).shape else {
+            let crate::layout::Shape::Turned { c, half, turn } = obstacle(kind, [10.0, -5.0], 0.3).shape else {
                 panic!()
             };
             assert!((2.0 * half[0] - d.x as f64).abs() < 1e-6);

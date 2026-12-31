@@ -3,7 +3,7 @@
 
 use crate::axle::{side_name, Attach, StrutBuilt, UnitLaw};
 use crate::chassis::{quat_derivative, FlexTable, NodeSet, MAX_FLEX, MAX_PICKUPS};
-use crate::driveline::{auto_clutch_fraction, solve_rotation, DiffMount, FinalDrive, Gearbox, LowRange, RotInput, TransferPlace};
+use crate::driveline::{auto_clutch_fraction, solve_rotation, DiffMount, FinalDrive, Forward, Gearbox, LowRange, RotInput, TransferPlace};
 use crate::engine::RPM_TO_RADS;
 use crate::frame::{FrameModel, Tube};
 use crate::integrate::rk4_step;
@@ -15,7 +15,7 @@ use crate::suspension::{
 use crate::soil::{dig_rate, slip_sinkage_factor, wheel_on_soil_near, SoilTyre};
 use crate::terrain::{Flat, Terrain};
 use crate::twist::{PairMotion, TwistPair};
-use crate::tyre::{angle_wrap, TyreInput, TyreParams};
+use crate::tyre::{angle_wrap, Slide, TyreInput, TyreParams};
 use std::sync::Arc;
 use nalgebra::{
     Isometry3, Matrix3, Matrix4, Matrix6, Point3, Quaternion, Rotation3, Translation3, UnitQuaternion, Vector3, Vector4,
@@ -158,9 +158,9 @@ pub struct Telemetry {
     pub grind_rpm: f64,
     pub grind_torque: f64,
     /// Gearbox without synchromesh: grind intensity, dog-tip impacts per second (for
-    /// sound), and the shift assist's last refusal (`ShiftRefusal::code`: 0 none, 1
-    /// over-rev, 2 wrong direction, 3 timeout).
+    /// sound).
     pub grind_rate: f64,
+    /// The gearbox's last refusal (`ShiftRefusal::code`: 0 none and so on).
     pub shift_refusal: i32,
 }
 
@@ -267,15 +267,25 @@ impl SpringInst {
         }
     }
 
-    /// Spring rate of the unit [N/m] (0 for a damper).
-    fn rate(&self, p: &CarParams) -> f64 {
+    /// Spring rate of the unit while it carries `force` [N/m] (0 for a damper).
+    fn rate(&self, p: &CarParams, force: f64) -> f64 {
         match self.law {
-            UnitLaw::CoilOver => p.coilover(self.axle).rate,
+            UnitLaw::CoilOver | UnitLaw::Spring => p.coilover(self.axle).rate_under(force),
             UnitLaw::Damper | UnitLaw::DamperBare | UnitLaw::Stops => 0.0,
             UnitLaw::Leaf { rate, .. } => rate,
-            UnitLaw::Spring => p.coilover(self.axle).rate,
             UnitLaw::Torsion { rate, .. } => rate / self.r0.norm_squared(),
         }
+    }
+
+    /// The free length with which the unit pushes with `force` in the design pose, its perch
+    /// adjustment included.
+    fn trimmed(&self, p: &CarParams, force: f64) -> f64 {
+        let co = p.coilover(self.axle);
+        let free = match self.law {
+            UnitLaw::CoilOver | UnitLaw::Spring => co.length_under(force, self.design_length),
+            _ => self.design_length + force / self.rate(p, force),
+        };
+        free + co.perch_offset
     }
 
     /// A torsion unit at its point `pt` with its pivot at `top` (chassis frame): its
@@ -488,6 +498,7 @@ struct Contact {
     through_face: bool,
 }
 
+#[derive(Clone)]
 struct Model {
     p: CarParams,
     terrain: Arc<dyn Terrain>,
@@ -1104,7 +1115,7 @@ impl Model {
                         // or locked wheel is given none).
                         let wr = spin * tyre.radius;
                         let slip = ((wr.abs() - vx * wr.signum()) / (wr.abs() + tyre.v_low)).clamp(0.0, 1.0) * (wr.abs() / (wr.abs() + tyre.v_low));
-                        let st = SoilTyre { radius: tyre.radius, width: tyre.width, k_radial: tyre.k_radial, tread: tyre.tread_soil };
+                        let st = SoilTyre { radius: tyre.radius, width: tyre.width, k_radial: tyre.k_radial, tread: tyre.tread_soil, speed: vx };
                         let sw = wheel_on_soil_near(&soil, &st, pen, inp.soil_rut[w], x[DUG + w].max(0.0), cache.soil_d[w]);
                         cache.soil_d[w] = sw.deflection;
                         let vt = v_p - n * v_p.dot(&n);
@@ -1172,12 +1183,13 @@ impl Model {
                         // bottomed wheel slides as the body does, steel on that soil.)
                         let mu = match ground.soil {
                             Some(soil) if ct.through_face => soil.steel_mu,
-                            _ => ground.mu_scale,
+                            // (The peak lengthways, as the tables': one share for both ways.)
+                            _ => ground.mu_for(tyre.mux),
                         };
-                        (tyre.transient(&TyreInput { fz, vx, vsx, vsy: vy, gamma, ex: x[EX + w], ey: x[EY + w], mu }), mu)
+                        (tyre.transient(&TyreInput { fz, vx, vsx, vsy: vy, gamma, ex: x[EX + w], ey: x[EY + w], mu, slide: if ground.soil.is_none() { ground.slide } else { Slide::Falls } }), mu)
                     }
                     Some((_, sw)) => {
-                        let ti = TyreInput { fz, vx, vsx, vsy: vy, gamma, ex: x[EX + w], ey: x[EY + w], mu: sw.friction };
+                        let ti = TyreInput { fz, vx, vsx, vsy: vy, gamma, ex: x[EX + w], ey: x[EY + w], mu: sw.friction, slide: Slide::Falls };
                         wt[w].sinkage = sw.sinkage;
                         // Compaction, plus the climb out of a hole the wheel dug while it
                         // rolls on (dug falls back by its excess over the target per
@@ -1452,7 +1464,7 @@ impl Model {
                     let fs = rate * (sp.free_length - len);
                     fs - friction * fs.abs() * ldot / (ldot * ldot + v0 * v0).sqrt()
                 }
-                UnitLaw::Spring => (p.coilover(sp.axle).rate * (sp.free_length - len)).max(0.0),
+                UnitLaw::Spring => p.coilover(sp.axle).spring_force(sp.free_length, len),
                 UnitLaw::Torsion { .. } => unreachable!("handled above"),
             };
             coil_len[i] = len;
@@ -1848,7 +1860,9 @@ impl std::fmt::Display for Fault {
     }
 }
 
-/// The car. `step` is the only mutator of the physical state.
+/// The car. `step` is the only mutator of the physical state. A copy is a car of its own, and goes on exactly as the
+/// one it was copied from (the ground, which no car changes, is shared).
+#[derive(Clone)]
 pub struct Car {
     model: Box<Model>,
     x: State,
@@ -2206,8 +2220,7 @@ impl Car {
             let fs = mat.lu().solve(&rhs).expect("twist-beam static solve");
             for b in 0..2 {
                 let i = sid[b];
-                let co = params.coilover(springs[i].axle);
-                springs[i].free_length = springs[i].design_length + fs[b] / springs[i].rate(&params) + co.perch_offset;
+                springs[i].free_length = springs[i].trimmed(&params, fs[b]);
                 spring_preload[i] = fs[b];
                 // Motion ratio in heave: both wheels together.
                 let tw = m.tw[b][0] + m.tw[b][1];
@@ -2241,8 +2254,7 @@ impl Car {
             let (_, fs) = static_spring_forces(&asm[a], &k, &pts, &dirs, &wrench);
             let tw = asm[a].coordinate_twists(&k);
             for (j, &i) in sids.iter().enumerate() {
-                let co = params.coilover(springs[i].axle);
-                springs[i].free_length = springs[i].design_length + fs[j] / springs[i].rate(&params) + co.perch_offset;
+                springs[i].free_length = springs[i].trimmed(&params, fs[j]);
                 spring_preload[i] = fs[j];
                 // Motion ratio dL/ds for that wheel's heave (beam axle: both coordinates).
                 let mut twist = Vector6::zeros();
@@ -2289,8 +2301,13 @@ impl Car {
         }
         let full_lock_deg = -angles(params.steering.rack_travel * params.steering.rack_per_rad.signum(), 0.0).0;
         let corner_mass = |i: usize, unsprung: f64| design_loads[i] / g - unsprung;
-        let k_wf = springs[0].rate(&params) * motion_ratio[0].powi(2);
-        let k_wr = springs[2].rate(&params) * motion_ratio[2].powi(2);
+        // The axle's: on rubber each side has the rate of its own load, and the mean counts.
+        let wheel_rate = |w: usize| {
+            let at = |w: usize| springs[w].rate(&params, spring_preload[w]) * motion_ratio[w].powi(2);
+            let coil = if w == 0 { &params.front_coilover } else { &params.rear_coilover };
+            if coil.rubber.is_some() { 0.5 * (at(w) + at(w + 1)) } else { at(w) }
+        };
+        let (k_wf, k_wr) = (wheel_rate(0), wheel_rate(2));
         // Unsprung mass per wheel: its assembly's share.
         let unsprung = |w: usize| {
             let a = &asm[wheel_at[w].0];
@@ -2510,6 +2527,7 @@ impl Car {
         self.telemetry = out.tele;
         self.telemetry.time = self.time;
         self.telemetry.gear = self.gearbox.gear;
+        self.telemetry.shift_refusal = self.gearbox.refusal.code();
     }
 
     /// Advance by `dt` seconds (subdivided into steps no longer than `max_step`). A step
@@ -2600,11 +2618,13 @@ impl Car {
                 self.x[Q + i] /= qn;
                 self.x[ANG + i] = angle_wrap(self.x[ANG + i]);
             }
+            let forward = self.output_forward();
             if self.model.p.driveline.crash_box.is_some() {
-                self.step_crash_box(h, c.clutch);
+                self.step_crash_box(h, c.clutch, forward);
             } else {
-                self.gearbox.update(&self.model.p.driveline, h);
+                self.gearbox.update(&self.model.p.driveline, h, forward);
             }
+            self.telemetry.shift_refusal = self.gearbox.refusal.code();
             let dw = self.model.driven_wheels;
             let carrier = 0.5 * (self.x[SPIN + dw[0]] + self.x[SPIN + dw[1]]);
             let w_in = self.engine_ratio(self.gearbox.gear).map(|r| r * carrier).unwrap_or(0.0);
@@ -2615,9 +2635,18 @@ impl Car {
         self.ext_moment = Vector3::zeros();
     }
 
+    fn output_forward(&self) -> Forward {
+        let dw = self.model.driven_wheels;
+        let carrier = 0.5 * (self.x[SPIN + dw[0]] + self.x[SPIN + dw[1]]);
+        let ahead = self.chassis_pose().rotation * Vector3::x();
+        let rolling = self.velocity().dot(&ahead) / self.model.tyre(self.model.wheels[dw[0]].front).radius;
+        let ratio = self.model.p.driveline.final_drive * self.low_range().map_or(1.0, |l| l.ratio);
+        Forward { shaft: carrier * ratio, rolling: rolling * ratio }
+    }
+
     /// A gearbox without synchromesh: its own step (input shaft, dogs, assisted change)
     /// and the angular momentum it exchanges with the engine and the driven wheels.
-    fn step_crash_box(&mut self, h: f64, pedal: f64) {
+    fn step_crash_box(&mut self, h: f64, pedal: f64, forward: Forward) {
         let low = self.low_range().map(|l| l.ratio);
         let p = &self.model.p;
         let dw = self.model.driven_wheels;
@@ -2639,6 +2668,7 @@ impl Car {
             pedal.clamp(0.0, 1.0),
             e.idle_rpm * RPM_TO_RADS,
             e.limiter_rpm * RPM_TO_RADS,
+            forward,
         );
         self.x[ENG] = out.engine_omega;
         for w in dw {
@@ -2648,7 +2678,6 @@ impl Car {
         self.telemetry.grind_rpm = self.gearbox.grind_speed / RPM_TO_RADS;
         self.telemetry.grind_torque = self.gearbox.grind_torque;
         self.telemetry.grind_rate = self.gearbox.grind_rate;
-        self.telemetry.shift_refusal = self.gearbox.refusal.code();
     }
 
     /// The gearbox state (gear, change in progress, input shaft of a box without
@@ -3314,10 +3343,9 @@ impl Car {
             let len = (pt - sp.top(&ppos, &pvel).0).norm();
             let co = p.coilover(sp.axle);
             e += match sp.law {
-                UnitLaw::CoilOver => 0.5 * co.rate * (sp.free_length - len).max(0.0).powi(2),
+                UnitLaw::CoilOver | UnitLaw::Spring => co.spring_energy(sp.free_length, len),
                 UnitLaw::Damper | UnitLaw::DamperBare | UnitLaw::Stops => 0.0,
                 UnitLaw::Leaf { rate, .. } => 0.5 * rate * (sp.free_length - len).powi(2),
-                UnitLaw::Spring => 0.5 * co.rate * (sp.free_length - len).max(0.0).powi(2),
                 UnitLaw::Torsion { .. } => 0.0,
             };
             match sp.law {

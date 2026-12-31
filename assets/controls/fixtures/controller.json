@@ -1,59 +1,27 @@
 {
   "format": 2,
-  "revision": 1,
+  "revision": 2,
   "kind": "controller",
   "name": "Controller",
   "settings": {
-    "stick": {
-      "full_stick_corner": 1.2,
-      "slip_allowance": 6,
-      "allowance_whole_to": 100.8,
-      "fast_allowance": 2.5,
-      "fast_allowance_at": 169.2,
-      "top_allowance": 2,
-      "top_allowance_from": 199.8,
-      "slide_front_slip": 9,
-      "follow_rate": 12,
-      "follow_slows_from": 59.4,
-      "follow_slows_sharpness": 2.5,
-      "fastest_turn": 10,
-      "hand_speed": 800
-    },
-    "slide": {
-      "begins_at": 4,
-      "whole_at": 8,
-      "catch": 4,
-      "catch_from": 90,
-      "catch_whole_at": 180,
-      "help_from": 7.2,
-      "help_whole_over": 10.8,
-      "counts_from": 7.2
-    },
-    "flick": {
-      "edge": 0.85,
-      "starts_at": 10,
-      "ends_after": 0.03,
-      "smoothing": 0.02,
-      "ends_within": 0.002,
-      "turn_in_speed": 2.2,
-      "turn_in_halves_at": 36,
-      "return_speed": 3.5,
-      "return_halves_at": 90,
-      "reach_halves_at": 50.4,
-      "least_reach": 0.18,
-      "parking_lock_halves_at": 14.4
+    "steering": {
+      "starts_at": 5,
+      "curve": 31,
+      "curve_aids": 44,
+      "most": 100,
+      "up_to": 0,
+      "least": 30,
+      "from": 100
     },
     "throttle": {
-      "press_speed": 30,
-      "release_speed": 40
+      "starts_at": 5,
+      "curve": 26,
+      "max": 100
     },
     "brake": {
-      "press_speed": 20,
-      "release_speed": 20
-    },
-    "handbrake": {
-      "pull_speed": 10,
-      "release_speed": 10
+      "starts_at": 5,
+      "curve": 30,
+      "max": 100
     }
   }
 }

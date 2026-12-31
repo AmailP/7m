@@ -9,7 +9,7 @@ what the help has no room for. Building, testing and the developer tools are in
 
 ## Choosing a car
 
-Twelve cars can be driven:
+Sixteen cars can be driven:
 
 - **la Scheggia**, the roadster (barchetta; the default): a light open-wheeler with a spaceframe, a 2.0 l (or
   1.6 l) twin-cam, five gears, rear drive with a limited-slip differential;
@@ -35,7 +35,7 @@ Twelve cars can be driven:
   double wishbones in front, unassisted steering with 4 turns lock to lock, 185/70 R13
   tyres. Left-hand drive. It corners at about 0.8 g, rolls about 5.7 degrees per g and
   tops out at about 176 km/h.
-- **la Berta**: a forward-control minibus of the mid 1960s with a row of side windows, 4.28 m
+- **la Berta** (pulmino): a forward-control minibus of the mid 1960s with a row of side windows, 4.28 m
   long and 1.94 m high, about 1150 kg with its driver, an air-cooled 1.5 litre flat four
   of 44 PS behind the rear axle, four gears, swing half-axles with reduction gears in the
   hubs, torsion bars all round, drum brakes, 7.00-14 cross-ply tyres, 2.8 turns lock to
@@ -49,7 +49,7 @@ Twelve cars can be driven:
   overhead-camshaft four of 67 PS, four gears, front drive, struts all round and one leaf spring across the back,
   unassisted steering, 145 R13 tyres. Left-hand drive. It tops out at about 158 km/h, corners at about 0.8 g and rolls about
   5 degrees per g.
-- **la Scatoletta**, the box-shaped small hatchback: a plain three-door of 1980, about 740 kg with its driver, a 903 cc pushrod four
+- **la Scatoletta** (utilitaria), the box-shaped small hatchback: a plain three-door of 1980, about 740 kg with its driver, a 903 cc pushrod four
   of 45 PS, four gears, front drive, a rigid rear axle on leaf springs, no anti-roll bars, brakes and steering
   without assistance, 135 R13 tyres. Left-hand drive. It tops out at about 141 km/h, corners at about 0.8 g and rolls about 7
   degrees per g.
@@ -64,8 +64,24 @@ Twelve cars can be driven:
   turbocharger in front, clutch in front and five gears at the rear axle, rear drive through an open differential, struts in front,
   semi-trailing arms on torsion bars behind, discs all round, assisted steering, 205/55 and 225/50 R16 tyres. Left-hand drive. It
   tops out at about 255 km/h, corners at about 0.84 g and rolls about 4 degrees per g (see [Il Soffione](#il-soffione)).
+- **la Visiera** (berlinetta), the short wedge coupé: a two-seater of 1974, 3.7 m long and about 1105 kg with its driver, a 2.4 litre V6 of
+  190 PS across the car behind the seats, five gears, rear drive with a limited-slip differential, double wishbones in front and
+  struts behind, discs all round without a servo, 205/70 R14 tyres. Left-hand drive. It tops out at about 242 km/h, corners at about 0.83 g
+  and rolls about 4 degrees per g.
+- **la Tozza**, the short wide hatchback: a two-seater of 1980, about 1045 kg with her driver, a turbocharged 1.4 litre four of 160 PS
+  behind the seats, five gears, rear drive through an open differential, wishbones all round, discs all round, 190/55 R340 tyres in front and
+  220/55 R365 behind. Left-hand drive. She tops out at about 211 km/h, corners at about 0.88 g and rolls about 3.6 degrees per g
+  (see [La Tozza](#la-tozza)).
+- **la Briciola** (utilitaria sport), the smallest: a square two-door saloon of 1964, 3.05 m long and about 715 kg with its driver, a 1275 cc pushrod four of
+  76 bhp across the front, four gears, front drive, rubber cones for springs and no anti-roll bars, front discs and rear drums with a
+  servo, 145 R10 tyres. Left-hand drive. It tops out at about 164 km/h, corners at about 0.74 g and rolls about 9 degrees per g.
+- **la Cassapanca** (familiare), the long square estate: a five-door of 1987, 4.84 m long and about 1450 kg with its driver, a 2.3 litre four of
+  115 PS, five gears, rear drive, struts in front, a live axle on trailing arms, coils and a Panhard rod behind, discs all round,
+  assisted steering, 185 R14 tyres. Left-hand drive. It tops out at about 179 km/h, corners at about 0.7 g and rolls about
+  11 degrees per g.
 
-La Lepre, la Scatoletta, la Zeppa and la Codamozza have a chapter together: [four cars](#la-lepre-la-scatoletta-la-zeppa-and-la-codamozza).
+La Lepre, la Scatoletta, la Zeppa and la Codamozza have a chapter together, [four cars](#la-lepre-la-scatoletta-la-zeppa-and-la-codamozza), and the cars
+after il Soffione [another](#the-newest-cars).
 
 Every car has its driver, who holds the wheel and turns it with you: in overalls and a helmet
 in la Scheggia and la Peperina, in a suit in the others. In the cockpit view you see the arms
@@ -75,10 +91,10 @@ and hold there beyond, while the rim slides through them. Parked cars are empty.
 Change car with O (the next car; remappable, **next car** in the Keyboard tab), with the
 **Car** row at the top of the drawer's **Engine & setups** tab, or for one run with
 `7m --car NAME`: `scheggia`, `camoscio`, `piera`, `peperina`, `paciosa`, `berta`, `gipippa`, `lepre`,
-`scatoletta`, `zeppa`, `codamozza` or `soffione` (the web build:
+`scatoletta`, `zeppa`, `codamozza`, `soffione`, `visiera`, `tozza`, `briciola` or `cassapanca` (the web build:
 `?car=NAME`).
 O goes la Scheggia, il Camoscio, la Piera, la Peperina, la Paciosa, la Berta, la Gipippa, la Lepre, la Scatoletta, la Zeppa,
-la Codamozza, il Soffione, and round.
+la Codamozza, il Soffione, la Visiera, la Tozza, la Cassapanca, la Briciola, and round.
 The new car takes the old one's place: where it stood, facing the same way, stopped, on
 its default setup, set down on the ground there (on a road scene and in the places
 outside the lot from a little higher, so no wheel starts below a slope or a bump; on a
@@ -96,9 +112,9 @@ it at the start.
 
 What follows the car: the dials (il Camoscio's speedometer reads to 160 km/h, its rev
 counter to 7000 rpm, red from 5700), the engine note, the cameras (a taller chase view;
-the cockpit view from the left-hand seat), the steering (the keyboard and stick ask for the
-same road-wheel angles; the hands' 800 deg/s of steering wheel is the same, so il
-Camoscio's slower rack takes longer from lock to lock), the setup drawer's rows and its
+the cockpit view from the left-hand seat), the steering (the keyboard asks for the
+same road-wheel angles, the stick for what each car can use; the hands turn the steering wheel as fast,
+so il Camoscio's slower rack takes longer from lock to lock), the setup drawer's rows and its
 setups, and what it touches walls and cones with: its body and wheels as they are drawn.
 
 La Piera's HUD speedometer reads to 120 km/h and its rev counter to 6000 rpm, red
@@ -152,10 +168,11 @@ for you, as a competent driver would. It takes its time: a change up lasts betwe
 and two seconds, during which the car coasts, so change before the hill, not on it. The
 top of the HUD shows the change while it lasts, stage by stage with the time so far
 (**SHIFT 1 > 2: clutch out in neutral, revs falling  1.2 s**). A second press while it
-works is ignored. A change that cannot be made is refused and the HUD says why for a
+works is ignored, but for reverse: there a press up takes you back to neutral, and another press down
+tries again. A change that cannot be made is refused and the HUD says why for a
 couple of seconds: **SHIFT REFUSED: that gear would over-rev the engine at this speed**
-(second to first at 30 km/h, say), or that the car is rolling the other way (reverse
-while moving forwards). Slow down and ask again.
+(second to first at 30 km/h, say), or that the car is rolling the other way (first
+while moving backwards). Slow down and ask again.
 
 **By hand** (the **Car** row's *Gear changes: by hand*, or `--no-shift-assist`): the
 lever does only what you do. A press of a shift key pulls the lever out of gear and
@@ -505,6 +522,58 @@ he stays straight. The handbrake is a weak one: in a straight line it may lock o
 bars, brake balance, the gears and the final drive. The setup **sport** comes with him: stiffer springs and front bar, for smooth roads. The ones you save live
 in a `soffione` folder inside the setups folder.
 
+### The newest cars
+
+As with the four above: L changes the engine, **Tyres** and **Paint** are in the **Car** row, and `--engine`, `--tyres` and `--paint` choose for
+one run. The first of each is the car as it comes:
+
+| | Engines | Tyres | Paints |
+|---|---|---|---|
+| la Visiera | `190`, 190 PS; `240`, 240 PS, the rally tune | `70`; `50` (205/50 R15 in front, 225/50 R15 behind) | `orange_red`, `light_blue`, `yellow`, `white`, `light_green`, `dark_blue` |
+| la Briciola | `1275`, 76 bhp; `1071`, 70 bhp; `970`, 65 bhp | `145`; `165` (165/70 R10) | `deep_red`, `dark_green`, `pale_blue`, `cream`, `pale_yellow`, `smoke_grey` |
+| la Cassapanca | `2.3`, 115 PS; `2.3hc`, 131 PS | `185`; `70` (185/70 R14) | `dark_red`, `bright_red`, `dark_green`, `mid_blue`, `grey_blue`, `silver`, `beige`, `white` |
+
+| | 0 to 100 km/h | Top speed |
+|---|---|---|
+| la Visiera 190 / 240 | 6.9 / 6.3 s | 242 / 263 km/h |
+| la Briciola 1275 / 1071 / 970 | 11.1 / 12.6 / 13.8 s | 164 / 162 / 155 km/h |
+| la Cassapanca 2.3 / 2.3hc | 12.8 / 12.1 s | 179 / 187 km/h |
+
+**La Visiera** has 61 % of her weight on the rear wheels and her engine close to the middle: she answers the steering wheel at once. In a
+bend she turns in a little more as you go faster, so she needs small, smooth movements at speed. Lift off in
+a fast bend and her tail comes round, slowly at first: steer against it at once, for after half a second it is mostly too late. Above 230 km/h a hard jerk of the
+wheel spins her. In a stop her front wheels lock first. Her setup, **highway**, has the longer final drive.
+
+**La Briciola** has a wheel at each corner and little weight to move. She drives her front wheels and runs a little wide when you ask too
+much. Her springs are cones of rubber that stiffen as they are loaded, so she rides alike with one aboard or four; the drawer has a row
+for each cone's rate. Her setup, **hills**, has the shorter final drive.
+
+**La Cassapanca** leans more than any other but la Gipippa, and takes her time. In a hard stop her front wheels lock
+first: ease the pedal when you need to steer. Her handbrake holds her on a hill and does not lock the rear wheels
+in a straight line. She is fastest in fourth; fifth is for quiet roads. Her setup, **highway**, has firmer tyres.
+
+### La Tozza
+
+Two engines, two sets of tyres and three paints. The **Car** row has **Tyres** and **Paint**, L (the engine key) changes the engine, and
+all three choices are remembered in `car.json`. For one run there are `--engine`, `--tyres` and `--paint`.
+
+| Engine | 0 to 100 km/h | Top speed |
+|---|---|---|
+| `160`, 160 PS, as she comes | 8.3 s | 211 km/h |
+| `185`, the tuning kit's 185 PS | 7.8 s | 213 km/h |
+
+Tyres: `road`, her own metric ones, or `semi`, the semi-slicks of the time. Paints: `garnet_red`, `lake_blue`, `pearl_white`.
+
+**The turbocharger** works as [il Soffione's](#il-soffione) does, on a much smaller engine: below 2250 rpm there is little push to wait for, at
+3000 it takes about two seconds to come, at 5000 0.7 s. Keep her above 3500.
+
+**Driving her.** Six tenths of her weight are on the rear wheels. In a hard stop on a straight the front wheels lock first. In a fast bend stay off the brake: a light touch on
+the pedal, held while she slows, can bring the tail round.
+
+**Setup.** Tyre pressures (1.5 bar in front, 2.0 behind; they change how stiff the tyre is as a spring, and nothing else), springs, dampers, both
+anti-roll bars, brake balance, the gears and the final drive. The setup **kit** comes with her: the 185 PS engine on the semi-slicks. The ones
+you save live in a `tozza` folder inside the setups folder.
+
 ### The 4x4 lever
 
 Il Camoscio drives its front wheels. X or J (the car's own control, remappable,
@@ -580,9 +649,20 @@ there) and down when released.
 Off the asphalt the ground can give way. Beach sand, scrub, woodland, orchards, vineyards and
 wetland are soil: the tyres sink in (you can see the wheels go down into it), the soil
 ahead of them slows the car as if the brakes were dragging, and grip builds up gently
-with wheelspin instead of peaking as it does on tarmac. Grass, bare earth and dirt
-tracks are firm ground: the grip peaks and falls off as on the road, at a little over
-half of it (0.55 of the tarmac's). Gravel, shingle, verges and rock stay firm and
+with wheelspin instead of peaking as it does on tarmac.
+
+Gravel, verges and dry grass are firm ground, each with less grip than the one before:
+
+- **A hard track** (a gravel or dirt road, the training yard, the Scrub Loop) holds a little over three quarters of what
+  tarmac does (0.78). It is the best ground off the road: a stop with the wheels locked takes about 16 m from 50 km/h.
+- **A verge** holds a little less (0.72), **loose gravel** and shingle less again (0.66, locked).
+  On loose gravel a locked wheel ploughs the stones up before it and stops the car a little sooner than a wheel that
+  still turns.
+- **Dry grass** and bare earth hold half of what tarmac does (0.50): the same stop takes about 25 m, and bends
+  want to be taken much slower.
+
+On all of them the tyres give no sudden break-away in a slide: the side grip rises to its top and stays there. Sticky tyres are no help:
+a tyre counts at most as a good road tyre, so la Scheggia and la Peperina on slicks lose most of their lead. Rock is firm and
 slippery as well.
 
 Wheelspin digs: a wheel spinning in soft sand digs itself a hole up to four times its
@@ -594,16 +674,16 @@ centimetre a second, so use the brakes.
 
 What a car manages follows from its own tyres, weight and drive: narrow tyres under a
 heavy corner sink deepest, wide light ones float; la Gipippa on her big tyres gets
-furthest, then il Camoscio, both with the lever in. On soft dry sand only those two get along, with a light
-foot, up gentle slopes too; with her lever out la Gipippa makes about ten metres, la Piera crawls a few,
-the other cars (la Paciosa too) bog down.
-That is the deep sand of the off-road area's strip and ramps. A beach is easier: about 3 cm of loose
+furthest, then il Camoscio, both with the lever in. On deep soft sand only those two get along well, up gentle slopes too, with a light
+foot; la Piera, la Berta and la Gipippa with her lever out get some way, the other cars bog down after a few metres.
+That is the deep sand of the off-road area's strip and ramps. A beach is easier: about 5 cm of loose
 sand over firm, damp sand. The tyres go through the loose sand and stand on the firm: every car pulls away, gets
-going again after spinning its wheels, and climbs a gentle slope. There, give it gas: with a light foot most cars
-do not get up a 10 % slope. It is still slippery sand: grip in bends is
-low and stops are long. La Peperina's slicks have no grooves to
-bite with: off the road it is the worst of the cars, and on its road tyres (the drawer's
-**Tyres**) it does about as well as il Camoscio with the lever out. In deep mud every car bogs down and can settle on its floor. With the
+going again after spinning its wheels, and climbs a gentle slope; up a 10 % slope la Scheggia hardly moves. Sand drags,
+and more the faster you go, because the tyres throw it aside: at 60 km/h it slows you by about a third of
+a g, at walking pace by a tenth. Grip in bends is low, about half of what a road tyre holds on tarmac or less, but locked wheels dig in and stop the
+car about as soon as on a hard track. La Peperina's slicks have no grooves to
+bite with: on deep sand she is the worst of the cars, and does better on her road tyres (the drawer's
+**Tyres**). In deep mud every car bogs down and can settle on its floor. With the
 4x4 lever out, a wheel in the mud spins while the one on firm ground stands still: put
 the lever in.
 
@@ -715,12 +795,13 @@ They are not tuned: a better line, more or less speed, or the lever change the o
 `mud-pit`, `deep-mud`): eight flat strips 75 m long and 15 m wide, to brake, corner and
 pull away on each ground. The grass is a sandy loam, the mud pit 15 cm of mud on a firm
 bottom, the deep mud has no bottom. Every car gets across the grass, the wet sand and the
-clay (la Peperina on slicks stops in the clay after about 35 m). Dry sand is the
-test: from rest only a 4x4 with the lever in gets going (the soil tables, in ten seconds: la Gipippa 58 m,
-il Camoscio 33 m; la Gipippa with the lever out 9.5 m, la Piera 6 m, the minibus 4 m, la Lepre 2.6 m, the others under 2 m); with the short run-up from the yard la
-Scheggia, la Piera, the minibus and the 4x4 with the lever in get across, the 4x4 with the lever
-out bogs down after about 25 m, la Paciosa after about 14 m, la Peperina at once. Of the six cars driven over it, the mud pit lets only the 4x4
-with the lever in through, its floor dragging (the minibus gets furthest of the others, about 12 m); in the deep mud every car sinks onto its
+clay. Dry sand is the
+test: from rest only a 4x4 with the lever in gets going well (the soil tables, in ten seconds: la Gipippa 55 m,
+il Camoscio 32 m; la Visiera 21 m, la Piera 16 m, la Berta and la Gipippa with the lever out 11 m, the others 8 m or less, la Peperina on slicks
+half a metre); with the short run-up from the yard most
+cars get across, but il Camoscio with the lever out bogs down after about 67 m, la Paciosa after 37 m, la Codamozza after 33 m, la Briciola after 23 m and
+la Peperina on slicks after 14 m. The mud pit lets only the 4x4s
+with the lever in through, il Camoscio with his floor dragging (la Gipippa with the lever out and la Berta get furthest of the others, 30 and 27 m); in the deep mud every car sinks onto its
 floor within a few metres.
 
 **Slope ramps** (`ramp-10` to `ramp-50`, `sand-10` to `sand-30`, `loam-10` to
@@ -731,11 +812,10 @@ Long enough to stop half way up and start again: on the 20 % ramp every car hold
 brake and restarts rolling back less than 10 cm. On concrete every car climbs 10 to 30 %;
 at 40 % the 4x4 with the lever out and la Piera stop part way up (la Scheggia and
 la Paciosa get up touching their floors, la Peperina and the minibus get up); at 50 % only la Scheggia, the minibus
-(its engine's weight is on the driven wheels) and the 4x4 with the lever in get up. On dry sand only a 4x4 with the lever in
-climbs 10 % (the soil tables, from rest: il Camoscio 10 %, la Gipippa 20 %); nothing climbs 30 %. On the loam the
-4x4 with the lever in climbs all three with a run-up (25 % from rest in the soil tables),
-the other cars only 10 %, la Scheggia not even that. La Gipippa climbs 30 % of loam from rest with the lever in,
-10 % with it out (the soil tables).
+(its engine's weight is on the driven wheels), il Soffione, la Visiera, la Gipippa and the 4x4 with the lever in get up. With a run-up, il Camoscio with the lever in, la Gipippa and la Visiera
+get up 10 % of dry sand, and la Gipippa with the lever in up 20 % (from rest, in the soil tables: il Camoscio 15 %, la Gipippa a little
+way up 25 % before she stops); nothing climbs 30 %. Every car climbs 10 % of loam; the 4x4s, la Piera, la Berta, la Visiera and la Scheggia
+20 %, but il Camoscio only with the lever in; at 30 % only the 4x4s with the lever in get up.
 
 **Side slopes** (`camber-15`, `camber-25`): 8 m wide, leaning across at 15 and 25 %,
 twisting in and out over 10 m. Every car crosses both; at 25 % most lift a wheel and la
@@ -744,13 +824,12 @@ Scheggia and la Paciosa touch their floors.
 **Axle twister** (`twister`): humps and holes 20 cm high and deep, 2.4 m apart along the
 lane and 1.4 m across it, so one wheel of each axle is on a hump while the other is in a
 hole and the car twists diagonally. It lifts a wheel on every car. At a crawl (5.4 km/h)
-the 4x4 with the lever out, la Peperina, la Paciosa and la Berta stop with a driven wheel
+the 4x4 with the lever out, la Peperina, la Paciosa, la Berta, la Lepre, la Zeppa, la Codamozza, il Soffione and la Briciola stop with a driven wheel
 spinning in the air (an open differential sends the drive to the wheel that is free): on
 the 4x4, put the lever in. A little faster they roll through. La Gipippa gets through with the lever in or out.
 
-**Ruts** (`ruts`): two grooves 20 cm deep, 1.44 m apart, in wet loam. The 4x4 and the minibus get
-through, their floors brushing the crown between the ruts; the lower cars beach on the
-crown and stop.
+**Ruts** (`ruts`): two grooves 20 cm deep, 1.44 m apart, in wet loam. La Scheggia, la Peperina, la Piera, il Soffione, la Visiera and la Briciola beach on the
+crown between the ruts and stop; the other cars get through, most with their floors brushing it.
 
 **Steps** (`step-15`, `step-25`): a square step up of 15 or 25 cm, 8 m of flat, a step
 down. Every car gets up both; on the 25 cm step every car but the minibus and the 4x4 with the lever in
@@ -782,10 +861,8 @@ two posts. `--at circuit` starts 15 m before the start line, `--at circuit-STATI
 The track is packed gravel, 7 to 9 m wide (the widest on the home straight and in the
 bowl), its edges wandering a little, every bend laid in towards its inside (at most 5 %).
 It runs in shallow cuts and on low fills through the land, which rises and falls round
-it. Off the track the land is loose gravel and soil, 5 cm over a firm bed. A wheel that
-spins there digs in: to pull away on the land, feed in a light throttle (la Scheggia
-moves off on 15 % of the pedal and not on a quarter); on more, the car stands still
-digging.
+it. Off the track the land is loose gravel and soil, 3 cm over a firm bed: a wheel that
+spins there digs in, down to the bed.
 
 1. **Start / finish** on the home straight, running south past the gate, with the
    spectators' bank (1.8 m high) on its left, a wooden rail along its top and a small
@@ -814,24 +891,18 @@ and 2.5 m across at the base, about a metre out from the edge, as a grader leave
 beside a dirt track. On the outside of the tighter bends (under 45 m radius) the windrow
 grows into a berm, 60 cm high on a 6 m base at 24 m radius and tighter, its face packed
 hard. Running off over a windrow costs time and rarely traps a car: run off at 29 km/h,
-turned 20 or 45° off the way, every car gets across in 2.5 to 4.8 s, but for one case:
-la Peperina on slicks at 20° was turned back by the windrow, slid across the track
-and stopped astride the windrow on the other side. Coming back from the land, from rest
-with a run-up of about 25 m, every car gets back over, square on or at 45°; low cars
+turned 20 or 45° off the way, every car gets across in 2.5 to 4.8 s. Coming back from the land, from rest
+with a run-up of about 25 m, every car gets back over, square on or at 45°, on a quarter of the pedal or more; low cars
 scrape their floor on the crest. How it goes depends on the place: the windrows' height
-wanders (about 15 to 39 cm as the ground has them), and so does the land's loose layer,
-on which a spinning wheel digs in: on one stretch several cars only got back at an angle
-on a light throttle. Left astride a windrow, its floor on the crest, the 4x4 (either
-lever), la Piera and la Scheggia drove off where it was tried (la Scheggia in
-27 s), la Lepre and la Scatoletta (4 s), and la Gipippa with the lever in (3 s); la Peperina on either tyres, la Paciosa,
-the minibus, la Gipippa with the lever out, la Zeppa and la Codamozza stayed beached. On a
-slightly lower stretch la Peperina on road tyres got off and la Scheggia did not.
+wanders (about 15 to 39 cm as the ground has them). Left astride a windrow, the floor on its crest, most cars drove off
+within 5 s where it was tried, la Berta in 10 s, la Gipippa with the lever out and il Soffione in 28 s, la Briciola in 33 s; la Peperina on slicks, la Paciosa,
+la Zeppa, la Visiera and la Cassapanca stayed beached.
 The windrows have no gaps: R brings a car back onto the way it left (5 s with the clock
 running).
 
 Cutting across the land does not pay: from every leg of the lap to every other leg
-within 80 m of it, il Camoscio with the lever in driving straight across either got stuck
-on the land or a windrow, or missed a station whole (no time).
+within 80 m of it, il Camoscio with the lever in driving straight across got stuck
+on the land, took longer, or missed a station whole (no time).
 
 **What is solid.** The start/finish posts, every tree's trunk and every rock stop a car,
 and so do the spectators' rail and the marshals' hut. The bushes are soft: a car drives
@@ -856,26 +927,30 @@ slows at 1.5 m/s², and takes 18 km/h through the ford and the ruts, 22 km/h ove
 whoops and 25 km/h on the bowl's sand. Every car gets round at that pace with no station
 missed and no penalty, never off the way and with its floor never touching, but for la Zeppa, whose low front apron
 brushes the ground once. Into the
-bowl's sand at 43 km/h every car slides 4 to 5.5 m wide onto the berm and comes back off
-it; at 36 km/h none goes more than 2.3 m off its line. The Trial was driven at 22 km/h
+bowl's sand at 50 km/h the cars slide 5 to 6.5 m wide onto the berm and come back off
+it (la Piera, who does not reach that speed there, stays within 4 m); at 36 km/h none goes more than 2 m off its line. The Trial was driven at 22 km/h
 into the bog and up the climb:
 
 | Car | Careful lap | The Trial | Round the carousel |
 | --- | --- | --- | --- |
-| il Camoscio, lever in | 2:27.8 | 28.9 s | 19.9 s |
-| il Camoscio, lever out | 2:30.3 | 33.4 s | 19.9 s |
-| la Scheggia | 2:27.4 | stuck in the bog | 19.8 s |
-| la Piera | 2:34.9 | stops on the climb | 20.6 s |
-| la Peperina, slicks | 2:25.6 | stuck in the bog | 19.8 s |
-| la Peperina, road tyres | 2:26.5 | 28.1 s, its floor scraping over the top | 19.9 s |
-| la Paciosa | 2:27.7 | stops on the climb | 19.9 s |
-| minibus | 2:30.6 | 30.8 s | 20.2 s |
-| la Gipippa, lever in | 2:26.0 | 28.0 s | 19.9 s |
-| la Gipippa, lever out | 2:27.6 | 28.2 s | 20.0 s |
-| la Lepre | 2:27.1 | 28.6 s | 19.9 s |
-| la Scatoletta | 2:28.3 | 29.2 s | 19.9 s |
-| la Zeppa | 2:26.8 | 28.3 s | 19.9 s |
-| la Codamozza | 2:27.9 | 29.1 s | 19.9 s |
+| il Camoscio, lever in | 2:28.5 | 28.8 s | 19.9 s |
+| il Camoscio, lever out | 2:30.4 | 30.8 s | 19.9 s |
+| la Scheggia | 2:29.5 | stuck in the bog | 19.8 s |
+| la Piera | 2:37.4 | stops on the climb | 20.6 s |
+| la Peperina, slicks | 2:27.0 | 30.8 s | 19.8 s |
+| la Peperina, road tyres | 2:25.9 | 28.1 s | 19.8 s |
+| la Paciosa | 2:27.4 | 28.4 s | 19.9 s |
+| la Berta | 2:29.5 | 29.3 s | 20.0 s |
+| la Gipippa, lever in | 2:25.9 | 28.0 s | 19.9 s |
+| la Gipippa, lever out | 2:26.7 | 28.2 s | 19.9 s |
+| la Lepre | 2:27.1 | 28.0 s | 19.9 s |
+| la Scatoletta | 2:29.0 | 28.7 s | 19.9 s |
+| la Zeppa | 2:25.8 | 27.8 s | 19.9 s |
+| la Codamozza | 2:27.7 | 28.3 s | 19.9 s |
+| il Soffione | 2:25.7 | 27.8 s | 19.8 s |
+| la Visiera | 2:25.2 | 27.7 s | 19.8 s |
+| la Briciola | 2:27.6 | 28.6 s | 19.9 s |
+| la Cassapanca | 2:26.6 | 27.5 s | 20.0 s |
 
 (The Trial's and the carousel's times run from where the Trial leaves the lap to where it
 is back on it.)
@@ -1750,7 +1825,10 @@ The default keys (by their place on the keyboard; the letters are those of a US 
 | minimap near / wide / off | U |
 | screenshot with notes | I (F12 too) |
 
-Shifting down goes on past first: neutral, then reverse.
+Shifting down goes on past first: neutral, then reverse. Reverse goes in only when the car stands, or nearly so (under about 1 km/h; la
+Piera a little over). A press just before that is not lost: the lever is pushed for 0.4 s, and reverse goes in if the car is slow enough
+by then. Else you are left in neutral, locked wheels or not, and the top of the HUD says
+**REVERSE REFUSED: still rolling forward** (or that the wheels are still turning, when only they do). Stop, then press again.
 
 Fixed, whatever the layout: H and F1 (help), Tab (setup drawer), F2 (Controller tab), F3
 (telemetry), F11 (full screen), F12 (screenshot), Cmd-C or Ctrl-C (copy), Esc (see below). While replaying,
@@ -1875,19 +1953,19 @@ so with the line and the game's figures and keys are used; the next save keeps a
 The runs that only take pictures or measure use the game's figures and keys, and the self-test a fixed set of its own.
 
 The gamepad, the wheel and the driving aids have figures of the same kind, each in a file and a
-group of its own: [the gamepad's feel](#the-gamepads-feel), [the wheel's](#the-wheels-feel) and
+group of its own: [the gamepad's page](#the-gamepads-page), [the wheel's](#the-wheels-feel) and
 [the driving aids'](#the-driving-aids-figures). They are changed, saved, reset and read as the
 keyboard's are. Each file is read, and refused, on its own: a mistake in one leaves the others in
-use. The handbrake moves by the file of the device that gives the pedals at that moment: the
-gamepad's or the wheel's while it does, the keyboard's while a pedal key is held or nothing else
+use. The handbrake moves at the speed of the device that gives the pedals at that moment: the
+gamepad's own or the wheel's file's while it does, the keyboard's while a pedal key is held or nothing else
 gives the pedals.
 
 #### The driving aids' figures
 
 With aids on (T) the throttle key backs off when the driven wheels spin: the key only, a
 gamepad's trigger and a wheel's pedal give the throttle you ask for. How it does is yours, not a
-device's: the group **Driving aids** is at the top of the drawer's Controller tab, under
-**Player**; open it, then **Traction aid (throttle key)**. The figures are saved
+device's: the group **Driving aids** is in the drawer's Controller tab, under
+**Player**, below the devices; open it, then **Traction aid (throttle key)**. The figures are saved
 in `aids.json` in the folder `controls` beside `controls.json`. The aid sets the most throttle you
 get, brings that down while the wheels spin and gives it back when they grip.
 
@@ -1902,143 +1980,88 @@ get, brings that down while the wheels spin and gives it back when they grip.
 
 ### Gamepad
 
-The stick and both triggers have a progressive response by default: half travel gives
-about a quarter (24 %), three quarters about half (51 %), and the full value comes only at
-the end of the travel. That holds with aids on or off. Each of steering, throttle and brake
-can be changed in the Controller tab (F2), **Response**, like the curves tool of a photo
-editor: **max** is the output at full travel (0.10 to 1.00; on the stick it limits the
-request, so with aids on the largest road-wheel angle asked for at that speed, with aids off the lock) and
-**curve** the shape, from 0 (linear) through 0.50 (the default) to 1 (strongly
-progressive). A small plot shows the curve against the straight line, with a dot at the
-current stick or trigger position, and the read-out gives the output at half and three
-quarters of the travel. The output is `max x ((1 + k)^x - 1) / k` with `k = 100^curve - 1`
-(x the travel 0..1, steering mirrored about the centre):
+The stick and the triggers go by what the car can do. **T** switches the driving aids. In both
+ways a movement around the middle of the stick is finer than one near its end, and the hands take
+0.23 s for half a turn of the steering wheel: that is the only delay between the stick and the
+wheels. Let go, and the wheels come back straight.
 
-| curve | k | half travel | three quarters |
-| --- | --- | --- | --- |
-| 0 | 0 | 50 % | 75 % |
-| 0.25 | 2.2 | 36 % | 63 % |
-| 0.50 | 9 | 24 % | 51 % |
-| 0.75 | 31 | 15 % | 40 % |
-| 1 | 99 | 9 % | 31 % |
+**With aids on the stick goes by the grip.** The whole stick turns the wheels as far as the car
+needs to corner as hard as it can at the speed driven, so it is full lock when parking and less and
+less the faster you go. Half the stick gives 44 % of that. Each car has its own best cornering, worked out from its
+weights, its tyres and its setup for dry asphalt. Hold the whole stick for long and the tail goes first in
+two of them: la Berta slides, la Gipippa turns right round. Give them less of it. Three push wide with the front and stay under
+their best, which the game puts too high for them: il Soffione, la Cassapanca and la Briciola corner with 0.7 to 0.8 g, about
+a tenth to a fifth less than with the wheels turned further.
 
-The keyboard is not affected. **reset to defaults** brings the controller back to curve
-0.50 and max 1.00.
+**With aids off the stick goes by the speed.** The whole stick is full lock at a standstill and 35 % of
+it at the car's own top speed, in a straight line in between: a mark to steer by, not a limit on what the tyres can
+do. Half the stick gives 15 % of the whole one's.
 
-With aids on (T) the stick is a steering angle, like hands on a wheel: centred holds the
-front wheels straight, and full stick is a little more wheel than the car can use at the
-current speed: the road-wheel angle for a 1.2 g corner plus 6 deg for the tyres' slip up to
-100 km/h, the 6 falling to 2.5 at 170 km/h and 2 at 200 so that a full-stick flick does not
-set the car swinging (full lock up to about 25 km/h, 11 deg at 60 km/h, 8 at 100, 6 at 130,
-3 at 170; just past the grip peak up to about 110 km/h, short of it above), reached in about
-0.1 s. Hands off, the car therefore runs straight and its
-front axle keeps damping its yaw. Two things change that, both what a driver's hands do:
+**In a slide you do the countersteering**, with aids on or off. Against the slide the whole stick
+turns the wheels further by the angle the tail is out, up to full lock, so there is always enough.
 
-- When the tail slides (rear slip angle past 4 deg, fully from 8 deg) the hands go light
-  and the caster turns the wheels towards the front axle's path: opposite lock by itself.
-  The stick then sets how far the front tyres point away from that path (their slip
-  angle; full stick is 9 deg into the turn), so a held stick still asks for a corner or a
-  drift angle at any slip. The extra lock for this is always there (the limit grows by
-  the tail's slip angle when the stick points against the slide).
-- The hands catch the car's rotation relative to its path (the body-slip rate): 4 deg of
-  steering against each rad/s of it. In a slide that unwinds the countersteer as the car
-  swings back, so a slide is caught without a tank-slapper; in normal driving it acts
-  only at speed (fading in from 90 to 180 km/h), where the car's own yaw damping is low.
+**The throttle** gives 26 % of its pedal at half the trigger. No aid touches it.
 
-As a formula, with `w` the slide weight (0 below 4 deg of rear slip angle, 1 from 8 deg),
-`c = 4 deg x body-slip rate` and `a` the front slip angle, the road wheels move at
-`rate x (target - angle)` towards `target = (1 - w) x (stick x limit + c x fast) +
-w x (angle + 9 deg x stick + c - a)`, where `fast` fades from 0 at 90 km/h to 1 at
-180 km/h and `rate` is 12 /s, in a slide `12 x (59 km/h / forward speed)^2.5` above
-59 km/h (forward speed is along the car, so in a drift it stays near 12 /s). Below
-walking pace the stick is a plain steering angle. With aids off the stick is a raw
-steering angle up to full lock. Either way the stick turns the
-steering wheel no faster than hands can: 800 deg/s of steering wheel, about 0.4 s from
-straight to full lock (in a slide with aids on, the wheel's own self-centring keeps its rate). Keyboard keys keep working while a gamepad is connected.
+**The brake, aids off**, is the whole pedal: half the trigger gives 18 % of it. The wheels lock well before the end of
+the trigger, and sooner on a wet or a loose road.
 
-The keyboard and stick limits are road-wheel angles, so a setup with a longer steering
-rack (more lock) gets the same steering on the keyboard and the stick at speed and its
-extra lock only when parking or for opposite lock.
+**The brake, aids on**, stops short of locking the wheels: one may lock, two may not. While you steer, a wheel
+that carries less than 7 % of the car's weight does not count: the inner rear one hangs almost free when you
+brake in a bend, and may lock beside another. The brake goes by the
+grip of the moment, on this ground and in this bend, easing off at once when it falls and coming back
+most of the way in 0.06 s when it grows. The wheels a pulled handbrake holds do not count: the
+foot then goes by the other axle. The whole trigger gives 93 % of the pedal at which a second wheel would
+lock. That keeps the car steerable and does not make the shortest stop: from 100 km/h on dry asphalt
+it takes from 9 m less than the brakes locked (la Peperina) to 9 m more (il Camoscio), on loose
+soil 15 to 36 m more and on loose gravel 10 to 32 m more. A car that already
+slides when you brake is not caught by it: at 80 km/h with 85 % of the stick held la Berta and la Gipippa
+swing their tails out by more than 50 degrees. So does la Piera, by 41, at half the stick, braked with 85 % of
+the trigger. La Tozza and la Visiera carry most of their weight behind and can swing their tails out by 45 to 65 degrees
+when braked hard with half the stick or more, la Tozza on a wet road too. With 70 % of the stick or more even half the trigger does it in la Visiera,
+la Piera, la Berta, la Gipippa, la Zeppa, la Briciola and la Lepre. In a fast bend brake before you turn in. On loose
+gravel half the stick with the whole trigger is enough for la Gipippa and la Piera (about 50 degrees) and la Visiera (34).
 
-**Flick steering** (on by default). Holding a thumb at exactly "30 % stick" is hard, so
-most corrections on a pad are flicks: a quick push to the edge and back, like tapping a
-key. With flick steering on, a flick does not jump the wheels to the stick's angle: while
-the stick is at the edge (85 % of its travel or more), or on its way out there quickly,
-the wheels turn at the keyboard's steady rate towards the same angle the stick asks for,
-and when you let go they come back at the keyboard's centring rate. So a short flick is a
-small correction and a long one a big one, and a flick turns the wheels as far as a key
-tap of the same length would (about 2 deg for a tenth of a second at 60 km/h, 1.5 deg at
-100 km/h; the plain stick gives 8 and 6). Small and slow stick movements stay
-proportional exactly as before, and holding the stick at the edge still reaches the same
-lock, only at the keyboard's pace (full lock at 30 km/h in 0.75 s instead of 0.2). These
-are the keyboard's rates as the game has them: the flick keeps its own figures, in the
-controller's file (below), so a change in your own copy of the keyboard's file leaves the
-flick as it is. The
-key's centring is quicker than its turning in, so flicks far apart do not add up: each
-flick is its own small step and back, as with keys; to hold an angle, hold the stick
-(at the edge, or part way for the proportional angle). With the tail out (past 4 deg of rear slip angle) there are no
-flicks: the stick law above is unchanged, so catching a slide works as before. Turn it off
-in the Controller tab (F2), **Gamepad stick**, **flick steering** (saved in
-`controls.json`, the web build in the browser's storage); off, the stick is always the
-plain angle described above.
+Keyboard keys keep working while a gamepad is connected.
 
-#### The gamepad's feel
+#### The gamepad's page
 
-The figures behind all this are at the end of the drawer's Controller tab: open **Gamepad feel**,
-then a part of it (the stick, a slide, flicks, the throttle, the brake, the handbrake). They work as
-[the keyboard's](#the-keyboards-feel) do and are saved in `controller.json` in the folder
-`controls` beside `controls.json`. The response curves, the flick's switch and the bindings stay in
-`controls.json`. A thumb on the touch screen goes through the same steering and pedals, so the
-gamepad's figures are the touch screen's too. Its HANDBRAKE bar pressed with no pedal held moves at
-the keyboard's handbrake speeds.
+The drawer's Controller tab (F2) shows it while a gamepad is chosen under **Devices**, and also while nothing is
+connected. With a wheel alone, or with both, click **gamepad** or the device there to change between the page and the wheel's settings. The switch **driving aids** is **T**. Below it are four plots with a slider for each value. The yellow
+dot on a plot is where your thumb, your finger or the car's speed is now, so you can watch what a value does while
+you drive. Under each curve stands what half and three quarters of the travel give. A change acts at once, for every car. A value you have changed has a yellow name; **reset to defaults**
+puts all of them back.
 
-Some figures stay in order, the later one above the earlier: the speeds of the slip allowance
-(`allowance_whole_to`, `fast_allowance_at`, `top_allowance_from`), where a slide begins and is
-whole, and where the catch starts and is whole. A change that would pass the other one is not
-taken, a reset of one figure included, and the line at the bottom of the drawer says which; move
-that one first, or reset all.
+- **starts at** is the travel at the start that counts as none.
+- **curve** is what half the travel gives. 50 % is a straight line; less is gentler at the start and leaves more for the
+  end. The steering keeps two of them, one with the aids on and one with them off, and shows the one in use.
+- **max**, for the throttle and the brake, is what the whole trigger gives. At 100 % the brake is as described above; less
+  takes its share off all of it, so with less than 100 % the wheels lock later or not at all.
+- **Limit steering at higher speeds** is for the aids off: **most** of full lock **up to** one speed, **least** **from** another,
+  a straight line in between. The speeds are in % of the car's top speed, which stands beside the plot in km/h. With the aids on the grip decides, and these four rest. **from** stays above **up to**: a
+  change that would pass the other is not taken, and the line at the bottom of the drawer says so.
+
+The values are saved half a second after the last change in `controller.json` in the folder `controls` beside
+`controls.json`; a reset keeps a copy of that file beside it. A thumb on the touch screen goes through the same steering and
+pedals, but for the starts and the throttle's curve, which a finger does not need. Its HANDBRAKE bar pressed with no pedal
+held moves at the keyboard's handbrake speeds.
+
+What an older version saved for the gamepad is not used.
 
 | Figure | Game's | Unit | What it does |
 | --- | --- | --- | --- |
-| `stick.full_stick_corner` | 1.2 | g | with aids on, full stick turns the wheels as far as a corner of this many g needs at the speed driven, and by the slip allowance more |
-| `stick.slip_allowance` | 6 | degrees | how much further full stick turns the wheels than the corner needs, for the tyres' slip, before speed takes some of it away |
-| `stick.allowance_whole_to` | 100.8 | km/h | the slip allowance over speed, first point: up to this speed it is whole |
-| `stick.fast_allowance` | 2.5 | degrees | what is left of the slip allowance when driving fast; less of it keeps the car steadier |
-| `stick.fast_allowance_at` | 169.2 | km/h | the slip allowance over speed, second point: at this speed it has come down to the one when fast |
-| `stick.top_allowance` | 2 | degrees | what is left of the slip allowance at the highest speeds |
-| `stick.top_allowance_from` | 199.8 | km/h | the slip allowance over speed, third point: from this speed on it is the one at the top |
-| `stick.slide_front_slip` | 9 | degrees | in a slide: how far full stick points the front tyres away from where they are going |
-| `stick.follow_rate` | 12 | per second | how eagerly the wheels follow the stick: each second they would cover the distance left this many times |
-| `stick.follow_slows_from` | 59.4 | km/h | in a slide: the speed above which the wheels follow the stick more slowly |
-| `stick.follow_slows_sharpness` | 2.5 | exponent | in a slide: how sharply the wheels follow the stick more slowly as the speed grows; 0 is not at all |
-| `stick.fastest_turn` | 10 | full locks per second | the fastest the wheels turn to follow the stick |
-| `stick.hand_speed` | 800 | degrees of steering wheel per second | how fast the hands turn the steering wheel at most while the tail is in line |
-| `slide.begins_at` | 4 | degrees of rear slip | how far out the tail is when the wheels start to steer into the slide by themselves; from there on there are no flicks |
-| `slide.whole_at` | 8 | degrees of rear slip | how far out the tail is when the wheels steer into the slide fully |
-| `slide.catch` | 4 | degrees per rad/s | how much the hands steer against the car's rotation, for each rad/s of it |
-| `slide.catch_from` | 90 | km/h | with the tail in line: the speed at which steering against the car's rotation starts to come in |
-| `slide.catch_whole_at` | 180 | km/h | with the tail in line: the speed at which steering against the car's rotation is whole |
-| `slide.help_from` | 7.2 | km/h | with aids on: the speed from which steering into a slide and the catch come in |
-| `slide.help_whole_over` | 10.8 | km/h | with aids on: how much more speed it takes until they are whole |
-| `slide.counts_from` | 7.2 | km/h | the speed above which a tail that is out counts as a slide, in which there are no flicks |
-| `flick.edge` | 0.85 | share of stick travel | how far out the stick is at its edge; reaching it starts a flick |
-| `flick.starts_at` | 10 | stick travels per second | how fast an outward push of the stick has to be to start a flick |
-| `flick.ends_after` | 0.03 | seconds | how long the stick has to be slower than what starts a flick for the flick to end |
-| `flick.smoothing` | 0.02 | seconds | the time over which the stick's speed is measured |
-| `flick.ends_within` | 0.002 | share of full lock | how near the wheels have to be to the stick's own angle for a flick that reached the edge to end |
-| `flick.turn_in_speed` | 2.2 | full locks per second | how fast a flick turns the wheel, standing still |
-| `flick.turn_in_halves_at` | 36 | km/h | the speed at which a flick turns the wheel half as fast |
-| `flick.return_speed` | 3.5 | full locks per second | how fast a flick brings the wheel back, standing still; it never comes back slower than it turns in |
-| `flick.return_halves_at` | 90 | km/h | the speed at which a flick brings the wheel back half as fast |
-| `flick.reach_halves_at` | 50.4 | km/h | a flick's turning and return slow with its reach too: the speed at which that is half of what it is when parking |
-| `flick.least_reach` | 0.18 | share of full lock | the reach a flick's turning and return slow with is always at least this, however fast |
-| `flick.parking_lock_halves_at` | 14.4 | km/h | a car with more lock than the reference: the speed at which half of its extra lock is left in a flick's reach |
-| `throttle.press_speed` | 30 | pedal travels per second | how fast the throttle follows its trigger down; 30 is a thirtieth of a second for all of it |
-| `throttle.release_speed` | 40 | pedal travels per second | how fast the throttle comes up when its trigger is let go |
-| `brake.press_speed` | 20 | pedal travels per second | how fast the brake follows its trigger down |
-| `brake.release_speed` | 20 | pedal travels per second | how fast the brake comes up when its trigger is let go |
-| `handbrake.pull_speed` | 10 | lever travels per second | how fast the handbrake comes on |
-| `handbrake.release_speed` | 10 | lever travels per second | how fast the handbrake lets go |
+| `steering.starts_at` | 5 | % | the stick's movement around the centre that counts as none; more if the car wanders with the thumb off the stick |
+| `steering.curve` | 15 | % | aids off: what half the stick gives of the whole stick; 50 is a straight line, less is finer around the centre with more left for the end |
+| `steering.curve_aids` | 44 | % | aids on: what half the stick gives of the whole stick, which corners as hard as the car can at its speed; 50 is a straight line |
+| `steering.most` | 100 | % | aids off: how much of full lock the whole stick gives when slow |
+| `steering.up_to` | 0 | % | aids off: up to how much of the car's top speed the whole stick gives the most |
+| `steering.least` | 35 | % | aids off: how much of full lock the whole stick gives when fast; in between it goes in a straight line with the speed; less is calmer |
+| `steering.from` | 100 | % | aids off: from how much of the car's top speed the whole stick gives the least |
+| `throttle.starts_at` | 0 | % | the start of the throttle trigger's travel that counts as none |
+| `throttle.curve` | 26 | % | what half the trigger gives of the whole trigger; 50 is a straight line, less is gentler |
+| `throttle.max` | 100 | % | how much of the throttle the whole trigger gives |
+| `brake.starts_at` | 0 | % | the start of the brake trigger's travel that counts as none |
+| `brake.curve` | 18 | % | what half the trigger gives of the whole trigger; 50 is a straight line, less starts softer, more bites sooner |
+| `brake.max` | 100 | % | how much of the brake the whole trigger gives; with the aids on 100 lets one wheel lock, and in a bend one that hangs beside it |
 
 **Right stick.** Up shifts up, down shifts down, one gear per push: a push counts once the
 stick passes 60 % of its travel, and the next one only after it has come back under 30 %,
@@ -2048,9 +2071,8 @@ down reverse. Like the other shifts, none of this acts while paused.
 
 **On the iPad** a controller paired in the system's Bluetooth settings is read through
 Apple's GameController framework (any controller with two sticks and two triggers). The
-stick, the triggers and the buttons drive as on the computer, with the same response and
-flick steering; the Controller tab is not on the iPad, so they keep what `controls.json`
-holds (the defaults on a fresh install). The Menu button opens the touch menu instead of
+stick, the triggers and the buttons drive as on the computer, with the same feel;
+the Controller tab is not on the iPad, so they keep the game's figures. The Menu button opens the touch menu instead of
 the help (Help is one of its rows): the d-pad moves the outlined row, A picks it, B or Menu
 closes the menu. While the help shows, A or B closes it.
 
@@ -2085,10 +2107,22 @@ A wheel has no input shaping and no aids: the wheel angle maps 1:1 to the car's 
 ("wheel range" 900 deg and "rotation for full lock" 612 deg by default, about 1.7 turns
 lock to lock), the pedals are linear (optional brake gamma; a G29 has [its own defaults](#what-a-g29-starts-on)), and the clutch pedal drives
 the clutch directly (the automatic clutch still works with the pedal up). The
-**Response** section (see [Gamepad](#gamepad)) edits the bound wheel and pedals while they are
-connected (it says which device it edits, and the gamepad stays selectable); for them it
-starts linear with max 1.00, and stays so unless you change it (a G29 starts on curves of its own, below). The curve applies to the
-steering fraction of full lock and to each pedal after the brake gamma.
+**Response** section, shown while the wheel is chosen under **Devices**, edits the bound wheel and pedals while they are
+connected (it says which device it edits); it
+starts linear with max 1.00, and stays so unless you change it (a G29 starts on curves of its own, below). It works like the
+curves tool of a photo editor: **max** is the output at full travel (0.10 to 1.00) and **curve** the shape, from
+0 (linear) to 1 (strongly progressive), for the steering as a share of full lock and for each pedal after the brake gamma.
+A small plot shows the curve against the straight line, with a dot at the position now, and the read-out gives the
+output at half and three quarters of the travel. The output is `max x ((1 + k)^x - 1) / k` with
+`k = 100^curve - 1` (x the travel 0..1, steering mirrored about the centre):
+
+| curve | k | half travel | three quarters |
+| --- | --- | --- | --- |
+| 0 | 0 | 50 % | 75 % |
+| 0.25 | 2.2 | 36 % | 63 % |
+| 0.50 | 9 | 24 % | 51 % |
+| 0.75 | 31 | 15 % | 40 % |
+| 1 | 99 | 9 % | 31 % |
 
 #### What a G29 starts on
 
@@ -2134,8 +2168,8 @@ tab. It works as [the keyboard's](#the-keyboards-feel) does, is saved in `wheel.
 
 Bindings, wheel settings, force feedback and response curves are saved in `controls.json`
 (see [Where your files live](#where-your-files-live)) half a second after a change. Response curves are under
-`"response"`: `{"gamepad": {"steer": {"max": 1.0, "curve": 0.5}, "throttle": {...},
-"brake": {...}}, "devices": {"<device name>": {...}}}`. A file without that key loads with
+`"response"`: `{"devices": {"<device name>": {"steer": {"max": 1.0, "curve": 0.5}, "throttle": {...},
+"brake": {...}}}}`. A file without that key loads with
 the defaults; any keys the game does not know are kept.
 
 Force feedback works with Logitech wheels that speak the classic Logitech protocol: G29,
@@ -2229,9 +2263,8 @@ same time. `7m --touch` shows the same layout on a computer, for pictures.
 - **Steering.** Put the left thumb down anywhere on the left half of the screen (below
   MENU and HELP) and slide it sideways. What counts is how far it has moved from where it
   landed, not where it is on the screen: 220 pt either way (about 42 mm on the 11-inch
-  iPad) is full lock, half of that half lock, in a straight line (no response curve, and
-  no flick steering while a thumb steers). The travel goes through the stick law, so with
-  aids on it asks for a steering angle that depends on speed, as the stick does. The
+  iPad) is the whole stick, half of that half the stick. From there it goes as
+  [a gamepad's stick](#gamepad) does, with aids on and off. The
   220 pt was set from a drive on the iPad. A thumb put down closer than 220 pt to the left
   edge runs out of screen before full left lock: put it down a little way in from the
   edge. A soft horizontal track through the touch-down point shows the travel, from full
@@ -2271,7 +2304,7 @@ Keyboard tab on the iPad).
 **The touch menu** (MENU, or a controller's Menu button) pauses the game while it is open.
 It opens on the current car. Its rows:
 
-- **Car**: the eleven cars; **Scene**: the parking lot and the real road (when its scene is
+- **Car**: the sixteen cars; **Scene**: the parking lot and the real road (when its scene is
   installed). Picking one changes to it and drives on, as O and G; the scene not during a
   timed run (see [Timed runs](#timed-runs)).
 - **Globe**: opens the globe of the world scene (see
@@ -2633,22 +2666,6 @@ cornering speeds of the default (S-bend 93 km/h, sweeper 120 km/h), its body set
 pitch kick with 5 % overshoot and a heave kick with none, and a 10 % change to any of its
 values (brake bias 0.02) changes none of the results.
 
-A weave at speed with a gamepad stick (about 1.5 Hz, worse the faster you go) was not the
-setup but the stick law. It used to set the front slip angle everywhere, stick centred
-meaning "zero front slip": the front wheels trailed along their path, the front axle gave
-no yaw stiffness or damping, and the car swung on its rear axle alone. Slowing that law
-down at speed helped on the level but not on the real road, where the owner's drive (21)
-showed a growing swing hands-off at 100 km/h and a tank-slapper after a slide. The stick
-is now a steering angle with caster countersteer only when the tail slides (see
-[Gamepad](#gamepad)). Measured on the `road` setup (full-stick pulse, then hands off, on the
-straights at 14450 and 1950 and on level asphalt; `stick_pendulum_report` in
-`road_eval.rs`): the swing back at 80-100 km/h fell from 20-27 % of the first peak to
-under 6 %, nothing grows or spins from 30 to 200 km/h, after a stick tap at full throttle
-in 1st the car settles straight (largest yaw rate 1 deg/s, it used to keep turning at
-12-14), a 15 deg slide at 80 km/h with the stick centred is caught without a swing (it
-used to spin), and a half-stick step reaches 90 % of its lateral g in 0.26 / 0.36 s at
-50 / 100 km/h (0.35 / 0.42 before). `stick_law_damped` checks it on `road` and `drift`.
-
 **drift** changes two values:
 
 | Value | Default | drift | Why |
@@ -2657,8 +2674,8 @@ used to spin), and a half-stick step reaches 90 % of its lateral g in 0.26 / 0.3
 | Front caster adjust | 0 deg | +3 deg | more self-centring and camber gain at lock: with the extra lock alone the held drift swings 25-37 deg and runs wide (124 m mean radius on a 20 m target); with the caster too, 28-37 deg and 56 m |
 
 On a wheel the steering is also quicker: the same wheel movement turns the front wheels
-almost twice as far. The keyboard and the stick give the same road-wheel angles as on
-the default at speed. The diff, springs, dampers, brakes and tyres are the
+almost twice as far. The keyboard gives the same road-wheel angles as on
+the default at speed, and so does the stick with aids on; with aids off the stick has more lock at every speed. The diff, springs, dampers, brakes and tyres are the
 default's; the tyre grip coefficients are untouched.
 
 How it was checked: `drift_eval.rs` drives the default and `drift` on level asphalt (2.0
@@ -2680,12 +2697,7 @@ only spins the inside rear wheel (the near-open diff); holding a drift in 3rd (7
 circle) and the figure-of-eight switch both spin the car with this driver model; the held
 drift in 2nd runs on the rev limiter and drifts out to a wider circle than the one aimed
 for. A 10 % smaller rack travel or caster (both values sit at the top of their range)
-changes none of the results above. All of this is with the driver on a wheel: driving
-through the gamepad stick law instead (`drift_stick_report`), the same driver model starts
-slides on the handbrake (mean 19-23 deg at 60 / 80 km/h, never past straight the other
-way) but does not hold a drift on the stick: in the hold it straightens up to about 5 deg
-instead of holding 30-45 (with the stick law before this one it spun), its gentle lift
-straightens the car, and its power-over does not start.
+changes none of the results above. All of this is with the driver on a wheel.
 
 ## Tuning from a phone or tablet
 
@@ -2975,7 +2987,7 @@ passes: their cost on a real graphics card has not been measured yet.
 | chosen car (`car.json`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
 | cars of your own, read at the next launch, each a folder `cars/<key>/` with its `car.ron` and its model `<key>.glb`. Copy one of the game's (`assets/cars/<key>/`) under a new name (small letters, digits and `-`), change its `label`, `order` and figures, rename the model to the new name, and it is one more car to choose; until you change the `saved` words in it, its paint, tyres and roof are remembered together with the first car's. Under a game car's own name your folder is driven instead of the game's, and what it lacks is taken from the game's; times you drive in it are kept with the others. A car with a mistake in its file is left out, and the terminal the game was started from says what and where | `~/Library/Application Support/7m/cars/` | `$XDG_DATA_HOME/7m/cars/` (default `~/.local/share/7m/cars/`) |
 | touch help seen (`touch.json`, `{"help_seen": true}`; touch controls only) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
-| saved setups (`setups/*.json`; each car's in the folder of its key, `setups/camoscio/`, `piera`, `peperina`, `paciosa`, `berta`, `gipippa`, `lepre`, `scatoletta`, `zeppa`, `codamozza`, `soffione`; la Scheggia's in the folder itself) | `~/Library/Application Support/7m/setups/` | `$XDG_DATA_HOME/7m/setups/` (default `~/.local/share/7m/setups/`) |
+| saved setups (`setups/*.json`; each car's in the folder of its key, `setups/camoscio/`, `piera`, `peperina`, `paciosa`, `berta`, `gipippa`, `lepre`, `scatoletta`, `zeppa`, `codamozza`, `soffione`, `visiera`, `tozza`, `briciola`, `cassapanca`; la Scheggia's in the folder itself) | `~/Library/Application Support/7m/setups/` | `$XDG_DATA_HOME/7m/setups/` (default `~/.local/share/7m/setups/`) |
 | best times on the Scrub Loop and in the Test Yard (`best_times.json`) | `~/Library/Application Support/7m/` | `$XDG_DATA_HOME/7m/` (default `~/.local/share/7m/`) |
 | the coast road's records (`road_records.json`) | `~/Library/Application Support/7m/` | `$XDG_DATA_HOME/7m/` (default `~/.local/share/7m/`) |
 | the ghosts, one per place and car, on the coast road also per set-up (`ghosts/*.json`, about 60 KB a minute; the web build keeps the last one) | `~/Library/Application Support/7m/ghosts/` | `$XDG_DATA_HOME/7m/ghosts/` (default `~/.local/share/7m/ghosts/`) |

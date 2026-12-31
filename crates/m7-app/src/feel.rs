@@ -95,7 +95,7 @@ pub fn of_surface(s: Surface, wet: bool) -> Feel {
         | Surface::Ground(Cover::Paved) => Feel::Rubber,
         Surface::Stone => Feel::Setts,
         // The verge: the road's packed gravel and earth shoulder.
-        Surface::Verge => Feel::Gravel,
+        Surface::Verge | Surface::Packed => Feel::Gravel,
         Surface::Ground(c) => match c {
             // (A car in the sea is on the beach's wet edge as far as the ear can tell.)
             Cover::Sea => Feel::WetSand,
@@ -124,7 +124,7 @@ pub fn of_surface(s: Surface, wet: bool) -> Feel {
 }
 
 /// A piece's look as a `Feel` (`None`: the training area's yard between the pieces, rigid
-/// with the scenes' gravel friction and drawn as packed gravel).
+/// packed gravel).
 pub fn of_look(l: Option<Look>) -> Feel {
     match l {
         // (The Scrub Loop's ford: a firm bed of wet gravel.)

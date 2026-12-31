@@ -6,7 +6,7 @@
 
 use super::{Axle, CarCamera, EngineVoice};
 use crate::tuning::{Group, Tunable};
-use crate::vehicles::{Colour, VehicleSpec, PALETTE};
+use crate::vehicle_kinds::{Colour, VehicleSpec, PALETTE};
 use m7_physics::car_file::CarFile;
 use m7_physics::params::Suspension;
 use m7_physics::standing::{Standing, StandingTyre};
@@ -37,6 +37,10 @@ pub struct Game {
     pub engine_labels: BTreeMap<String, String>,
     pub camera: CarCamera,
     pub speedometer: Speedometer,
+    /// Its top speed [km/h], over which the gamepad's stick is limited (none: the end of its
+    /// speedometer).
+    #[serde(default)]
+    pub top_speed_kmh: Option<f64>,
     pub voice: EngineVoice,
     /// The steering wheel's turn, lock to lock [deg] (none: from the steering gear).
     #[serde(default)]
@@ -50,7 +54,7 @@ pub struct Game {
     /// Its colour of the palette, for a car without a paint option (none: its model's).
     #[serde(default, deserialize_with = "colour")]
     pub paint: Option<usize>,
-    /// Its own colours, each a name and its sRGB from 0 to 1, driven and parked (none: the palette's, `vehicles::PALETTE`).
+    /// Its own colours, each a name and its sRGB from 0 to 1, driven and parked (none: the palette's, `vehicle_kinds::PALETTE`).
     #[serde(default, deserialize_with = "own_colours")]
     pub own_colours: Vec<Colour>,
     /// How it stands parked (none: nowhere).
@@ -541,7 +545,7 @@ pub enum Role {
     Tyres,
     /// The engine fitted, of its file's.
     Engine,
-    /// The body's paint, a `vehicles::PALETTE` index (`CarKind::paint`).
+    /// The body's paint, a `vehicle_kinds::PALETTE` index (`CarKind::paint`).
     Paint,
     /// A roof that opens: choice 0 closed, 1 open (`car_view` draws it, the sunroof key
     /// moves it).
@@ -740,7 +744,7 @@ fn faults_of_colours(own: &[Colour], parked: Option<&Parked>) -> Vec<(String, St
 fn colour<'de, D: Deserializer<'de>>(d: D) -> Result<Option<usize>, D::Error> {
     let name = String::deserialize(d)?;
     let known = || PALETTE.map(|(n, _)| n).join(", ");
-    colour_named(crate::vehicles::palette(), &name)
+    colour_named(crate::vehicle_kinds::palette(), &name)
         .map(Some)
         .ok_or_else(|| D::Error::custom(format!("\"{name}\" is no colour of the palette: {}", known())))
 }
@@ -764,13 +768,18 @@ impl Game {
             .map_err(|e| format!("{file}, line {}: {}", e.span.start.line, e.code))?;
         let mut game = whole.game.ok_or_else(|| format!("{file}: no game: part (its name, cameras, sound)"))?;
         let own = game.own_colours.clone();
-        let colours = if own.is_empty() { crate::vehicles::palette() } else { &own };
+        let colours = if own.is_empty() { crate::vehicle_kinds::palette() } else { &own };
         for o in &mut game.options {
             // (A name that is none of them is among the faults.)
             let named = o.colour.as_ref().and_then(|name| colour_named(colours, name));
             o.first = named.unwrap_or(0);
         }
         told(file, text, game.faults(car)).map(|()| game)
+    }
+
+    /// Its top speed [m/s].
+    pub fn top_speed(&self) -> f64 {
+        self.top_speed_kmh.unwrap_or(f64::from(self.speedometer.to)) / 3.6
     }
 
     /// What is wrong, each with a word of the file by which its line is found.
@@ -786,6 +795,9 @@ impl Game {
         let s = self.speedometer;
         if !(s.step > 0.0 && s.to >= s.step && s.to <= MOST_NUMBERS * s.step) {
             say("speedometer", format!("speedometer: step is above 0, and to is 1 to {MOST_NUMBERS} of them"));
+        }
+        if self.top_speed_kmh.is_some_and(|v| !(v >= 10.0)) {
+            say("top_speed_kmh", "top_speed_kmh: it is at least 10".into());
         }
         if self.steering_wheel_deg.is_some_and(|d| d <= 0.0) {
             say("steering_wheel_deg", "steering_wheel_deg: it is above 0".into());
@@ -874,7 +886,7 @@ impl CarOption {
         if self.does != Role::Paint && (self.colours.is_some() || self.colour.is_some()) {
             bad.push("colours and colour are a Paint's".into());
         }
-        let (all, whose) = if own.is_empty() { (crate::vehicles::palette(), "no colour of the palette") } else { (own, "none of own_colours") };
+        let (all, whose) = if own.is_empty() { (crate::vehicle_kinds::palette(), "no colour of the palette") } else { (own, "none of own_colours") };
         if self.colours.is_some_and(|n| n == 0 || n > all.len()) {
             bad.push(format!("colours: 1 to {}", all.len()));
         } else if let Some(name) = &self.colour {

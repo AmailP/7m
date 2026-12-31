@@ -1,0 +1,35 @@
+c666430c8b1a9dee 0.028892435740514113 0.014445374859136665 cassapanca | keys: steering, 0 m/s, aid
+b66e348af7ba7aca 0.08857708324245711 0.04430980947984501 cassapanca | keys: pedals, 0 m/s, aid, wheelspin
+b66e348af7ba7aca 0.11382023991275901 0.05692544331264 cassapanca | keys: pedals, 0 m/s, aid, no wheelspin
+c666430c8b1a9dee 0.028892435740514113 0.014445374859136665 cassapanca | keys: steering, 0 m/s, no aid
+b66e348af7ba7aca 0.11382023991275901 0.05692544331264 cassapanca | keys: pedals, 0 m/s, no aid, wheelspin
+b66e348af7ba7aca 0.11382023991275901 0.05692544331264 cassapanca | keys: pedals, 0 m/s, no aid, no wheelspin
+1c56191e44debffb 0.1387688420166549 0.06915353139510266 cassapanca | wheel, 0 m/s
+38cb0b0cf2db31de 0.14404788046281022 0.07207977826964951 cassapanca | handover, 0 m/s
+c666430c8b1a9dee 0.013041629237551967 0.006523023191917969 cassapanca | keys: steering, 10 m/s, aid
+b66e348af7ba7aca 0.08857708324245711 0.04430980947984501 cassapanca | keys: pedals, 10 m/s, aid, wheelspin
+b66e348af7ba7aca 0.11382023991275901 0.05692544331264 cassapanca | keys: pedals, 10 m/s, aid, no wheelspin
+c666430c8b1a9dee 0.013041629237551967 0.006523023191917969 cassapanca | keys: steering, 10 m/s, no aid
+b66e348af7ba7aca 0.11382023991275901 0.05692544331264 cassapanca | keys: pedals, 10 m/s, no aid, wheelspin
+b66e348af7ba7aca 0.11382023991275901 0.05692544331264 cassapanca | keys: pedals, 10 m/s, no aid, no wheelspin
+1c56191e44debffb 0.1387688420166549 0.06915353139510266 cassapanca | wheel, 10 m/s
+38cb0b0cf2db31de 0.12607182504344144 0.06311224265155972 cassapanca | handover, 10 m/s
+c666430c8b1a9dee 0.004750916955767332 0.002377765612256479 cassapanca | keys: steering, 25 m/s, aid
+b66e348af7ba7aca 0.08857708324245711 0.04430980947984501 cassapanca | keys: pedals, 25 m/s, aid, wheelspin
+b66e348af7ba7aca 0.11382023991275901 0.05692544331264 cassapanca | keys: pedals, 25 m/s, aid, no wheelspin
+c666430c8b1a9dee 0.004750916955767332 0.002377765612256479 cassapanca | keys: steering, 25 m/s, no aid
+b66e348af7ba7aca 0.11382023991275901 0.05692544331264 cassapanca | keys: pedals, 25 m/s, no aid, wheelspin
+b66e348af7ba7aca 0.11382023991275901 0.05692544331264 cassapanca | keys: pedals, 25 m/s, no aid, no wheelspin
+1c56191e44debffb 0.1387688420166549 0.06915353139510266 cassapanca | wheel, 25 m/s
+38cb0b0cf2db31de 0.11207306229627656 0.05611532402500033 cassapanca | handover, 25 m/s
+c666430c8b1a9dee 0.0035439729177422015 0.001773482352827997 cassapanca | keys: steering, 45 m/s, aid
+b66e348af7ba7aca 0.08857708324245711 0.04430980947984501 cassapanca | keys: pedals, 45 m/s, aid, wheelspin
+b66e348af7ba7aca 0.11382023991275901 0.05692544331264 cassapanca | keys: pedals, 45 m/s, aid, no wheelspin
+c666430c8b1a9dee 0.0035439729177422015 0.001773482352827997 cassapanca | keys: steering, 45 m/s, no aid
+b66e348af7ba7aca 0.11382023991275901 0.05692544331264 cassapanca | keys: pedals, 45 m/s, no aid, wheelspin
+b66e348af7ba7aca 0.11382023991275901 0.05692544331264 cassapanca | keys: pedals, 45 m/s, no aid, no wheelspin
+1c56191e44debffb 0.1387688420166549 0.06915353139510266 cassapanca | wheel, 45 m/s
+38cb0b0cf2db31de 0.10294625498669613 0.05155657180124641 cassapanca | handover, 45 m/s
+f6cf7998afc47aeb -0.0004327145242855924 -0.00020077791701933202 cassapanca | keys: all speeds from, 0 m/s
+f6cf7998afc47aeb 0.025 0.012563001344283111 cassapanca | wheel: all speeds from, 0 m/s
+0687f9a073f1669b 0.049634188603798736 0.025138634234238098 cassapanca | shifts queued on the standing car

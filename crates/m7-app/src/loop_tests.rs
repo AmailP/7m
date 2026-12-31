@@ -38,10 +38,8 @@ pub(crate) fn steer_to(sim: &Sim, target: [f64; 2]) -> f64 {
 
 /// A driver holding `target` m/s towards `aim`, feathering against wheelspin: the more
 /// throttle the nearer the fastest rim is to 10 % plus 0.5 m/s ahead of the car, none
-/// past it (from the pull-away on the land's loose soil, where a spinning wheel digs and
-/// the car stands: the roadster moves off on 0.15 of throttle and not on a quarter; and
-/// from the minibus, whose inner rear wheel spun its tail wide round the carousel at the
-/// training tests' driver's 25 %), braking when too fast. State: (integral, feather).
+/// past it (at the training tests' driver's 25 % the minibus's inner rear wheel spun her
+/// tail wide round the carousel), braking when too fast. State: (integral, feather).
 pub(crate) fn drive(sim: &Sim, aim: [f64; 2], target: f64, st: &mut (f64, f64)) -> RawInput {
     let v = sim.cars[0].car.telemetry().speed.max(0.0);
     let p = sim.cars[0].car.params();
@@ -500,13 +498,13 @@ pub(crate) fn every_car<T: Send>(f: impl Fn(usize) -> T + Sync) -> Vec<T> {
     })
 }
 
-/// Too fast into the bowl: every car asked 10 and 12 m/s round its sand (the careful
-/// driver's 7), so it slides wide into the berm. No car is left on it: each finishes its
-/// lap, with what it did printed.
+/// Too fast into the bowl: every car asked 10, 12 and 14 m/s round its sand (the careful
+/// driver's 7). Up to 12 it holds the bend; at 14 all but la Piera slide wide onto the berm. No car is
+/// left on it: each finishes its lap, with what it did printed.
 #[test]
 fn the_bowls_berm_gives_a_car_back() {
     let c = Circuit::shared();
-    for hot in [10.0, 12.0] {
+    for hot in [10.0, 12.0, 14.0] {
         let (_, mut plan) = lap_speeds(c, &CAREFUL);
         // (From 30 m before the sand to its end; the plan starts 15 m before the line.)
         let (a, b) = (
@@ -547,14 +545,16 @@ fn the_bowls_berm_gives_a_car_back() {
                 r.why
             );
         }
-        // (At the faster of the two the low cars did run wide there, 4 m off the way's
-        // line and more, out to the berm: the test is of the berm, not of a bend taken
-        // cleanly.)
-        if hot > 11.0 {
-            let low = ["la Scheggia", "la Piera", "la Peperina, slicks", "la Peperina, road tyres", "la Paciosa"];
-            for (n, r) in low.map(|name| (row(name), &rows[row(name)])) {
+        // (At 14 m/s they do run wide there, 4 m off the way's line and more, out to the berm: the
+        // test is of the berm, not of a bend taken cleanly. La Piera gets no faster by the bend: the
+        // sand drags her down, and she stays on the way.)
+        for (n, r) in rows.iter().enumerate() {
+            if hot < 13.0 {
+                assert!(r.off_line < 4.0 && r.off_s == 0.0, "{} at {hot} m/s: {r:?}", LAPS[n].0);
+            } else {
+                let wide = if LAPS[n].0 == "la Piera" { r.off_line > 3.5 && r.off_s == 0.0 } else { r.off_line > 4.0 && r.off_s > 0.0 };
                 let in_bowl = (a..b + 20.0).contains(&(r.at[0] as f64));
-                assert!(r.off_line > 4.0 && in_bowl, "{}: {r:?}", LAPS[n].0);
+                assert!(wide && in_bowl, "{} at {hot} m/s: {r:?}", LAPS[n].0);
             }
         }
     }

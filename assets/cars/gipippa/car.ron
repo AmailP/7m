@@ -433,6 +433,8 @@
         camera: (chase_back: 7.0, chase_up: 2.6, chase_look: 1.0, chase_ahead: 2.0, eye: (-0.44, 1.50, -0.37)),
         // Top speed about 147 km/h in the physics.
         speedometer: (to: 160, step: 20),
+        // [km/h] In the physics: no published figure was found.
+        top_speed_kmh: 147,
         // A big, slow pushrod six that fires evenly every 120 degrees: three firings a turn, no half order, no separate pulses. A
         // deeper, rougher note than la Paciosa's six and a little louder, on a short exhaust under an open car. The weights are
         // chosen by analogy with the other cars' (assumed: no recording was used and nobody has listened to it yet).

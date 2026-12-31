@@ -12,125 +12,14 @@
 use crate::car_view::{BodyMode, SimCarOf, ViewSettings};
 use crate::cars::CarKind;
 use crate::dusk::Dusk;
-use crate::lamp_file::{lamps, light, says, Cone, Flash, Head, Says, Table, LIGHTS, WIDEST};
+use crate::lamp_file::{lamps, light, says, Cone, Head, Says, Table, LIGHTS, WIDEST};
 use crate::lamp_supply::{Bulb, Fed, Filament, Supply, Turning};
+use crate::lamp_switches::{Flash, Side, Switches};
 use crate::models::{Material, ModelFile, Node, Pieces};
 use crate::SimRes;
 use bevy::prelude::*;
 use bevy::render::renderer::RenderAdapterInfo;
 use bevy::render::settings::Backends;
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Side {
-    Left,
-    Right,
-}
-
-impl Side {
-    pub const NAMES: [&str; 2] = ["left", "right"];
-
-    pub fn parse(s: &str) -> Option<Side> {
-        [Side::Left, Side::Right]
-            .into_iter()
-            .zip(Self::NAMES)
-            .find_map(|(side, n)| (n == s).then_some(side))
-    }
-
-    /// -1 left, 1 right: the model's Z and the steering's sign.
-    fn sign(self) -> f32 {
-        match self {
-            Side::Left => -1.0,
-            Side::Right => 1.0,
-        }
-    }
-}
-
-#[derive(Clone, Copy, PartialEq, Debug)]
-struct Signal {
-    side: Side,
-    /// Since it was put on [s].
-    on_for: f32,
-    /// The steering wheel has set the cam.
-    set: bool,
-}
-
-/// A car's lamp switches and its turn signal's stalk.
-#[derive(Clone, Copy, PartialEq, Debug, Default)]
-pub struct Switches {
-    pub on: bool,
-    /// Which beam; it stays where it is put while the lamps are off.
-    pub high: bool,
-    signal: Option<Signal>,
-}
-
-impl Switches {
-    pub const NAMES: [&str; 3] = ["off", "low", "high"];
-
-    pub fn parse(s: &str) -> Option<Switches> {
-        let k = Self::NAMES.iter().position(|n| *n == s)?;
-        Some(Switches {
-            on: k > 0,
-            high: k == 2,
-            signal: None,
-        })
-    }
-
-    /// As `--lights` takes them.
-    pub fn name(&self) -> &'static str {
-        Self::NAMES[if self.on { 1 + self.high as usize } else { 0 }]
-    }
-
-    /// The turn signal that is on, as `--signal` takes it.
-    pub fn signalling(&self) -> Option<&'static str> {
-        self.signal.map(|s| match s.side {
-            Side::Left => Side::NAMES[0],
-            Side::Right => Side::NAMES[1],
-        })
-    }
-
-    /// The one key's way round: off, low, high.
-    pub fn step(&mut self) {
-        (self.on, self.high) = match (self.on, self.high) {
-            (false, _) => (true, false),
-            (true, false) => (true, true),
-            (true, true) => (false, false),
-        };
-    }
-
-    /// The stalk pushed to `side`: from there, off.
-    pub fn push(&mut self, side: Side) {
-        self.signal = match self.signal {
-            Some(s) if s.side == side => None,
-            _ => Some(Signal {
-                side,
-                on_for: 0.0,
-                set: false,
-            }),
-        };
-    }
-
-    /// `dt` later, the steering wheel at `wheel_deg` (right positive).
-    fn tick(&mut self, dt: f32, wheel_deg: f32) {
-        let Some(s) = &mut self.signal else { return };
-        s.on_for += dt;
-        let into = wheel_deg * s.side.sign();
-        s.set |= into >= lamps().set;
-        if s.set && into <= lamps().free {
-            self.signal = None;
-        }
-    }
-
-    /// Whether the turn signal is on to `side`, lit or between two flashes.
-    fn to(&self, side: Side) -> bool {
-        self.signal.is_some_and(|s| s.side == side)
-    }
-
-    /// Whether `side`'s turn signals are lit now in the car's rhythm (each flash begins lit).
-    pub fn flash(&self, side: Side, of: Flash) -> bool {
-        self.signal
-            .is_some_and(|s| s.side == side && (s.on_for * of.hz).fract() < of.lit)
-    }
-}
 
 // ---------------------------------------------------------------------------------------
 // Where they are
@@ -435,10 +324,13 @@ fn start_lamps(mut start: ResMut<Start>, mut sim: ResMut<SimRes>) {
 }
 
 fn work_the_stalk(time: Res<Time>, mut sim: ResMut<SimRes>) {
+    if sim.0.still {
+        return;
+    }
     for car in &mut sim.0.cars {
         let lock = crate::car_view::lock_deg(car);
         let wheel = car.controls.steer as f32 * lock;
-        car.lamps.tick(time.delta_secs(), wheel);
+        car.lamps.tick(time.delta_secs(), wheel, [lamps().set, lamps().free]);
     }
 }
 
@@ -865,48 +757,6 @@ fn set_lamps(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_key_goes_round() {
-        let mut s = Switches::default();
-        for want in ["low", "high", "off"] {
-            s.step();
-            assert_eq!(s, Switches::parse(want).unwrap(), "{want}");
-            assert_eq!(s.name(), want);
-        }
-        assert_eq!(Switches::parse("on"), None);
-    }
-
-    #[test]
-    fn the_stalk_flashes_and_comes_back_after_the_bend() {
-        let f = Flash { hz: 1.5, lit: 0.5 };
-        let mut s = Switches::default();
-        s.push(Side::Left);
-        assert!(s.flash(Side::Left, f) && !s.flash(Side::Right, f));
-        assert_eq!(s.signalling(), Some("left"));
-        // Half a flash later it is dark, a whole one later lit.
-        s.tick(0.5 / f.hz + 0.01, 0.0);
-        assert!(!s.flash(Side::Left, f));
-        s.tick(0.5 / f.hz, 0.0);
-        assert!(s.flash(Side::Left, f));
-        // A lane's worth of steering, or the wrong way: it stays.
-        for wheel in [-30.0, 0.0, 200.0, 0.0] {
-            s.tick(0.0, wheel);
-            assert!(s.signal.is_some(), "{wheel}");
-        }
-        // Into the bend and straight again: it goes.
-        s.tick(0.0, -90.0);
-        s.tick(0.0, -20.0);
-        assert!(s.signal.is_some());
-        s.tick(0.0, -10.0);
-        assert!(s.signal.is_none());
-        // Pushed twice: off; pushed the other way: across.
-        s.push(Side::Left);
-        s.push(Side::Right);
-        assert!(s.flash(Side::Right, f) && !s.flash(Side::Left, f));
-        s.push(Side::Right);
-        assert!(s.signal.is_none());
-    }
 
     /// A car's file of the game's, as read.
     fn file(kind: crate::cars::CarKind) -> ModelFile {
@@ -1377,7 +1227,7 @@ mod tests {
             sim.cars[0].lamps = Switches::parse("low").unwrap();
             if let Some(part) = on_for {
                 sim.cars[0].lamps.push(Side::Left);
-                sim.cars[0].lamps.tick(part / flash.hz, 0.0);
+                sim.cars[0].lamps.tick(part / flash.hz, 0.0, [lamps().set, lamps().free]);
             }
             let mut w = World::new();
             w.insert_resource(SimRes(sim));

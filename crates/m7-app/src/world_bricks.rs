@@ -810,7 +810,7 @@ pub(crate) mod tests {
     pub(crate) fn drive_through(t: &Arc<SceneTerrain>, layout: &crate::layout::Layout, ri: usize, s0: f64, s1: f64, kmh: f64, middle: bool) -> Result<(f64, f64, f64), (f64, String)> {
         use crate::controls::shaping::RawInput;
         let mut sim = crate::sim::Sim::new();
-        sim.cars[0].car = m7_physics::Car::new(crate::road_eval::road_setup());
+        sim.cars[0].car = crate::sim_car::built(crate::road_eval::road_setup());
         (sim.layout, sim.terrain) = (layout.clone(), t.clone());
         sim.cars[0].car.set_terrain(sim.terrain.clone());
         let way = if s1 < s0 { -1.0 } else { 1.0 };
@@ -1946,8 +1946,8 @@ pub(crate) mod tests {
         let car = parked.iter().find(|p| (p.c[0] - qa[0]).abs() < 300.0).unwrap_or(&parked[0]).clone();
         let (kind, c, rot) = (car.kind, car.c, car.rot);
         let tile = f.cell(c[0], c[1], TILE_LEVEL);
-        let vm = crate::parking::mesh(kind, car.colour);
-        for (low, group, parts) in [(false, crate::stream::layer_group(crate::parking::LAYER_VEHICLES), vec![&vm.body]), (true, crate::stream::layer_group(crate::scenery_view::LAYER_BUILDINGS), vec![&vm.body, &vm.glass])] {
+        let vm = crate::parking_view::mesh(kind, car.colour);
+        for (low, group, parts) in [(false, crate::stream::layer_group(crate::parking_view::LAYER_VEHICLES), vec![&vm.body]), (true, crate::stream::layer_group(crate::scenery_view::LAYER_BUILDINGS), vec![&vm.body, &vm.glass])] {
             let drawn: Vec<[f64; 3]> = bricks
                 .build_chunks(tile, low)
                 .unwrap()

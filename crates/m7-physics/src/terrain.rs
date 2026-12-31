@@ -5,6 +5,7 @@
 //! deterministic. Heights must be continuous: "vertical" faces are steep ramps over about
 //! a centimetre, so the tyre and underbody penalty forces stay finite.
 
+use crate::tyre::Slide;
 use std::f64::consts::PI;
 
 /// A height field over world X/Z.
@@ -41,6 +42,10 @@ pub trait Terrain: Send + Sync {
     }
 }
 
+/// A road tyre's peak grip on dry asphalt, the one the figures for unpaved ground are relative to:
+/// the middle of Wong's 0.80-0.90 ("Theory of Ground Vehicles", Table 1.2).
+pub const ROAD_TYRE_PEAK: f64 = 0.85;
+
 /// The ground under a point: friction scale (relative to the tyre's reference dry
 /// asphalt) and, for ground that gives way, its soil.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -48,15 +53,34 @@ pub struct Ground {
     /// Used on rigid ground (the tyre's rubber friction is scaled by it); on loose ground
     /// the soil's own shear strength sets the forces and this is ignored.
     pub mu_scale: f64,
+    /// The most of a tyre's own peak on dry asphalt that counts here: ground that shears
+    /// under a tyre holds no more for a stickier one (`unpaved`). Infinite elsewhere.
+    pub tyre_most: f64,
+    /// What a tyre's forces do at large slip, on rigid ground.
+    pub slide: Slide,
     pub soil: Option<Soil>,
 }
 
 impl Ground {
     pub const fn rigid(mu_scale: f64) -> Ground {
-        Ground { mu_scale, soil: None }
+        Ground { mu_scale, tyre_most: f64::INFINITY, slide: Slide::Falls, soil: None }
+    }
+    /// Gravel, packed or loose, a verge or dry grass: `mu_scale` holds up to a road tyre's grip on dry asphalt,
+    /// `ROAD_TYRE_PEAK`. ASSUMED: no source found measures a stickier tyre on
+    /// any of them. The forces level off at large slip (`Slide::Levels`).
+    pub const fn unpaved(mu_scale: f64) -> Ground {
+        Ground { mu_scale, tyre_most: ROAD_TYRE_PEAK, slide: Slide::Levels, soil: None }
+    }
+    /// Loose gravel: as `unpaved`, `mu_scale` being what a locked wheel holds (`Slide::Ploughs`).
+    pub const fn stones(mu_scale: f64) -> Ground {
+        Ground { mu_scale, tyre_most: ROAD_TYRE_PEAK, slide: Slide::Ploughs, soil: None }
     }
     pub const fn loose(mu_scale: f64, soil: Soil) -> Ground {
-        Ground { mu_scale, soil: Some(soil) }
+        Ground { mu_scale, tyre_most: f64::INFINITY, slide: Slide::Falls, soil: Some(soil) }
+    }
+    /// The friction scale for a tyre whose peak on dry asphalt is `peak`.
+    pub fn mu_for(&self, peak: f64) -> f64 {
+        if peak > self.tyre_most { self.mu_scale * self.tyre_most / peak } else { self.mu_scale }
     }
 }
 
@@ -94,6 +118,9 @@ pub struct Soil {
     /// Depth of the soft layer over firm ground [m] (infinite: no firm bottom within
     /// reach of a wheel). A tyre that reaches it bears on the firm bottom.
     pub depth: f64,
+    /// Density of the soil a rolling tyre throws aside [kg/m³], 0 where that is left out
+    /// (see `soil`, "Speed").
+    pub thrown: f64,
 }
 
 impl Soil {
@@ -218,6 +245,12 @@ impl SoilKind {
             unload_a: 503_000e3,
             steel_mu: steel,
             depth: f64::INFINITY,
+            // Worked out: quartz, 2648 kg/m³, with the pore space measured in place on a beach of
+            // fine sand, 0.42: 2648 x 0.58 = 1536 (Coastal Engineering Manual EM 1110-2-1100,
+            // Part III, ch. 1, pp. III-1-27 and 28). Another beach than ours. The
+            // same manual's table of loose dry sands has 1430, 1590 and 1610 (p. III-1-30). The law
+            // is for dry grains: the soils that hold together are left without it.
+            thrown: if self == SoilKind::DrySand { 1540.0 } else { 0.0 },
         }
     }
 }
@@ -487,6 +520,18 @@ impl Terrain for Composite {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Unpaved ground holds a tyre by its share of asphalt up to a road tyre's peak, and a
+    /// stickier one no more than that; every other ground scales whatever the tyre brings.
+    #[test]
+    fn a_sticky_tyre_gains_nothing_off_the_road() {
+        let g = Ground::unpaved(0.72);
+        for (peak, holds) in [(0.80, 0.72 * 0.80), (0.85, 0.72 * 0.85), (1.05, 0.72 * 0.85), (1.6, 0.72 * 0.85)] {
+            assert!((g.mu_for(peak) * peak - holds).abs() < 1e-12, "{peak}");
+        }
+        assert_eq!(g.mu_for(0.80), 0.72);
+        assert_eq!(Ground::rigid(0.55).mu_for(1.6), 0.55);
+    }
 
     #[test]
     fn block_profile_and_broad_phase() {

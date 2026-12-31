@@ -1649,7 +1649,7 @@ fn fingers(touches: &Touches) -> (Vec2, Option<(f64, Vec2)>) {
 /// What the controllers ask of the globe in this frame, by its functions: how the earth is
 /// turned (east, north; whole at 1), how the view goes closer (farther below 0), and whether
 /// the place under the crosshair is driven to or the globe closed. Read with the other input
-/// (`input::gather_input`): a gamepad by its map (`input::PAD_GLOBE`), a wheel by its bindings.
+/// (`input::gather_input`): a gamepad by its map (`gamepad::PAD_GLOBE`), a wheel by its bindings.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
 pub struct Hands {
     turn: [f64; 2],
@@ -1666,7 +1666,7 @@ impl Hands {
     }
 
     pub(crate) fn read(pad: Option<&Gamepad>, wheel: &crate::wheel::WheelInput) -> Hands {
-        use crate::input::PAD_GLOBE;
+        use crate::gamepad::PAD_GLOBE;
         use crate::wheel::Func;
         let on_wheel = |f: Function| Func::ALL.into_iter().find(|w| Function::from(*w) == f);
         let on_pad = |f: Function| PAD_GLOBE.iter().filter(move |r| r.1 == f).map(|r| r.0);

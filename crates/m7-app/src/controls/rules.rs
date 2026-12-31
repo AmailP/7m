@@ -122,7 +122,7 @@ fn nothing_under_controls_knows_a_car() {
 }
 
 /// The kinds of device, a shaping file each.
-const KINDS: [&str; 3] = ["keyboard", "stick", "wheel"];
+const KINDS: [&str; 3] = ["keyboard", "gamepad", "wheel"];
 
 /// A kind's shaping without its tests.
 fn kind(name: &str) -> Source {
@@ -131,26 +131,34 @@ fn kind(name: &str) -> Source {
     f
 }
 
-/// Cuts a file where its tests begin: at the first test module written in it. (A test module in
-/// a file of its own, or a name for tests alone, may stand above the game's code.)
+/// Blanks the test modules written in a file, each from its first line to the brace that closes it at the start of a
+/// line; what stands below one is the game's code again. (A test module in a file of its own, or a name for tests alone, is
+/// one line, and stays.)
 fn without_tests(f: &mut Source) {
-    let tests = f
-        .lines
-        .windows(2)
-        .position(|w| w[0] == "#[cfg(test)]" && w[1].starts_with("mod ") && w[1].ends_with('{'));
-    if let Some(n) = tests {
-        f.lines.truncate(n);
+    let mut from = 1;
+    while let Some(n) = (from..f.lines.len()).find(|n| {
+        let module = f.lines[*n].trim_start_matches("pub(crate) ");
+        f.lines[n - 1] == "#[cfg(test)]" && module.starts_with("mod ") && module.ends_with('{')
+    }) {
+        let last = (n..f.lines.len()).find(|m| f.lines[*m] == "}");
+        from = last.unwrap_or(f.lines.len() - 1) + 1;
+        f.lines[n - 1..from].iter_mut().for_each(String::clear);
     }
 }
 
 #[test]
-fn a_files_tests_begin_at_a_module_with_a_body() {
+fn a_files_tests_are_its_modules_with_a_body() {
     let lines = [
         "#[cfg(test)]",
         "mod rules;",
         "#[cfg(test)]",
         "use a::b;",
         "fn game() {}",
+        "#[cfg(test)]",
+        "pub(crate) mod count {",
+        "    fn a() {}",
+        "}",
+        "fn more_of_the_game() {}",
         "#[cfg(test)]",
         "mod tests {",
         "}",
@@ -160,11 +168,14 @@ fn a_files_tests_begin_at_a_module_with_a_body() {
         lines: lines.map(String::from).to_vec(),
     };
     without_tests(&mut f);
-    assert_eq!(f.lines, lines[..5]);
+    let mut left = lines;
+    left[5..9].fill("");
+    left[10..].fill("");
+    assert_eq!(f.lines, left);
     let mut controls = read("controls/mod.rs");
-    let whole = controls.lines.len();
+    let whole = controls.lines.clone();
     without_tests(&mut controls);
-    assert_eq!(controls.lines.len(), whole, "it has no tests of its own");
+    assert_eq!(controls.lines, whole, "it has no tests of its own");
 }
 
 /// The names a file offers at its top level, to the crate or beyond.
@@ -191,8 +202,8 @@ fn offered(f: &Source) -> Vec<String> {
 
 /// A change to one kind of device leaves the others alone: outside its tests no kind
 /// imports another's file, nor a name of its by way of the parent module, which offers them
-/// all. (Figures two kinds have in common today, as the flick's rates and the keyboard's, or
-/// the handbrake's, are written in each one's file.)
+/// all. (Figures two kinds have in common today, as the
+/// handbrake's, are written in each one's file.)
 #[test]
 fn a_kind_imports_no_other_kind() {
     for name in KINDS {
@@ -246,9 +257,9 @@ fn the_pedals_do_not_name_the_traction_aid() {
         "Aids",
         "rear_slip",
     ];
-    let pedals = [read("controls/shaping/pedals.rs"), kind("keyboard")];
+    let pedals = [kind("keyboard")];
     assert!(
-        pedals[1].lines.iter().any(|l| l.contains("fn key_pedals(")),
+        pedals[0].lines.iter().any(|l| l.contains("fn key_pedals(")),
         "the keys' pedals are elsewhere"
     );
     let found = places(&pedals, |l| words(l).any(|w| AID.contains(&w)));
@@ -293,13 +304,12 @@ fn the_shaping_is_given_its_figures() {
 #[test]
 fn the_scripted_drivers_are_on_the_frozen_figures() {
     // (`read` fails on a file that is not there.)
-    const DRIVERS: [&str; 10] = [
+    const DRIVERS: [&str; 9] = [
         "selftest.rs",
         "course_tests.rs",
         "loop_tests.rs",
         "training.rs",
         "road_eval.rs",
-        "drift_eval.rs",
         "road_course_tests.rs",
         "setts_drive_tests.rs",
         "model_car.rs",
@@ -399,8 +409,7 @@ fn no_game_code_names_a_key() {
         .into_iter()
         .filter(|f| f.path != "keymap.rs" && !tests.contains(&f.path))
         .collect();
-    // (`main.rs` has a module for the tests above the game's own code.)
-    for f in files.iter_mut().filter(|f| f.path != "main.rs") {
+    for f in &mut files {
         without_tests(f);
     }
     let found = places(&files, |l| {
@@ -449,6 +458,43 @@ fn one_file_uses_hidapi() {
     assert_eq!(files, ["ffb/classic_hid.rs"]);
 }
 
+/// Whether a run reads the controllers is decided in one file. It alone adds what brings them in, and ours for iOS
+/// alone writes what they do; so `gamepad.rs`, `wheel.rs` and the rest find none in a run that is to have none. The
+/// wheel's force feedback starts by the same word.
+#[test]
+fn one_file_lets_the_controllers_in() {
+    let mut all = sources("");
+    all.iter_mut().for_each(without_tests);
+    for (what, homes) in [
+        ("DefaultPlugins", &["devices.rs"][..]),
+        ("GilrsPlugin", &["devices.rs"]),
+        ("IosPadPlugin", &["devices.rs", "ios_pad.rs"]),
+        ("Gamepad::default(", &[]),
+        ("GamepadConnectionEvent::new(", &["ios_pad.rs"]),
+        ("RawGamepadAxisChangedEvent::new(", &["ios_pad.rs"]),
+        ("RawGamepadButtonChangedEvent::new(", &["ios_pad.rs"]),
+        ("objc2_game_controller", &["ios_pad.rs"]),
+        ("Ffb::start(", &["ffb/mod.rs"]),
+    ] {
+        let elsewhere = all.iter().filter(|f| !homes.contains(&f.path.as_str()));
+        let found = places(elsewhere, |l| l.contains(what));
+        assert!(
+            found.is_empty(),
+            "`{what}` belongs in {homes:?} alone: {found:#?}"
+        );
+    }
+    // `main` adds them by the word of `devices` alone, and the force feedback by that and more.
+    let asked = places(&all, |l| {
+        l.contains("devices::Sources") && l.trim() != "devices.add(&mut app, devices::Sources);"
+    });
+    assert!(asked.is_empty(), "{asked:#?}");
+    let main = read("main.rs").lines.join("\n");
+    let ffb = main.split("ffb::FfbPlugin {").nth(1).expect("the plugin");
+    let enabled = ffb.split("demo:").next().expect("its first field").trim();
+    let asks = enabled.starts_with("enabled: devices.read()\n") && !enabled.contains("||");
+    assert!(asks, "the force feedback asks `devices` first: {enabled}");
+}
+
 /// The shared pieces of the shaping are written once. (`shape` is a common word: the
 /// curve's is known by its arguments.)
 #[test]
@@ -460,8 +506,8 @@ fn each_piece_is_defined_once() {
         ("fn hand_rate_for(", "controls/shaping/rate.rs"),
         ("fn curve_k(", "controls/shaping/curve.rs"),
         ("fn shape(x: f64, curve: f64)", "controls/shaping/curve.rs"),
-        ("fn unshape(", "controls/shaping/curve.rs"),
-        ("fn slip_rate_of(", "controls/mod.rs"),
+        ("fn power_for(", "controls/shaping/gamepad.rs"),
+        ("fn spread(", "controls/shaping/gamepad.rs"),
         ("fn throttle_cap(", "controls/shaping/traction.rs"),
     ] {
         let found = places(&all, |l| l.contains(piece));

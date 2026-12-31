@@ -18,6 +18,10 @@ next build starts again from the scripts.
 | la Zeppa, the wedge saloon | [`cars/zeppa`](cars/zeppa/README.md) |
 | la Scatoletta | [`cars/scatoletta`](cars/scatoletta/README.md) |
 | il Soffione, the 2+2 coupé | [`cars/soffione`](cars/soffione/README.md) |
+| la Visiera, the short wedge coupé | [`cars/visiera`](cars/visiera/README.md) |
+| la Tozza, the short wide hatchback | [`cars/tozza`](cars/tozza/README.md) |
+| la Briciola, the smallest | [`cars/briciola`](cars/briciola/README.md) |
+| la Cassapanca, the estate | [`cars/cassapanca`](cars/cassapanca/README.md) |
 | la Gipippa, the open 4x4 | [`cars/gipippa`](cars/gipippa/README.md) |
 
 Seven cars also have a `start.glb`, the file their build opens first. It gives the places of the

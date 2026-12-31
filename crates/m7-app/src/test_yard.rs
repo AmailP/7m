@@ -440,7 +440,7 @@ pub struct Guide {
     /// The reverse into the gap, from the pull-up point.
     pub rev: Vec<[f64; 2]>,
     /// Where the car's reference point stops, and the way it faces there (the stop box,
-    /// the hill start's line; see `nose_reach`): the marks are darker for some metres
+    /// the hill start's line; see `nose_reaches`): the marks are darker for some metres
     /// before them.
     pub stops: Vec<([f64; 2], [f64; 2])>,
     /// Arrows where the way is not plain from the path alone (which way round the wet
@@ -463,15 +463,15 @@ fn unit(a: [f64; 2]) -> [f64; 2] {
     [a[0] / l, a[1] / l]
 }
 
-/// The farthest any car's nose reaches ahead of its reference point (the chassis frame's
+/// The shortest and the farthest the cars' noses reach ahead of its reference point (the chassis frame's
 /// origin, which the guide's line follows) [m]: from each car's own contact outline, as
-/// the timing finds the nose (`course_run::observe`). A stop is placed for this nose, so
+/// the timing finds the nose (`course_run::observe`). A stop is placed for the farthest, so
 /// a shorter car stops with its nose a little further back, still inside. (The game's own cars:
 /// a player's car more does not move the marks.)
-pub fn nose_reach() -> f64 {
+fn nose_reaches() -> (f64, f64) {
     let of = |extra: bool| crate::cars::CarKind::all().filter(move |k| k.folder().extra == extra).map(|k| k.shape().nose());
-    let farthest = |noses: &mut dyn Iterator<Item = f64>| noses.reduce(f64::max);
-    farthest(&mut of(false)).or_else(|| farthest(&mut of(true))).expect("a run has a car")
+    let ends = |noses: &mut dyn Iterator<Item = f64>| noses.map(|n| (n, n)).reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)));
+    ends(&mut of(false)).or_else(|| ends(&mut of(true))).expect("a run has a car")
 }
 
 fn mid(a: [f64; 2], b: [f64; 2]) -> [f64; 2] {
@@ -599,7 +599,7 @@ impl TestYard {
         let home = [0.5 * (sb[0] + sb[1]), 0.5 * (sb[2] + sb[3])];
         let mut p = vec![home];
         let (mut stops, mut rev, mut arrows) = (Vec::new(), Vec::new(), Vec::new());
-        let reach = nose_reach();
+        let (shortest, reach) = nose_reaches();
         let fwd_arrow = |at: [f64; 2], d: [f64; 2]| GuideArrow {
             at,
             dir: unit(d),
@@ -684,15 +684,15 @@ impl TestYard {
                         stops.push((s, d));
                     }
                     Check::StopLine { a, b, depth } => {
-                        // Stopped short of the line by half the depth allowed.
+                        // Stopped short of the line, within the depth allowed.
                         let m = mid(a, b);
                         let from = *p.last().unwrap();
                         let d = sub(m, from);
                         let l = len(d).max(1e-9);
-                        // The longest-nosed car's nose a third of the allowed depth
-                        // short of the line (the shortest's then about 1.3 m short).
+                        // The cars' noses, the longest's to the shortest's, in the middle
+                        // of the allowed depth: as much room before the first as after the last.
                         let d = [d[0] / l, d[1] / l];
-                        let k = depth / 3.0 + reach;
+                        let k = (depth + shortest + reach) / 2.0;
                         let s = [m[0] - d[0] * k, m[1] - d[1] * k];
                         p.push(s);
                         stops.push((s, d));

@@ -13,7 +13,7 @@
 use crate::changes::{At, Changes, Id, Rest, What};
 use crate::contact::{face_of, resolve_among, CarKin, CarShape, ContactForce, ContactState};
 use crate::layout::{Layout, ObstacleKind, Shape};
-use crate::vehicles::{self, VehicleKind};
+use crate::vehicle_kinds::{self, VehicleKind};
 use crate::world_store::World;
 use m7_physics::nalgebra::{Isometry3, Matrix3, Point3, Rotation3, Translation3, UnitQuaternion, Vector3};
 use m7_physics::standing::{Push, Slider, Standing};
@@ -98,7 +98,7 @@ fn own(yaw: f64, d: [f64; 2]) -> [f64; 2] {
 
 /// The middle of a kind's wheelbase, forward of the middle of its footprint [m].
 fn wheels_ahead(kind: VehicleKind) -> f64 {
-    let [f, r] = vehicles::spec(kind).axle_x();
+    let [f, r] = vehicle_kinds::spec(kind).axle_x();
     0.5 * (f + r) as f64
 }
 
@@ -109,7 +109,7 @@ impl Others<'_> {
         match ob.shape {
             Shape::Turned { c, .. } => {
                 let bits = crate::world_store::bits(ob);
-                let is_it = |s: &Stood| crate::world_store::bits(&vehicles::obstacle(s.kind, s.c, s.yaw)) == bits;
+                let is_it = |s: &Stood| crate::world_store::bits(&vehicle_kinds::obstacle(s.kind, s.c, s.yaw)) == bits;
                 let mut own = layout.parked.iter().map(|p| Stood { kind: p.kind, c: p.at, yaw: p.yaw });
                 own.find(is_it).or_else(|| {
                     let tile = self.world?.terrain.tile_at(c[0], c[1])?;
@@ -139,7 +139,7 @@ impl Others<'_> {
             return Some(i);
         }
         let stood = self.find(layout, o)?;
-        let (home, d) = (layout.obstacles[o as usize].shape, vehicles::spec(stood.kind));
+        let (home, d) = (layout.obstacles[o as usize].shape, vehicle_kinds::spec(stood.kind));
         let (c, half, turn) = match home {
             Shape::Turned { c, half, turn } => (c, half, turn),
             Shape::Aabb { c, half } => (c, half, 0.0),
@@ -490,7 +490,7 @@ mod tests {
         let mut l = Layout { spawn: ([-60.0, 0.0], 0.0), ..Default::default() };
         for &(k, at, yaw) in parked {
             l.parked.push(ParkedCar { c: at, yaw, kind: kind(k), colour: 0, at });
-            l.obstacles.push(vehicles::obstacle(kind(k), at, yaw));
+            l.obstacles.push(vehicle_kinds::obstacle(kind(k), at, yaw));
         }
         l.obstacles.extend_from_slice(more);
         l.grid = Some(ObstacleGrid::build(&l.obstacles));

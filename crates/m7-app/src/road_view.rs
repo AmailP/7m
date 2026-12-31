@@ -9,7 +9,8 @@ pub(crate) use crate::area_look::Tint;
 use crate::area_look::AreaLook;
 use crate::blend::{hash, mix, smooth01};
 use crate::meshes::{cylinder, MeshBuilder};
-use crate::scene::RoadScene;
+use crate::scene::{water_level, RoadScene};
+pub(crate) use crate::scene::bbox2;
 use bevy::prelude::*;
 use m7_scene::format::flags;
 use m7_scene::placed::Tone;
@@ -508,26 +509,6 @@ impl Tiles {
         }
         self.map.into_iter()
     }
-}
-
-/// Bounding box [x0, x1, z0, z1] of 2-D points.
-pub(crate) fn bbox2(pts: impl Iterator<Item = [f64; 2]>) -> [f64; 4] {
-    pts.fold(
-        [
-            f64::INFINITY,
-            f64::NEG_INFINITY,
-            f64::INFINITY,
-            f64::NEG_INFINITY,
-        ],
-        |b, p| {
-            [
-                b[0].min(p[0]),
-                b[1].max(p[0]),
-                b[2].min(p[1]),
-                b[3].max(p[1]),
-            ]
-        },
-    )
 }
 
 /// A world point as a mesh's vertex, measured from the thread's origin
@@ -1235,7 +1216,7 @@ pub(crate) fn chunk_tiles(road: &RoadScene, sh: &Shared, key: (i32, i32), mut ti
         tiles.call(p[0], p[1], 3, c);
     }
     crate::scenery_view::spawn_scenery(&mut tiles, scene, t, &|x, z| ground.below(t, sh, x, z));
-    crate::parking::draw(&mut tiles, road);
+    crate::parking_view::draw(&mut tiles, road);
     // (No chunk carries a start box: every challenge's start is drawn by one path on every
     // ground, `world::spawn_start`, so a box moved in its file needs no new chunks or
     // bricks.)
@@ -1261,13 +1242,6 @@ pub(crate) fn tree_calls(
             Some((p, Call::Tree { tr, k: crate::scenery_view::point_key(p, geo) as u32 }))
         })
         .collect()
-}
-
-/// The level of the water a point is by: the lake or reservoir within
-/// `m7_scene::terrain::WATER_SHORE` of it, else the sea (far below everything in a scene
-/// with none).
-pub(crate) fn water_level(t: &SceneTerrain, x: f64, z: f64) -> f64 {
-    t.water_near(x, z).unwrap_or(t.sea_level())
 }
 
 /// Whether all of these points' box lies in a lake with its surface at the lake's own level. By the terrain's water

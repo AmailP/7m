@@ -434,7 +434,7 @@ fn a_stone_lane_is_felt_from_the_same_record() {
     let mut sds = Vec::new();
     for (stone, way) in [(true, run(true, Some("Via Sant'Anna"))), (false, run(false, None))] {
         let mut sim = crate::sim::Sim::new();
-        sim.cars[0].car = m7_physics::Car::new(crate::road_eval::road_setup());
+        sim.cars[0].car = crate::sim_car::built(crate::road_eval::road_setup());
         let i0 = 5;
         let ll = m7_scene::s2cell::latlon_of_xyz(b.frame.xyz(way[i0].p[0], way[i0].p[1]));
         crate::globe_jump::start(&mut sim, &root, ll).unwrap();

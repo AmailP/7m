@@ -5,7 +5,8 @@
 use crate::cars::CarKind;
 use crate::figure_contract::is_mark;
 use crate::model_extras::is_rod;
-use crate::vehicles::{VehicleKind, ROLE_COLOURS};
+use crate::vehicle_kinds::VehicleKind;
+use crate::vehicles::ROLE_COLOURS;
 use m7_physics::params::Suspension;
 
 /// The wheels, in the physics' order.
@@ -238,7 +239,7 @@ pub fn driven(kind: CarKind) -> Contract {
     if matches!(kind.file().physics.front.suspension, Suspension::SteeredLeafAxle(_)) {
         parts.push("axle_front");
     }
-    if matches!(kind.file().physics.rear.suspension, Suspension::LeafAxle(_) | Suspension::FourLink(_)) {
+    if matches!(kind.file().physics.rear.suspension, Suspension::LeafAxle(_) | Suspension::FourLink(_) | Suspension::PanhardAxle(_)) {
         parts.push("axle_rear");
     }
     let roof = roof_opens(kind);

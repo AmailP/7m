@@ -33,10 +33,6 @@
 //!
 //! `PROBE="name=value ...; ..."` adds setups to the report.
 
-use crate::cars::CarKind;
-use crate::controls::settings::Settings;
-use crate::controls::shaping::{self, stick_for, Aids, RawInput};
-use crate::controls::{slip_rate_of, CarSide};
 use m7_physics::nalgebra::Vector3;
 use m7_physics::{Car, CarParams, Controls};
 use std::collections::VecDeque;
@@ -88,84 +84,28 @@ fn cue(car: &Car, dir: f64) -> Cue {
     }
 }
 
-/// The aids of the driver on the stick: both on, the game's defaults.
-const AIDS: Aids = Aids {
-    traction: true,
-    flick: true,
-};
-
-/// Hands and feet with the delayed view of the car. With `law` the steering goes
-/// through the game's gamepad-stick law (the stick sets the front slip angle; the thumb is
-/// quick, so no hand-speed limit) and `steer` is the shaped result.
+/// Hands and feet with the delayed view of the car.
 struct Hands {
     steer: f64,
     throttle: f64,
     handbrake: f64,
-    stick: f64,
-    law: Option<shaping::Hands>,
-    /// Scripted entry phase: `steer` is used as is (the stick law takes over from it).
-    direct: bool,
     /// Cues (frame of a left turn), newest last.
     q: VecDeque<Cue>,
 }
 
 impl Hands {
-    fn new(steer: f64, throttle: f64, stick: bool) -> Hands {
-        // (The pedals go straight through it, so only the wheel has a position to take over.)
-        let law = stick.then(|| {
-            let base = crate::controls::shaping::BASE_LOCK_DEG;
-            let mut law = shaping::Hands::new(base, Settings::fixture());
-            law.take_wheel_at(steer);
-            law
-        });
+    fn new(steer: f64, throttle: f64) -> Hands {
         Hands {
             steer,
             throttle,
             handbrake: 0.0,
-            stick: 0.0,
-            law,
-            direct: false,
             q: VecDeque::new(),
         }
     }
-    /// On the stick, hold it where it keeps the front slip angle the car has now (the
-    /// stick position for a steady corner).
-    fn settle(&mut self, car: &Car) {
-        let steer = self.steer;
-        if let Some(law) = self.law.as_mut() {
-            let side = Self::sense(car);
-            law.take_wheel_at(steer);
-            let c = Settings::fixture().controller;
-            self.stick = stick_for(steer, side.front_alpha.to_degrees(), AIDS, &side, &c);
-        }
-    }
-    /// Drive the front wheels to front slip `slip` [rad] towards the turn `dir`: on a wheel,
-    /// the road-wheel angle along the front axle's travel now plus `slip`; on the stick,
-    /// the stick at that slip angle.
+    /// Drive the front wheels to front slip `slip` [rad] towards the turn `dir`: the road-wheel
+    /// angle along the front axle's travel now plus `slip`.
     fn aim(&mut self, car: &Car, dir: f64, slip: f64) {
-        if self.law.is_some() {
-            let fl = car.info().full_lock_deg.abs().to_radians();
-            let target = -dir * (cue(car, dir).front_dir + slip) / fl;
-            let (side, c) = (Self::sense(car), Settings::fixture().controller);
-            self.stick = stick_for(target, -dir * slip.to_degrees(), AIDS, &side, &c);
-        } else {
-            self.steer_to(car, dir, cue(car, dir).front_dir + slip);
-        }
-    }
-    /// The car as the stick law reads it (what `SimCar::car_side` gives in the game). The
-    /// setups evaluated are the roadster's: its steering wheel and its wheelbase.
-    fn sense(car: &Car) -> CarSide {
-        let t = car.telemetry();
-        CarSide {
-            wheel_turn_deg: CarKind::Scheggia.wheel_turn_deg(car.params()),
-            full_lock_deg: car.info().full_lock_deg.abs(),
-            wheelbase_m: shaping::STICK_WHEELBASE,
-            speed: t.speed,
-            front_alpha: 0.5 * (t.wheels[0].alpha + t.wheels[1].alpha),
-            rear_alpha: 0.5 * (t.wheels[2].alpha + t.wheels[3].alpha),
-            rear_slip: t.wheels[2].kappa.max(t.wheels[3].kappa),
-            slip_rate: slip_rate_of(t.yaw_rate, t.lat_g, t.speed),
-        }
+        self.steer_to(car, dir, cue(car, dir).front_dir + slip);
     }
     /// Record the car and return the cue `TRACK` ago in the frame of `dir`, its body-slip
     /// rate over the 50 ms before.
@@ -199,28 +139,7 @@ impl Hands {
     fn pedal_to(&mut self, target: f64, rate: f64) {
         self.throttle += (target - self.throttle).clamp(-rate * DT, rate * DT);
     }
-    fn controls(&mut self, car: &Car) -> Controls {
-        if let Some(law) = self.law.as_mut().filter(|_| !self.direct) {
-            let raw = RawInput {
-                steer: self.stick,
-                analog_steer: true,
-                throttle: self.throttle,
-                handbrake: self.handbrake,
-                direct_pedals: true,
-                ..Default::default()
-            };
-            let c = law.step(&raw, AIDS, &Self::sense(car), DT);
-            self.steer = c.steer;
-            return Controls {
-                steer: c.steer,
-                throttle: self.throttle,
-                handbrake: self.handbrake,
-                ..Default::default()
-            };
-        }
-        if let Some(law) = self.law.as_mut() {
-            law.take_wheel_at(self.steer);
-        }
+    fn controls(&self) -> Controls {
         Controls {
             steer: self.steer,
             throttle: self.throttle,
@@ -234,7 +153,7 @@ impl Hands {
 fn new_car(p: &CarParams, gear: i32) -> Car {
     let mut q = p.clone();
     q.start_gear = gear;
-    let mut car = Car::new(q);
+    let mut car = crate::sim_car::built(q);
     car.set_terrain(Arc::new(m7_physics::Flat::default()));
     car
 }
@@ -429,20 +348,12 @@ impl Track {
 /// Power-over from the steady corner: throttle to full at 3.5/s. `driver`: false = hands
 /// fixed for 3.5 s (progressivity); true = the drift driver takes over 0.25 s after the cue
 /// (body slip 3 deg above the steady value) and drives a 35 deg drift (5 s in all).
-pub fn power_over(
-    p: &CarParams,
-    stick: bool,
-    gear: i32,
-    kmh: f64,
-    radius: f64,
-    driver: bool,
-) -> Run {
+pub fn power_over(p: &CarParams, gear: i32, kmh: f64, radius: f64, driver: bool) -> Run {
     let Some((mut car, steer0, thr0)) = steady(p, gear, kmh, radius) else {
         return Run::default();
     };
     let b0 = beta_deg(&car);
-    let mut h = Hands::new(steer0, thr0, stick);
-    h.settle(&car);
+    let mut h = Hands::new(steer0, thr0);
     let mut ctl = DriftCtl::new(35.0, radius);
     let mut tr = Track::new();
     let mut onset: Option<f64> = None;
@@ -462,7 +373,7 @@ pub fn power_over(
             }
             _ => h.pedal_to(1.0, 3.5),
         }
-        car.step(DT, &h.controls(&car));
+        car.step(DT, &h.controls());
         let b = beta_deg(&car);
         tr.tick(&car, t, b);
         if tr.spun {
@@ -484,7 +395,7 @@ const HB_PULL: f64 = 0.35;
 /// handbrake (0.1 s to full) for `HB_PULL`, throttle closed; the drift driver takes over
 /// when the lever is released and drives a 35 deg drift on a 20 m circle (4 s in all).
 /// Rears lock: both rear slip ratios below -0.5 for 50 ms of the pull.
-pub fn handbrake_entry(p: &CarParams, stick: bool, kmh: f64) -> Run {
+pub fn handbrake_entry(p: &CarParams, kmh: f64) -> Run {
     let mut car = new_car(p, 3);
     car.set_motion(Vector3::new(kmh * KMH, 0.0, 0.0), Vector3::zeros());
     let c0 = Controls {
@@ -494,7 +405,7 @@ pub fn handbrake_entry(p: &CarParams, stick: bool, kmh: f64) -> Run {
     for _ in 0..500 {
         car.step(DT, &c0);
     }
-    let mut h = Hands::new(0.0, 0.3, stick);
+    let mut h = Hands::new(0.0, 0.3);
     let mut ctl = DriftCtl::new(35.0, 20.0);
     let mut tr = Track::new();
     let mut locked = 0.0;
@@ -503,18 +414,16 @@ pub fn handbrake_entry(p: &CarParams, stick: bool, kmh: f64) -> Run {
         let t = i as f64 * DT;
         let c = h.perceive(&car, 1.0);
         if t < HB_PULL {
-            h.direct = true;
             h.steer = -(t / 0.2).min(1.0) * 0.3;
             h.handbrake = (t / 0.1).min(1.0);
             h.throttle = 0.0;
         } else {
             h.handbrake = 0.0;
-            h.direct = false;
             h.aim(&car, 1.0, ctl.slip(&c));
             let u = ctl.pedal(&c);
             h.pedal_to(u, 4.0);
         }
-        car.step(DT, &h.controls(&car));
+        car.step(DT, &h.controls());
         let tl = car.telemetry();
         if t < HB_PULL && tl.wheels[2].kappa < -0.5 && tl.wheels[3].kappa < -0.5 {
             locked += DT;
@@ -537,7 +446,7 @@ pub fn handbrake_entry(p: &CarParams, stick: bool, kmh: f64) -> Run {
 /// Flick (feint) entry at `kmh` in 2nd: 0.4 s right at 20 % lock, then 0.4 s left at 35 %
 /// lock with the throttle closed, then full throttle; the drift driver takes over at the
 /// slip cue and drives a 35 deg drift on a 20 m circle.
-pub fn flick_entry(p: &CarParams, stick: bool, kmh: f64) -> Run {
+pub fn flick_entry(p: &CarParams, kmh: f64) -> Run {
     let mut car = new_car(p, 2);
     car.set_motion(Vector3::new(kmh * KMH, 0.0, 0.0), Vector3::zeros());
     let c0 = Controls {
@@ -547,7 +456,7 @@ pub fn flick_entry(p: &CarParams, stick: bool, kmh: f64) -> Run {
     for _ in 0..500 {
         car.step(DT, &c0);
     }
-    let mut h = Hands::new(0.0, 0.4, stick);
+    let mut h = Hands::new(0.0, 0.4);
     let mut ctl = DriftCtl::new(35.0, 20.0);
     let mut tr = Track::new();
     let mut onset = None;
@@ -559,8 +468,8 @@ pub fn flick_entry(p: &CarParams, stick: bool, kmh: f64) -> Run {
         if onset.is_none() && t > 0.8 && c.beta > 8.0 {
             onset = Some(t);
         }
-        h.direct = !onset.is_some_and(|t0| t >= t0 + DELAY - TRACK);
-        if !h.direct {
+        let direct = !onset.is_some_and(|t0| t >= t0 + DELAY - TRACK);
+        if !direct {
             h.aim(&car, 1.0, ctl.slip(&c));
             let u = ctl.pedal(&c);
             h.pedal_to(u, 4.0);
@@ -579,7 +488,7 @@ pub fn flick_entry(p: &CarParams, stick: bool, kmh: f64) -> Run {
                 h.pedal_to(1.0, 3.5);
             }
         }
-        car.step(DT, &h.controls(&car));
+        car.step(DT, &h.controls());
         let b = beta_deg(&car);
         tr.tick(&car, t, b);
         if tr.spun {
@@ -597,13 +506,7 @@ pub fn flick_entry(p: &CarParams, stick: bool, kmh: f64) -> Run {
 /// A drift set up directly: body slip 20 deg, the circle's yaw rate, wheels rolling
 /// freely, the front wheels along the front axle's travel, throttle 0.6; then the drift
 /// driver for 3 s.
-fn est_drift(
-    p: &CarParams,
-    stick: bool,
-    gear: i32,
-    kmh: f64,
-    radius: f64,
-) -> Option<(Car, Hands, DriftCtl)> {
+fn est_drift(p: &CarParams, gear: i32, kmh: f64, radius: f64) -> Option<(Car, Hands, DriftCtl)> {
     let mut car = new_car(p, gear);
     let v = kmh * KMH;
     let b0 = 20f64.to_radians();
@@ -613,15 +516,14 @@ fn est_drift(
     );
     let fl = car.info().full_lock_deg.abs().to_radians();
     let steer0 = (-(cue(&car, 1.0).front_dir + 0.03) / fl).clamp(-1.0, 1.0);
-    let mut h = Hands::new(steer0, 0.6, stick);
-    h.settle(&car);
+    let mut h = Hands::new(steer0, 0.6);
     let mut ctl = DriftCtl::new(TARGET, radius);
     for _ in 0..(3.0 / DT) as usize {
         let c = h.perceive(&car, 1.0);
         h.aim(&car, 1.0, ctl.slip(&c));
         let u = ctl.pedal(&c);
         h.pedal_to(u, 4.0);
-        car.step(DT, &h.controls(&car));
+        car.step(DT, &h.controls());
         let b = beta_deg(&car);
         if !b.is_finite() || b.abs() > 90.0 {
             return None;
@@ -634,16 +536,8 @@ fn est_drift(
 /// Hold: the drift set up directly, the driver on the throttle (PI) for 2.5 s, then the
 /// pedal held at `pedal` (None: PI throughout) for `hold` s; the steady part is the held
 /// time. Held: no spin, body slip 25-50 deg throughout, mean 30-45, under 95 % lock.
-pub fn hold(
-    p: &CarParams,
-    stick: bool,
-    gear: i32,
-    kmh: f64,
-    radius: f64,
-    pedal: Option<f64>,
-    hold: f64,
-) -> Run {
-    let Some((mut car, mut h, mut ctl)) = est_drift(p, stick, gear, kmh, radius) else {
+pub fn hold(p: &CarParams, gear: i32, kmh: f64, radius: f64, pedal: Option<f64>, hold: f64) -> Run {
+    let Some((mut car, mut h, mut ctl)) = est_drift(p, gear, kmh, radius) else {
         return Run {
             spun: true,
             ..Default::default()
@@ -660,7 +554,7 @@ pub fn hold(
             _ => ctl.pedal(&c),
         };
         h.pedal_to(u, 4.0);
-        car.step(DT, &h.controls(&car));
+        car.step(DT, &h.controls());
         let b = beta_deg(&car);
         tr.tick(&car, t, b);
         if tr.spun || car.telemetry().speed < 3.0 {
@@ -682,12 +576,12 @@ pub fn hold(
 
 /// Fixed-pedal holds over 0.30..1.00 (steps of 0.05): the pedals that held, and the width
 /// of the widest contiguous band of them.
-pub fn band(p: &CarParams, stick: bool, gear: i32, kmh: f64, radius: f64) -> (Vec<f64>, f64) {
+pub fn band(p: &CarParams, gear: i32, kmh: f64, radius: f64) -> (Vec<f64>, f64) {
     let us: Vec<f64> = (0..15).map(|k| 0.3 + 0.05 * k as f64).collect();
     let ok: Vec<bool> = std::thread::scope(|sc| {
         let hs: Vec<_> = us
             .iter()
-            .map(|&u| sc.spawn(move || hold(p, stick, gear, kmh, radius, Some(u), 8.0).drift))
+            .map(|&u| sc.spawn(move || hold(p, gear, kmh, radius, Some(u), 8.0).drift))
             .collect();
         hs.into_iter().map(|h| h.join().unwrap()).collect()
     });
@@ -713,8 +607,8 @@ const LIFT_TO: f64 = 0.0;
 /// Figure of eight: the left drift driven 2 s, then the driver switches to a right drift
 /// on a circle of the same radius: is a right drift established (> 20 deg) and held to the
 /// end (5 s) without a spin. The steady part is the last 1.5 s.
-pub fn figure_eight(p: &CarParams, stick: bool, gear: i32, kmh: f64, radius: f64) -> Run {
-    let Some((mut car, mut h, mut ctl)) = est_drift(p, stick, gear, kmh, radius) else {
+pub fn figure_eight(p: &CarParams, gear: i32, kmh: f64, radius: f64) -> Run {
+    let Some((mut car, mut h, mut ctl)) = est_drift(p, gear, kmh, radius) else {
         return Run {
             spun: true,
             ..Default::default()
@@ -744,7 +638,7 @@ pub fn figure_eight(p: &CarParams, stick: bool, gear: i32, kmh: f64, radius: f64
         // once he sees the slip through zero.
         swing &= c.beta < LIFT_TO;
         h.pedal_to(if swing { SWING_PEDAL } else { u }, 4.0);
-        car.step(DT, &h.controls(&car));
+        car.step(DT, &h.controls());
         let b = dir * beta_deg(&car);
         if t >= t_sw {
             reached |= b > 20.0;
@@ -773,8 +667,8 @@ pub fn figure_eight(p: &CarParams, stick: bool, gear: i32, kmh: f64, radius: f64
 /// the driver steering along the path (front wheels along the front axle's travel, no
 /// slip term): time to |beta| < 5 deg, no spin within 4 s, the slip never more than
 /// 10 deg the other way (no snap back).
-pub fn recover(p: &CarParams, stick: bool, gear: i32, kmh: f64, radius: f64) -> Run {
-    let Some((mut car, mut h, mut ctl)) = est_drift(p, stick, gear, kmh, radius) else {
+pub fn recover(p: &CarParams, gear: i32, kmh: f64, radius: f64) -> Run {
+    let Some((mut car, mut h, mut ctl)) = est_drift(p, gear, kmh, radius) else {
         return Run {
             spun: true,
             ..Default::default()
@@ -795,7 +689,7 @@ pub fn recover(p: &CarParams, stick: bool, gear: i32, kmh: f64, radius: f64) -> 
             h.aim(&car, 1.0, 0.0);
             h.pedal_to(0.0, 1.0);
         }
-        car.step(DT, &h.controls(&car));
+        car.step(DT, &h.controls());
         let b = beta_deg(&car);
         tr.tick(&car, t, b);
         if tr.spun {
@@ -834,33 +728,33 @@ pub struct DriftMetrics {
 
 pub const POWER_CASES: [(i32, f64, f64); 2] = [(1, 30.0, 10.0), (2, 50.0, 20.0)];
 
-pub fn metrics(p: &CarParams, stick: bool) -> DriftMetrics {
+pub fn metrics(p: &CarParams) -> DriftMetrics {
     let mut m = DriftMetrics::default();
     std::thread::scope(|sc| {
         let pf: Vec<_> = POWER_CASES
             .iter()
-            .map(|&(g, v, r)| sc.spawn(move || power_over(p, stick, g, v, r, false)))
+            .map(|&(g, v, r)| sc.spawn(move || power_over(p, g, v, r, false)))
             .collect();
         let pd: Vec<_> = POWER_CASES
             .iter()
-            .map(|&(g, v, r)| sc.spawn(move || power_over(p, stick, g, v, r, true)))
+            .map(|&(g, v, r)| sc.spawn(move || power_over(p, g, v, r, true)))
             .collect();
         let hb: Vec<_> = [60.0, 80.0]
             .iter()
-            .map(|&v| sc.spawn(move || handbrake_entry(p, stick, v)))
+            .map(|&v| sc.spawn(move || handbrake_entry(p, v)))
             .collect();
-        let fl = sc.spawn(move || flick_entry(p, stick, 65.0));
+        let fl = sc.spawn(move || flick_entry(p, 65.0));
         let ho: Vec<_> = HOLD_CASES
             .iter()
-            .map(|&(g, v, r)| sc.spawn(move || hold(p, stick, g, v, r, None, 8.0)))
+            .map(|&(g, v, r)| sc.spawn(move || hold(p, g, v, r, None, 8.0)))
             .collect();
         let ei: Vec<_> = HOLD_CASES
             .iter()
-            .map(|&(g, v, r)| sc.spawn(move || figure_eight(p, stick, g, v, r)))
+            .map(|&(g, v, r)| sc.spawn(move || figure_eight(p, g, v, r)))
             .collect();
         let re: Vec<_> = HOLD_CASES
             .iter()
-            .map(|&(g, v, r)| sc.spawn(move || recover(p, stick, g, v, r)))
+            .map(|&(g, v, r)| sc.spawn(move || recover(p, g, v, r)))
             .collect();
         for (k, h) in pf.into_iter().enumerate() {
             m.power_fixed[k] = h.join().unwrap();
@@ -883,7 +777,7 @@ pub fn metrics(p: &CarParams, stick: bool) -> DriftMetrics {
         }
     });
     for (k, &(g, v, r)) in HOLD_CASES.iter().enumerate() {
-        m.band[k] = band(p, stick, g, v, r);
+        m.band[k] = band(p, g, v, r);
     }
     m
 }
@@ -1047,10 +941,7 @@ fn drift_eval_report() {
         println!("#{}: {}", names.len() - 1, g.trim());
     }
     let ms: Vec<DriftMetrics> = std::thread::scope(|sc| {
-        let hs: Vec<_> = ps
-            .iter()
-            .map(|p| sc.spawn(move || metrics(p, false)))
-            .collect();
+        let hs: Vec<_> = ps.iter().map(|p| sc.spawn(move || metrics(p))).collect();
         hs.into_iter().map(|h| h.join().unwrap()).collect()
     });
     println!(
@@ -1073,14 +964,14 @@ fn drift_setup_drifts() {
     let (pg, pv, pr) = POWER_CASES[1];
     let (fixed, driver, hb60, hb80, held, held_def, (pedals, width), rec) =
         std::thread::scope(|sc| {
-            let fixed = sc.spawn(|| power_over(&p, false, pg, pv, pr, false));
-            let driver = sc.spawn(|| power_over(&p, false, pg, pv, pr, true));
-            let hb60 = sc.spawn(|| handbrake_entry(&p, false, 60.0));
-            let hb80 = sc.spawn(|| handbrake_entry(&p, false, 80.0));
-            let held = sc.spawn(|| hold(&p, false, g, v, r, None, 8.0));
-            let held_def = sc.spawn(|| hold(&def, false, g, v, r, None, 8.0));
-            let rec = sc.spawn(|| recover(&p, false, g, v, r));
-            let band = band(&p, false, g, v, r);
+            let fixed = sc.spawn(|| power_over(&p, pg, pv, pr, false));
+            let driver = sc.spawn(|| power_over(&p, pg, pv, pr, true));
+            let hb60 = sc.spawn(|| handbrake_entry(&p, 60.0));
+            let hb80 = sc.spawn(|| handbrake_entry(&p, 80.0));
+            let held = sc.spawn(|| hold(&p, g, v, r, None, 8.0));
+            let held_def = sc.spawn(|| hold(&def, g, v, r, None, 8.0));
+            let rec = sc.spawn(|| recover(&p, g, v, r));
+            let band = band(&p, g, v, r);
             (
                 fixed.join().unwrap(),
                 driver.join().unwrap(),
@@ -1117,37 +1008,6 @@ fn drift_setup_drifts() {
     assert!(rec.drift, "a gentle lift straightens it");
 }
 
-/// `drift_setup_drifts` with the same driver on a gamepad stick through the game's stick
-/// law (the stick sets the front slip angle) instead of a wheel. Report only (ignored, no
-/// assertions): this driver model was tuned on a wheel, where the castor puts the wheel
-/// along the front axle's path with no lag; through the stick law that happens at the
-/// servo's 12 /s, and with that lag the driver does not hold the slide, with the stick law
-/// as it was before the speed schedule as well as now (the two are the same below 59 km/h
-/// forward speed). The power-over does not start at all on the stick: holding the stick
-/// keeps the front slip angle, so the front wheels follow the tail out by themselves.
-#[test]
-#[ignore]
-fn drift_stick_report() {
-    let p = drift_setup();
-    let (g, v, r) = HOLD_CASES[0];
-    let (pg, pv, pr) = POWER_CASES[1];
-    let (driver, hb60, hb80, held, rec) = std::thread::scope(|sc| {
-        let driver = sc.spawn(|| power_over(&p, true, pg, pv, pr, true));
-        let hb60 = sc.spawn(|| handbrake_entry(&p, true, 60.0));
-        let hb80 = sc.spawn(|| handbrake_entry(&p, true, 80.0));
-        let held = sc.spawn(|| hold(&p, true, g, v, r, None, 8.0));
-        let rec = recover(&p, true, g, v, r);
-        (
-            driver.join().unwrap(),
-            hb60.join().unwrap(),
-            hb80.join().unwrap(),
-            held.join().unwrap(),
-            rec,
-        )
-    });
-    println!("stick: power-over driver {driver:?}\nhandbrake 60 {hb60:?}\nhandbrake 80 {hb80:?}\nhold {held:?}\nrecovery {rec:?}");
-}
-
 /// Knife-edge: each `drift` value 10 % either side (within its range) keeps the
 /// `drift_setup_drifts` results (ignored: about a minute).
 #[test]
@@ -1168,15 +1028,15 @@ fn drift_setup_knife_edge() {
             (t.set)(&mut p, y);
             let (g, v, r) = HOLD_CASES[0];
             let (pg, pv, pr) = POWER_CASES[1];
-            let fixed = power_over(&p, false, pg, pv, pr, false);
-            let driver = power_over(&p, false, pg, pv, pr, true);
+            let fixed = power_over(&p, pg, pv, pr, false);
+            let driver = power_over(&p, pg, pv, pr, true);
             let hb: Vec<Run> = [60.0, 80.0]
                 .iter()
-                .map(|&s| handbrake_entry(&p, false, s))
+                .map(|&s| handbrake_entry(&p, s))
                 .collect();
-            let held = hold(&p, false, g, v, r, None, 8.0);
-            let (_, width) = band(&p, false, g, v, r);
-            let rec = recover(&p, false, g, v, r);
+            let held = hold(&p, g, v, r, None, 8.0);
+            let (_, width) = band(&p, g, v, r);
+            let rec = recover(&p, g, v, r);
             let ok = [
                 fixed.prog > 1.0 && fixed.peak_beta > 30.0,
                 !driver.spun && driver.peak_beta > 25.0,

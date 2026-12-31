@@ -1,0 +1,1097 @@
+// La Tozza, a short, wide two-seat hatchback with its engine behind the seats, model year 1980-82: an original design inspired by
+// the mid-engined hatchbacks built to go rallying in its period. Steel shell, doors, roof and tailgate of aluminium, wings,
+// bonnet and bumpers of plastic; four cylinders of 1397 cc with a turbocharger and charge air cooling, lengthways ahead of the rear
+// axle; a five-speed gearbox behind it, open final drive; wishbones all round, torsion bars in front and coils behind, an anti-roll
+// bar at both ends; four ventilated discs of one size, vacuum servo; unassisted rack steering; low radials on metric rims, wider behind.
+//
+// Where the figures come from. form = the international homologation form of the type, valid from September 1980, its handwritten
+// corrections counted; sheet = a data sheet copied out on an enthusiasts' forum, laid out like a maker's; the page does not say whose
+// it is; handbook = the owner's handbook of the later version of the same type, translated on another forum, used beside the sheet and
+// for what the sheet leaves out; club page = an owners' club's technical page; database = enthusiasts' data pages; period road test =
+// magazines of 1980 to 1982, read as quotations; forum = owners' forums (weak); estimate = from geometry, component masses or physics;
+// assumed = no source found, a typical value for the kind of part. Where they differ, the comment beside the figure says which is
+// taken.
+//
+// The published figures. The first two are what she is made to; the others she is set beside, and none of them was used to set a figure:
+// * length 3664 mm, 3518 without bumpers, width 1576 at the front axle and 1746 at the rear, height 1328 (form);
+// * 970 kg in running order, 386 in front and 584 behind (sheet); 900 empty, 360 and 540 (handbook; 900 in the form too);
+// * magazines' road tests, as later pages quote them: 0-60 mph in 7.7 s and in 7.1 s, with 121 and 127 mph (195 and 204 km/h), the
+//   version tested not said; 7.7 s again and 89 mph at the end of the quarter mile in a third, of a car adapted for export; 0.94 g on the
+//   skid pad in a fourth, of a car of 1000 kg;
+// * the maker's claim, as a magazine of 1980 reports it: 62 mph (100 km/h) in 6.90 s, 400 m in 15 s, 124 mph (200 km/h);
+// * tables without a source: 0-100 km/h 6.4 s, 400 m 15.0 s, a kilometre 27.8 s, 210 km/h (sheet, "over 200" elsewhere in it); 0-100
+//   km/h 6.9 s and 209 km/h (database); 0-60 mph 6.9 s (a magazine's data box); 0-100 km/h 7.6 s, 400 m 15.2 s, a kilometre 28.5 s and
+//   202 km/h, this last called measured without saying by whom (a web magazine's data box of 2022);
+// * turning circle 10.4 m between kerbs (sheet, handbook, club page).
+//
+// Not found, so estimated or assumed: every suspension joint, dampers, the anti-roll bars' lengths and arms (partly read off the
+// form's photographs), the torque curve between its two published points, brake line pressure and linings, the law of the valve in the
+// brake line, frontal area, every force figure of the tyres, most of the parts' own masses.
+//
+// The mass list is worked out part by part from the sheet's 970 kg less 93 l of fuel; the shell, its remainder, is leaned so that the
+// axles carry the sheet's loads.
+//
+// The boost's lag comes out of the turbocharger's law (`m7-physics`, turbo.rs) with the sizes in `engines`; the wheels are
+// the form's; the housing's throat, the wastegate's valve and the rotor's inertia are estimates, so the lag is one too.
+//
+// Simplifications:
+// * the steel shell is a coarse equivalent beam frame;
+// * the front torsion bars are a spring straight above the lower ball joint, of the rate they give there (see `front`): right for the
+//   wheel, while the body takes the load at the damper's mount and the arm's pivot and not at the bars' anchors;
+// * the rear coils and dampers stand on the upper arms; here on the lower joints, with the rate that gives the wheels the same (see
+//   `rear`);
+// * the valve in the brake line, which follows the pedal's effort, is one fixed split of the brakes (see `brakes`);
+// * the lock is what the published ratio and turns give on the estimated steering arms; the ratio is published for the middle only;
+// * the anti-roll bars give about 63 % of the roll stiffness (by hand); only their diameters are published, so roll and understeer rest
+//   largely on estimates and on readings off a photograph;
+// * the wheel-centre heights and the corner loads they come from are for the driver alone, a full tank and the road tyres.
+//
+// SI units. Every coordinate is in the chassis frame: X forward, Y up, Z right; origin on the ground, mid-wheelbase,
+// centreline; the right-hand side is given and mirrored.
+(
+    format: 1,
+    physics: (
+        wheelbase: 2.43, // form
+        track_front: 1.346, // form
+        track_rear: 1.474, // form
+        chassis: (
+            // Estimates from the published length, widths, height, wheelbase, tracks and overhangs, 0.584 in front and
+            // 0.650 behind (form), and the usual layout of the kind; the arms' pivots: see `front` and `rear`.
+            nodes: [
+                ("FB", (1.7, 0.36, 0.52)), // front crossmember / bumper mount
+                ("FT", (1.6, 0.7, 0.52)), // front panel top
+                ("RL", (1.215, 0.33, 0.42)), // front rail beside the spare wheel
+                ("TW", (1.215, 0.72, 0.56)), // inner wing top
+                ("CT", (1.1568, 0.6, 0.4304)), // front damper's top mount
+                ("LI", (1.1, 0.155, 0.3)), // lower arm rear pivot, where the torsion bar takes hold
+                ("TB", (1.37, 0.155, 0.3)), // lower arm front pivot
+                ("UF", (1.32, 0.365, 0.355)), // upper arm front pivot
+                ("UR", (1.08, 0.365, 0.355)), // upper arm rear pivot
+                ("RK", (1.3372, 0.243, 0.25)), // steering rack mount
+                ("BB", (0.72, 0.2, 0.68)), // A-post foot
+                ("BT", (0.66, 0.84, 0.64)), // A-post at the windscreen
+                ("TF", (0.72, 0.2, 0.0)), // tunnel at the bulkhead
+                ("SC", (0.66, 0.84, 0.0)), // bulkhead top, middle
+                ("AM", (0.68, 0.55, 0.68)), // door hinge
+                ("AP", (0.12, 1.24, 0.55)), // windscreen top corner
+                ("RF", (0.12, 1.285, 0.0)), // roof, front middle
+                ("SB", (-0.47, 0.2, 0.7)), // sill at the B-post
+                ("BM", (-0.47, 0.82, 0.71)), // B-post, middle
+                ("BP", (-0.47, 1.24, 0.57)), // B-post, top
+                ("RM", (-0.47, 1.295, 0.0)), // roof, middle
+                ("TM", (-0.1, 0.2, 0.0)), // tunnel at the seats
+                ("GB", (0.45, 0.19, 0.3)), // torsion bar anchor under the floor
+                ("SR", (-0.8, 0.21, 0.69)), // sill, rear end
+                ("WU", (-0.6, 0.2, 0.0)), // floor behind the seats
+                ("RA", (-0.78, 0.3, 0.44)), // rear rail, start of the rise
+                ("LF", (-1.04, 0.185, 0.3)), // rear lower arm front pivot
+                ("LR", (-1.4, 0.185, 0.3)), // rear lower arm rear pivot
+                ("QF", (-1.09, 0.38, 0.36)), // rear upper arm front pivot
+                ("QR", (-1.36, 0.38, 0.36)), // rear upper arm rear pivot
+                ("SP", (-1.215, 0.46, 0.44)), // rear rail over the axle
+                ("WA", (-1.215, 0.74, 0.64)), // wheel arch
+                ("QT", (-1.252, 0.7, 0.5)), // rear spring's and damper's upper seat
+                ("CP", (-1.22, 1.21, 0.54)), // tailgate's top corner
+                ("RR", (-1.22, 1.27, 0.0)), // roof, rear middle
+                ("RN", (-1.58, 0.36, 0.45)), // rear rail behind the axle
+                ("RB", (-1.755, 0.38, 0.56)), // rear crossmember / bumper mount
+                ("RT", (-1.695, 0.8, 0.55)), // rear panel top
+                ("EM", (-0.8, 0.36, 0.28)), // engine mount
+                ("D1", (-1.1, 0.31, 0.15)), // gearbox and final drive case, front mount
+                ("D2", (-1.58, 0.33, 0.13)), // gearbox case, rear mount
+            ],
+            members: [
+                Pair("FB", "FT", Main),
+                Cross("FB", "FB", Main),
+                Pair("RL", "FB", Main),
+                Pair("FT", "TW", Main),
+                Pair("RL", "TW", Main),
+                Pair("RL", "LI", Main),
+                Cross("LI", "LI", Main),
+                Pair("RL", "BB", Main),
+                Pair("LI", "BB", Main),
+                Pair("BB", "TF", Main),
+                Pair("BB", "SB", Main),
+                Pair("SB", "SR", Main),
+                Pair("SB", "BM", Main),
+                Pair("BM", "BP", Main),
+                Pair("BT", "AP", Main),
+                Pair("TF", "TM", Main),
+                Pair("TM", "WU", Main),
+                Pair("SB", "TM", Main),
+                Pair("SR", "WU", Main),
+                Pair("SR", "RA", Main),
+                Pair("RA", "SP", Main),
+                Pair("SP", "RN", Main),
+                Pair("RN", "RB", Main),
+                Cross("RB", "RB", Main),
+                Pair("WA", "CP", Main),
+                Pair("SP", "WA", Main),
+                Pair("RA", "LF", Main),
+                Cross("LF", "LF", Main),
+                Pair("LF", "LR", Main),
+                Cross("LR", "LR", Main),
+                Pair("LR", "RN", Main),
+                Pair("SP", "QF", Main),
+                Pair("QF", "QR", Main),
+                Pair("LF", "QF", Main),
+                Pair("LR", "QR", Main),
+                Pair("QT", "SP", Main),
+                Pair("QT", "WA", Main),
+                Pair("EM", "RA", Main),
+                Pair("D2", "RN", Main),
+                Cross("D2", "D2", Main),
+                Cross("FT", "FT", Secondary),
+                Pair("TW", "CT", Secondary),
+                Pair("RL", "CT", Secondary),
+                Pair("CT", "UF", Secondary),
+                Pair("CT", "UR", Secondary),
+                Pair("UF", "TW", Secondary),
+                Pair("UR", "TW", Secondary),
+                Pair("UF", "UR", Secondary),
+                Pair("UF", "RL", Secondary),
+                Pair("UR", "RL", Secondary),
+                Pair("FB", "TB", Secondary),
+                Pair("RL", "TB", Secondary),
+                Pair("TB", "LI", Secondary),
+                Pair("RK", "LI", Secondary),
+                Pair("RK", "TB", Secondary),
+                Cross("RK", "RK", Secondary),
+                Pair("TW", "BT", Secondary),
+                Pair("BB", "AM", Secondary),
+                Pair("AM", "BT", Secondary),
+                Pair("BT", "SC", Secondary),
+                Pair("TF", "SC", Secondary),
+                Pair("RK", "BT", Secondary),
+                Pair("BB", "BT", Secondary),
+                Pair("AP", "RF", Secondary),
+                Pair("GB", "TF", Secondary),
+                Pair("GB", "BB", Secondary),
+                Pair("GB", "TM", Secondary),
+                Cross("GB", "GB", Secondary),
+                Pair("AP", "BP", Secondary),
+                Pair("BP", "RM", Secondary),
+                Pair("RF", "RM", Secondary),
+                Pair("BP", "CP", Secondary),
+                Pair("CP", "RR", Secondary),
+                Pair("RM", "RR", Secondary),
+                Pair("RA", "WU", Secondary),
+                Pair("BM", "WA", Secondary),
+                Pair("SR", "WA", Secondary),
+                Pair("WA", "RT", Secondary),
+                Pair("CP", "RT", Secondary),
+                Pair("RB", "RT", Secondary),
+                Cross("RT", "RT", Secondary),
+                Cross("WA", "WA", Secondary),
+                Cross("SP", "SP", Secondary),
+                Cross("EM", "EM", Secondary),
+                Pair("EM", "LF", Secondary),
+                Pair("EM", "WU", Secondary),
+                Pair("D1", "LF", Secondary),
+                Pair("D1", "QF", Secondary),
+                Pair("D1", "D2", Secondary),
+                Cross("D1", "D1", Secondary),
+                Pair("D2", "LR", Secondary),
+                Pair("D2", "QR", Secondary),
+                Cross("QF", "QF", Secondary),
+                Cross("QR", "QR", Secondary),
+                Pair("QT", "QR", Secondary),
+                Pair("QT", "CP", Secondary),
+                Cross("QT", "QT", Secondary),
+                Pair("QF", "SP", Secondary),
+                Pair("QR", "SP", Secondary),
+                Pair("QR", "RN", Secondary),
+            ],
+            panels: [
+                ("BB", "SB", "TM", "TF"),
+                ("SB", "SR", "WU", "TM"),
+                ("BB", "BT", "SC", "TF"),
+                ("RL", "TW", "BT", "BB"),
+                ("FB", "FT", "TW", "RL"),
+                ("AP", "BP", "RM", "RF"),
+                ("BP", "CP", "RR", "RM"),
+                ("SR", "WA", "CP", "BM"),
+                ("RA", "SP", "WA", "SR"),
+                ("SP", "RN", "RT", "WA"),
+            ],
+            // The equivalent beam frame's sections, as the other steel bodies': their stiffness is the shell's, estimated.
+            sections: (
+                steel: (e: 205000000000.0, g: 79000000000.0, rho: 7850.0),
+                panel_material: (e: 205000000000.0, g: 79000000000.0, rho: 7850.0),
+                main_size: 0.055,
+                main_wall: 0.0011,
+                secondary_size: 0.038,
+                secondary_wall: 0.0008,
+                panel_thickness: 0.0002,
+            ),
+            // What each part weighs and where it sits: for each its whole mass, its shares over the nodes it is written
+            // on, and the basis. The sprung parts add up to 748.8 kg: the empty car's 900 (see the fuel) less 151.2 of
+            // unsprung parts (see `front` and `rear`), before the fuel and the driver.
+            masses: [
+                // 117.0 kg: 0.72, 0.2, 0.08; estimate: 103 for the bare 1.4 with its iron block, flywheel and electrics, 8 of
+                // injection and exhaust manifold; and 6.1 of clutch (form: 10.33 with the flywheel, 4.185 without the clutch);
+                // ahead of the axle (sheet, form)
+                Both("EM", 84.24, "engine dressed: iron block, alloy head, manifolds, injection, flywheel, clutch, alternator, starter, no oil"),
+                Both("SP", 23.4, "engine dressed: iron block, alloy head, manifolds, injection, flywheel, clutch, alternator, starter, no oil"),
+                Both("RA", 9.36, "engine dressed: iron block, alloy head, manifolds, injection, flywheel, clutch, alternator, starter, no oil"),
+                // 10.0 kg: 0.5, 0.5; estimate
+                Both("EM", 5.0, "turbocharger, wastegate, exhaust elbow"),
+                Both("SP", 5.0, "turbocharger, wastegate, exhaust elbow"),
+                // 3.3 kg; form, sheet: 3.7 l (handbook 3.5), x 0.88 kg/l
+                Both("EM", 3.3, "engine oil"),
+                // 3.0 kg: 0.6, 0.4; estimate; behind the right-hand inlet (period road test)
+                At("WA_r", 1.8, "oil cooler and its hoses"),
+                At("SR_r", 1.2, "oil cooler and its hoses"),
+                // 7.0 kg: 0.7, 0.3; estimate; behind the driver's side inlet (period road test)
+                At("WA_l", 4.9, "charge air cooler and ducts"),
+                At("SP_l", 2.1, "charge air cooler and ducts"),
+                // 11.0 kg: 0.34, 0.17, 0.17, 0.12, 0.2; form, sheet: 10.5 l; a third in the engine, a third in front, the rest in
+                // the pipes between (estimate)
+                Both("EM", 3.74, "coolant"),
+                Both("FB", 1.87, "coolant"),
+                Both("FT", 1.87, "coolant"),
+                Both("TF", 1.32, "coolant"),
+                Both("TM", 2.2, "coolant"),
+                // 10.0 kg: 0.5, 0.5; estimate; in front (period road test)
+                Both("FB", 5.0, "radiator, electric fan"),
+                Both("FT", 5.0, "radiator, electric fan"),
+                // 5.0 kg: 0.4, 0.4, 0.2; estimate
+                Both("TF", 2.0, "coolant pipes under the floor"),
+                Both("TM", 2.0, "coolant pipes under the floor"),
+                Both("WU", 1.0, "coolant pipes under the floor"),
+                // 15.0 kg: 0.6, 0.4; estimate, 12 V of about 50 Ah; in front (form)
+                At("TW_r", 9.0, "battery"),
+                At("RL_r", 6.0, "battery"),
+                // 13.0 kg: 0.5, 0.5; steel wheel of 14 in, 145 mm wide, 6.45 (form); its tyre 6.5 (estimate); under the bonnet
+                // (sheet)
+                Both("FT", 6.5, "spare wheel, a narrow steel one"),
+                Both("TW", 6.5, "spare wheel, a narrow steel one"),
+                // 47.0 kg: 0.5, 0.5; estimate; most of it behind the axle's line (period road test); 2.8 l of oil (sheet)
+                Both("D1", 23.5, "gearbox and final drive in one alloy case, with oil"),
+                Both("D2", 23.5, "gearbox and final drive in one alloy case, with oil"),
+                // 7.0 kg: 0.75, 0.25; estimate, 2 x 3.5
+                Both("D1", 5.25, "half shafts, inner halves"),
+                Both("D2", 1.75, "half shafts, inner halves"),
+                // 12.0 kg: 0.6, 0.2, 0.2; estimate; one silencer across the tail
+                Both("RN", 7.2, "exhaust behind the turbocharger"),
+                Both("RB", 2.4, "exhaust behind the turbocharger"),
+                Both("SP", 2.4, "exhaust behind the turbocharger"),
+                // 16.0 kg: 0.35, 0.35, 0.3; estimate: what it weighs beyond the beams that stand for it
+                Both("LF", 5.6, "cradle of the engine and the rear suspension"),
+                Both("LR", 5.6, "cradle of the engine and the rear suspension"),
+                Both("RA", 4.8, "cradle of the engine and the rear suspension"),
+                // 7.0 kg: 0.3, 0.3, 0.2, 0.2; estimate, 2 x 3.5
+                Both("LF", 2.1, "rear arms, the halves the body carries"),
+                Both("LR", 2.1, "rear arms, the halves the body carries"),
+                Both("QF", 1.4, "rear arms, the halves the body carries"),
+                Both("QR", 1.4, "rear arms, the halves the body carries"),
+                // 4.3 kg: 0.6, 0.4; 23 mm (sheet), 1.14 m of it (see `rear`): 3.7, and 0.6
+                Both("LR", 2.58, "rear anti-roll bar, bushes and links"),
+                Both("RN", 1.72, "rear anti-roll bar, bushes and links"),
+                // 4.4 kg; estimate, 2 x 2.2
+                Both("QT", 4.4, "rear springs and dampers, the share the body carries"),
+                // 9.0 kg: 0.6, 0.4; estimate
+                Both("LI", 5.4, "front crossmember"),
+                Both("RL", 3.6, "front crossmember"),
+                // 5.0 kg: 0.3, 0.3, 0.2, 0.2; estimate, 2 x 2.5
+                Both("LI", 1.5, "front arms, the halves the body carries"),
+                Both("TB", 1.5, "front arms, the halves the body carries"),
+                Both("UF", 1.0, "front arms, the halves the body carries"),
+                Both("UR", 1.0, "front arms, the halves the body carries"),
+                // 4.7 kg: 0.5, 0.5; two of 18.5 mm (sheet), 0.66 m long as their rate says (below): 2.8, and 1.9
+                Both("LI", 2.35, "front torsion bars, their levers and anchors"),
+                Both("GB", 2.35, "front torsion bars, their levers and anchors"),
+                // 3.2 kg: 0.7, 0.3; 21 mm (sheet), 0.95 m of it (see `front`): 2.6, and 0.6
+                Both("TB", 2.24, "front anti-roll bar, bushes and links"),
+                Both("FB", 0.96, "front anti-roll bar, bushes and links"),
+                // 2.4 kg; estimate, 2 x 1.2
+                Both("CT", 2.4, "front dampers, the share the body carries"),
+                // 9.0 kg: 0.6, 0.4; estimate; no assistance (sheet lists none)
+                Both("RK", 5.4, "steering: rack, column, wheel"),
+                Both("SC", 3.6, "steering: rack, column, wheel"),
+                // 11.0 kg: 0.45, 0.55; estimate, 93 l (sheet) in two
+                Both("TM", 4.95, "fuel tanks (empty), under and behind the seats"),
+                Both("WU", 6.05, "fuel tanks (empty), under and behind the seats"),
+                // 4.0 kg: 0.5, 0.5; estimate
+                Both("WU", 2.0, "fuel pump, accumulator, filter, lines"),
+                Both("RA", 2.0, "fuel pump, accumulator, filter, lines"),
+                // 36.0 kg: 0.5, 0.35, 0.15; estimate, 18 each: a steel one of the kind less the 7 a side that aluminium saves
+                // (period road test)
+                Both("AM", 18.0, "doors: aluminium shells, glass, winders, locks"),
+                Both("BM", 12.6, "doors: aluminium shells, glass, winders, locks"),
+                Both("SB", 5.4, "doors: aluminium shells, glass, winders, locks"),
+                // 7.0 kg: 0.5, 0.5; estimate; material: sheet
+                Both("FT", 3.5, "bonnet, polyester"),
+                Both("BT", 3.5, "bonnet, polyester"),
+                // 7.0 kg: 0.6, 0.4; estimate, 2 x 3.5; material: sheet
+                Both("TW", 4.2, "front wings, polyester"),
+                Both("FT", 2.8, "front wings, polyester"),
+                // 16.0 kg: 0.75, 0.25; estimate, 2 x 8; material: sheet
+                Both("WA", 12.0, "rear wings with their inlets, polyester"),
+                Both("RT", 4.0, "rear wings with their inlets, polyester"),
+                // 5.2 kg; form
+                Both("FB", 5.2, "front bumper, glass and polyester"),
+                // 3.95 kg; form
+                Both("RB", 3.95, "rear bumper, glass and polyester"),
+                // 3.0 kg: 0.4, 0.6; estimate
+                Both("BB", 1.2, "sill covers"),
+                Both("SB", 1.8, "sill covers"),
+                // 5.0 kg: 0.3, 0.4, 0.3; estimate: 1.5 m2 of 1.2 mm
+                Both("RF", 1.5, "roof skin, aluminium"),
+                Both("RM", 2.0, "roof skin, aluminium"),
+                Both("RR", 1.5, "roof skin, aluminium"),
+                // 15.0 kg: 0.55, 0.45; estimate; material: sheet
+                Both("CP", 8.25, "tailgate: aluminium, glass, stays, spoiler"),
+                Both("RT", 6.75, "tailgate: aluminium, glass, stays, spoiler"),
+                // 13.0 kg: 0.6, 0.4; estimate
+                Both("BT", 7.8, "windscreen, wipers and their motor"),
+                Both("AP", 5.2, "windscreen, wipers and their motor"),
+                // 4.0 kg: 0.5, 0.5; estimate, 3 mm glass (period road test)
+                Both("BP", 2.0, "rear side windows"),
+                Both("CP", 2.0, "rear side windows"),
+                // 14.4 kg: 0.25, 0.575, 0.175; form, taken as one seat's with its rails; its middle 0.30 m out (form: 0.60 between
+                // the two), laid on the sill, the tunnel and the B-post
+                At("SB_r", 3.6, "passenger seat"),
+                Both("TM", 8.28, "passenger seat"),
+                At("BM_r", 2.52, "passenger seat"),
+                // 14.4 kg: 0.25, 0.575, 0.175; form; as the other
+                At("SB_l", 3.6, "driver's seat"),
+                Both("TM", 8.28, "driver's seat"),
+                At("BM_l", 2.52, "driver's seat"),
+                // 12.0 kg: 0.6, 0.4; estimate
+                Both("SC", 7.2, "dashboard, instruments, console"),
+                Both("BT", 4.8, "dashboard, instruments, console"),
+                // 8.0 kg; estimate
+                Both("SC", 8.0, "heater and ducts"),
+                // 9.0 kg: 0.8, 0.2; estimate; kinds: sheet
+                Both("BT", 7.2, "brake servo, master cylinder, valve, pedals, clutch cylinder"),
+                Both("TW", 1.8, "brake servo, master cylinder, valve, pedals, clutch cylinder"),
+                // 14.0 kg: 0.4, 0.2, 0.2, 0.2; estimate
+                Both("SC", 5.6, "wiring, fuse box, ignition"),
+                Both("TF", 2.8, "wiring, fuse box, ignition"),
+                Both("SB", 2.8, "wiring, fuse box, ignition"),
+                Both("RA", 2.8, "wiring, fuse box, ignition"),
+                // 8.0 kg: 0.7, 0.3; estimate: 5.6 in front, 2.4 behind
+                Both("FT", 5.6, "lamps and horns"),
+                Both("RT", 2.4, "lamps and horns"),
+                // 3.0 kg; estimate
+                At("TW_l", 3.0, "fluids and bottles"),
+                // 8.0 kg: 0.7, 0.3; estimate
+                Both("TM", 5.6, "handbrake, gear lever and its rod, cables, pipes"),
+                Both("WU", 2.4, "handbrake, gear lever and its rod, cables, pipes"),
+                // 11.0 kg: 0.4, 0.3, 0.3; estimate
+                Both("WU", 4.4, "engine cover, insulation and carpet over it"),
+                Both("SP", 3.3, "engine cover, insulation and carpet over it"),
+                Both("WA", 3.3, "engine cover, insulation and carpet over it"),
+                // 14.0 kg: 0.35, 0.4, 0.25; estimate
+                Both("TF", 4.9, "carpets and sound deadening"),
+                Both("TM", 5.6, "carpets and sound deadening"),
+                Both("WU", 3.5, "carpets and sound deadening"),
+                // 13.0 kg: 0.5, 0.3, 0.2; estimate
+                Both("BM", 6.5, "door cards, trims, headlining, belts, mirrors"),
+                Both("AM", 3.9, "door cards, trims, headlining, belts, mirrors"),
+                Both("BP", 2.6, "door cards, trims, headlining, belts, mirrors"),
+                // 70 kg: 0.574, 0.426; 93 l (sheet; 95 in the form) x 0.75 kg/l (assumed). So the sheet's 970 kg in running order
+                // are 900 empty, which is also what the form and the later version's handbook have, 360 in front and 540 behind;
+                // beside the sheet's 386 and 584 that puts the fuel's middle at X -0.313, under and behind the seats as the sheet
+                // says
+                Both("TM", 40.18, "fuel, full: 93 l"),
+                Both("WU", 29.82, "fuel, full: 93 l"),
+                Driver,
+                // The bare shell, 164.6 kg with its paint, without doors, roof skin, wings, bonnet and tailgate: the rest of the
+                // empty car's 900 kg, so it takes up the errors of every estimate above (a bare shell of this size is expected at
+                // 140 to 180, our estimate). 109.7 of it is the steel of the beam model's members (99.3) and panels (10.3); the
+                // other 54.9 is spread in the shares 0.046 FB, 0.037 FT, 0.067 RL, 0.057 TW, 0.088 BB, 0.078 BT, 0.068 TF, 0.029
+                // SC, 0.04 AP, 0.093 SB, 0.062 BM, 0.041 BP, 0.061 TM, 0.063 SR, 0.041 WU, 0.031 RA, 0.043 WA, 0.021 CP, 0.011 RN,
+                // 0.011 RB, 0.011 RT. These are assumed, and leaned along the car by one straight line (-0.048 per metre) so that
+                // the axles carry 360 and 540 kg, and with the fuel the sheet's 386 and 584.
+                Both("FB", 2.5463, "bare shell, what the beam model does not hold"),
+                Both("FT", 2.0475, "bare shell, what the beam model does not hold"),
+                Both("RL", 3.6533, "bare shell, what the beam model does not hold"),
+                Both("TW", 3.1314, "bare shell, what the beam model does not hold"),
+                Both("BB", 4.8133, "bare shell, what the beam model does not hold"),
+                Both("BT", 4.291, "bare shell, what the beam model does not hold"),
+                Both("TF", 3.7437, "bare shell, what the beam model does not hold"),
+                Both("SC", 1.6091, "bare shell, what the beam model does not hold"),
+                Both("AP", 2.2019, "bare shell, what the beam model does not hold"),
+                Both("SB", 5.0927, "bare shell, what the beam model does not hold"),
+                Both("BM", 3.3951, "bare shell, what the beam model does not hold"),
+                Both("BP", 2.2634, "bare shell, what the beam model does not hold"),
+                Both("TM", 3.3372, "bare shell, what the beam model does not hold"),
+                Both("SR", 3.4467, "bare shell, what the beam model does not hold"),
+                Both("WU", 2.277, "bare shell, what the beam model does not hold"),
+                Both("RA", 1.7218, "bare shell, what the beam model does not hold"),
+                Both("WA", 2.3411, "bare shell, what the beam model does not hold"),
+                Both("CP", 1.1708, "bare shell, what the beam model does not hold"),
+                Both("RN", 0.5948, "bare shell, what the beam model does not hold"),
+                Both("RB", 0.5994, "bare shell, what the beam model does not hold"),
+                Both("RT", 0.5978, "bare shell, what the beam model does not hold"),
+            ],
+            // 75 kg (assumed, the usual figure), in shares that put its middle 0.295 m left of the centreline (form: 0.60
+            // between the seats' middles), at X -0.048 and 0.62 m up: 0.10 ahead of the hip and 0.19 over it, for the
+            // usual shares of trunk, head, arms and legs in this posture; the hip is her model's, at X -0.15 and 0.43 up
+            // (estimates).
+            driver: (
+                seat: Left,
+                label: "driver",
+                on: [
+                    At("BM_l", 28.5),
+                    At("BM_r", 4.5),
+                    At("AM_l", 7.5),
+                    Both("SC", 13.5),
+                    Both("TM", 21.0),
+                ],
+            ),
+            seats: [Left, Right],
+            torsion_nodes: ("CT", ("SP", "RA")),
+            twist_nodes: ("CT", "SP"),
+            // The body's outer points, and how far below its node each touches [m]. The lowest are the rails at the arms'
+            // pivots: 150 mm under them in front and behind (form, its load not said: taken as without the driver, the
+            // tank full), 136 and 140 with the driver, who sinks her 14 in front and 10 behind. The later version's
+            // handbook checks the alignment with the front ones 120 mm under the wheels' axis, 136 up (read so). The sill
+            // covers 162 mm: 174 measured on two drawings, less the 12 the driver sinks her (estimate). Stiffness, damping
+            // and friction as the other cars': assumed.
+            contact: (
+                points: [
+                    ("FB", 0.0),
+                    ("LI", -0.019), // 136 mm
+                    ("TB", -0.019),
+                    ("BB", -0.038), // the sill cover, 162 mm
+                    ("SB", -0.038), // the same
+                    ("SR", -0.048), // the same
+                    ("LF", -0.045), // 140 mm
+                    ("LR", -0.045),
+                    ("RN", 0.0),
+                    ("RB", 0.0),
+                    ("FT", 0.0),
+                    ("AP", 0.0),
+                    ("BP", 0.0),
+                    ("CP", 0.0),
+                    ("RT", 0.0),
+                ],
+                // Where the skin stands out past the frame: offsets from a node, measured on her model as she stands at rest (over 3000
+                // directions the point of the skin furthest past the points above and the tyres at their full width, taken in turn; without the mirrors). Beside
+                // each how far it stood out. Furthest left out: 7.9 cm.
+                skin: [
+                    ("RB", (-0.055, 0.12, 0.29)), // rear bumper's corner: 23.7 cm
+                    ("FT", (0.141, -0.122, 0.218)), // front bumper's corner: 21.5 cm
+                    ("FB", (0.095, -0.18, 0.08)), // the lip under the nose: 19.7 cm
+                    ("RB", (-0.017, -0.175, 0.04)), // tail, low: 13.4 cm
+                    ("FT", (0.119, 0.05, -0.52)), // nose, the bonnet's lip in the middle: 11.0 cm
+                    ("FT", (0.126, 0.032, 0.092)), // the same at the side: 10.1 cm
+                    ("FB", (0.041, -0.18, 0.218)), // the lip under the nose, its corner: 8.9 cm
+                    ("RB", (-0.055, -0.035, 0.29)), // rear bumper's foot: 8.2 cm
+                ],
+                k: 300000.0,
+                c: 3000.0,
+                mu: 0.5,
+                v0: 0.05,
+                max: 20000.0,
+            ),
+        ),
+        front: (
+            // Two unequal wishbones, the lower one on a lengthways torsion bar and with the damper on it, and an anti-roll
+            // bar (form, sheet). No drawing found: the joints are estimates; the form's photograph of the parts, scaled on
+            // the lower ball joints, has the lower arms' pivots 0.59 and 0.68 m apart, 0.60 here. They are laid out to the
+            // published settings: a steering axis leaning 15 deg in and 11.5 back (sheet; the later version's handbook has
+            // 13 at a checking height of its own). They give, by hand, 17 mm of scrub radius, a roll centre 77 mm up, 0.29
+            // deg of camber for the first 10 mm of travel and at most 0.17 deg of toe over 30 mm either way.
+            suspension: DoubleWishbone(
+                // 1/2 wheelbase and 1/2 track (form); height: the tyre's 274.5 mm less 18.6 mm under 2070 N at 1.5 bar.
+                wheel_centre: (1.215, 0.2559, 0.673),
+                lower_ball_joint: (1.2386, 0.14, 0.618),
+                upper_ball_joint: (1.1898, 0.38, 0.5537),
+                tie_rod_outer: (1.3372, 0.245, 0.64), // arms ahead of the axle: assumed
+                lower_front_node: "TB",
+                lower_rear_node: "LI",
+                upper_front_node: "UF",
+                upper_rear_node: "UR",
+                rack_node: "RK",
+                tie_rod_inner_offset: (0.0, 0.0, 0.065),
+                // The damper stands 0.41 of the way out along the lower arm (read off the form's photograph); the unit
+                // stands straight above the ball joint and the arm's rear pivot takes the lever's share.
+                coilover_node: "CT",
+                coilover_second: "LI",
+                // 31.8 kg: wheel 5.26 (form), tyre 7.5, disc 5.2 (260 by 20 mm, ventilated: form), floating caliper
+                // and pads 3.8, hub, bearing and upright 6.0, the outer halves of the arms 2.5, half the damper 1.2,
+                // half the tie rod 0.3: estimates. The inertia (without the spin) is an estimate.
+                mass: 31.8,
+                cg: (1.22, 0.2559, 0.65),
+                inertia: (0.45, 0.45, 0.15),
+            ),
+            // Sheet: 0 to 0.5 deg in at the top, without driver; the middle, 0.25, and 0.36 more with the driver, whose
+            // 18.0 kg on each front wheel sink it by 14 mm (by hand).
+            static_camber_deg: -0.61,
+            static_toe_in_deg: 0.0, // sheet: parallel within 0.5 mm (the later version's handbook: 1.5 to 2.5 mm in at its checking height)
+            // Sheet: the front axle sinks 38 mm for 100 kg on the axle: 980.7 N / 0.038 m / 2 = 12903 N/m at each wheel.
+            // The ball joint rises 0.9731 of the wheel, so the spring that stands on it has 12903 / 0.9731^2 = 13627 N/m.
+            // Beside the bar's size (18.5 mm: sheet): 79.3e9 x pi x 0.0185^4 / 32 = 912 N m2/rad, which on the arm's 0.318
+            // m makes that rate with 0.66 m of bar, a length that ends under the seats' front edge. Dampers: 0.2 of
+            // critical in bump and 0.4 in rebound at the wheel (assumed): 2 x root(12903 x 179.2 kg) = 3041 N s/m, x 0.2
+            // and x 0.4, over 0.9731^2. Stops: assumed.
+            springs: (
+                rate: 13627.0,
+                bump_damping: 642.0,
+                rebound_damping: 1285.0,
+                bump_gap: 0.07,
+                bump_rate: 100000.0,
+                droop_gap: 0.08,
+                droop_rate: 300000.0,
+                perch_offset: 0.0,
+            ),
+            // Force per metre of left/right wheel travel difference. 21 mm (sheet). Read off the form's photograph, scaled
+            // as above: 0.47 m straight between the bends, taken as the mounts, the ends 0.86 m apart, 0.13 m out along
+            // the lower arm's 0.318; an arm so runs 0.195 m outward, and 0.14 m along the car (estimate). Torsion 79.3e9 x
+            // pi x 0.021^4 / (32 x 0.47) = 3221 Nm/rad, over 0.14^2 = 164360 N/m; each arm, 0.240 long, bends as a
+            // cantilever, 3 x 206e9 x (pi x 0.021^4 / 64) / 0.240^3 = 426503; the straight bends under the arms' outward
+            // run, 6 x 206e9 x (pi x 0.021^4 / 64) / (0.195^2 x 0.47) = 660235 a side; together 72449. The ends move
+            // 0.3978 of the wheel's travel: x 0.3978^2 = 11465.
+            anti_roll_bar: 11465.0,
+        ),
+        rear: (
+            // Two wishbones, the upper one carrying the coil round the damper, and an anti-roll bar (form, sheet,
+            // handbook); beside the lower one lies a rod with an eye at its inner end (form, photograph: read so), which
+            // holds the toe, set with shims at the pivots (club page). The rod is taken as long as the arm and level with
+            // it, so the toe stays (estimate); the photograph, scaled on the outer joints, has the inner ends 0.60 m
+            // apart, as here. No drawing found: the joints are estimates. They give, by hand, a roll centre 93 mm up, 0.31
+            // deg of camber for the first 10 mm of travel and no toe.
+            suspension: DoubleWishbone(
+                // 1/2 wheelbase and 1/2 track (form); height: 303.5 mm less 18.2 mm under 3056 N at 2.0 bar.
+                wheel_centre: (-1.215, 0.2853, 0.737),
+                lower_ball_joint: (-1.13, 0.172, 0.665),
+                upper_ball_joint: (-1.215, 0.408, 0.652),
+                tie_rod_outer: (-1.31, 0.172, 0.665),
+                lower_front_node: "LF",
+                lower_rear_node: "LR",
+                upper_front_node: "QF",
+                upper_rear_node: "QR",
+                rack_node: "LR",
+                tie_rod_inner_offset: (0.09, 0.0, 0.0),
+                // The coil and the damper stand on the upper arm; the physics seats them on the lower joint, straight above it, with
+                // the rate that gives the wheel the published one. The wheel does not tell; the arms' own loads differ.
+                coilover_node: "QT",
+                coilover_second: "LR",
+                // 43.8 kg: wheel 6.3 (form), tyre 10.5, disc 5.2 (as in front), caliper with the handbrake's own 5.1, hub, bearing and
+                // upright 7.5, the outer halves of the arms 3.5, half the coil and damper 2.2, half the drive shaft 3.5: estimates. The
+                // inertia (without the spin) is an estimate.
+                mass: 43.8,
+                cg: (-1.21, 0.2853, 0.70),
+                inertia: (0.75, 0.75, 0.25),
+            ),
+            // Handbook: 2 deg 25' in at the top, within 15' (the sheet has the same), without driver; and 0.32 more with
+            // the driver, whose 19.5 kg on each rear wheel sink it by 10 mm (by hand).
+            static_camber_deg: -2.74,
+            // Sheet: 2.5 to 3 mm in (handbook: 2 to 3). 2.75 mm over the 0.385 m between the rims' edges is 0.41 deg, half
+            // of it at each wheel.
+            static_toe_in_deg: 0.205,
+            // Sheet: the rear axle sinks 27 mm for 100 kg: 980.7 N / 0.027 m / 2 = 18160 N/m at each wheel; the ball joint
+            // rises 0.9616 of the wheel: / 0.9616^2 = 19639 N/m. Dampers as in front: 2 x root(18160 x 267.7 kg) = 4410 N
+            // s/m, x 0.2 and x 0.4, over 0.9616^2. Stops: assumed.
+            springs: (
+                rate: 19639.0,
+                bump_damping: 954.0,
+                rebound_damping: 1908.0,
+                bump_gap: 0.07,
+                bump_rate: 100000.0,
+                droop_gap: 0.08,
+                droop_rate: 300000.0,
+                perch_offset: 0.0,
+            ),
+            // 23 mm (sheet); 0.64 m between the bends, taken as the mounts, read off the form's photograph as the front's:
+            // roughly, for the bar lies behind the arms there and its ends are hidden; arms of 250 mm are an estimate. As
+            // the front's: 3404 Nm/rad over 0.25^2 = 54466 N/m, each arm 543312, together 45370; the ends 0.22 m out along
+            // the lower arm's 0.365 (estimate), 0.5796 of the wheel's travel: x 0.5796^2 = 15242.
+            anti_roll_bar: 15242.0,
+        ),
+        tyres: [
+            // 190/55 R340 in front and 220/55 R365 behind, the low metric-rim radials she was sold on (sheet, handbook),
+            // at 1.5 and 2.0 bar (sheet). No force figure was found. Estimates, as la Zeppa's 195/60 R14 with these
+            // differences: the radial rate by its law from (width x outside diameter), root(0.19 x 0.549 / (0.145 x
+            // 0.5622)) = 1.1312 and root(0.22 x 0.607 / (0.145 x 0.5622)) = 1.2799; the load the coefficients are for goes
+            // with what the tyre may carry: load indices 81 and 92 (makers' tables), 462 and 630 kg, beside that tyre's
+            // 86, 530 kg, at 3000 N: 2615 and 3566 N; contact width 0.8 of the section. Peak friction 1.05 and 1.0 and cornering
+            // stiffness 0.21 of the load per degree are that tyre's, and the carcass's rates are its own by the rated load
+            // (x 0.872 and x 1.189). Only the radial rate follows the pressure.
+            (
+                key: "road",
+                name: "190/55 R340, 220/55 R365",
+                front: (
+                    radius: 0.2745,
+                    k_radial: 111539.16187451105,
+                    c_radial: 200.0,
+                    fz0: 2615.1,
+                    cx: 1.4,
+                    mux: 1.05,
+                    mux_load: -0.15,
+                    ex: -1.0,
+                    kx: 18.0,
+                    kx_load: -0.1,
+                    cy: 1.4,
+                    muy: 1.0,
+                    muy_load: -0.15,
+                    ey: -1.0,
+                    ky1: 13.7662,
+                    ky2: 1.7,
+                    camber_thrust: 0.7,
+                    muy_camber: 3.0,
+                    rbx1: 13.0,
+                    rbx2: 9.0,
+                    rcx1: 1.0,
+                    rby1: 7.5,
+                    rby2: 9.0,
+                    rcy1: 1.0,
+                    trail0: 0.03,
+                    trail_b: 7.0,
+                    rolling_resistance: 0.013,
+                    carcass_kx: 213963.0,
+                    carcass_ky: 57209.6,
+                    carcass_dx: 958.9,
+                    carcass_dy: 479.4,
+                    v_low: 0.01,
+                    width: 0.152,
+                    tread_soil: 0.3,
+                    inflation: (radial: Air(rate: 118324.6073298429, at: 1.8, size: 1.1311847744087584)),
+                ),
+                rear: (
+                    radius: 0.3035,
+                    k_radial: 168270.82602980634,
+                    c_radial: 200.0,
+                    fz0: 3566.0,
+                    cx: 1.4,
+                    mux: 1.05,
+                    mux_load: -0.15,
+                    ex: -1.0,
+                    kx: 18.0,
+                    kx_load: -0.1,
+                    cy: 1.4,
+                    muy: 1.0,
+                    muy_load: -0.15,
+                    ey: -1.0,
+                    ky1: 13.7662,
+                    ky2: 1.7,
+                    camber_thrust: 0.7,
+                    muy_camber: 3.0,
+                    rbx1: 13.0,
+                    rbx2: 9.0,
+                    rcx1: 1.0,
+                    rby1: 7.5,
+                    rby2: 9.0,
+                    rcy1: 1.0,
+                    trail0: 0.03,
+                    trail_b: 7.0,
+                    rolling_resistance: 0.013,
+                    carcass_kx: 291763.9,
+                    carcass_ky: 78011.8,
+                    carcass_dx: 1307.5,
+                    carcass_dy: 653.8,
+                    v_low: 0.01,
+                    width: 0.176,
+                    tread_soil: 0.3,
+                    inflation: (radial: Air(rate: 118324.6073298429, at: 1.8, size: 1.279900663474501)),
+                ),
+                rim: (bottoming: 0.089, k: 1000000.0, c: 3000.0, mu: 0.5, max: 50000.0), // 85 % of the front's 104.5 mm section height, as the others'
+            ),
+            // 18/60-15 in front and 23/62-15 behind, the semi-slicks of the time that such cars were raced on, on wheels
+            // of 7 and 9 in (forums, tyre makers' lists): 605 and 620 mm across, 180 and 230 mm of tread. No force figure
+            // was found: every slip, friction and trail coefficient is half-way between the road tyre's above and la
+            // Scheggia's front semi-slick's, which is some twenty years younger, at both ends (estimate); the carcass goes
+            // with the slip stiffness lengthways and with a relaxation length of 0.50 m sideways, its damping goes with
+            // the load as the road tyre's (estimates); the radial rate by its law with the tread's width. Pressures: hers, 1.5 and 2.0 bar
+            // (assumed). Reference loads by the same rule, load indices 79 and 86 (a seller's listings), 437 and 530 kg.
+            // The wheels' mass and spin inertia stay the road ones', and the car stands 28 mm higher in front
+            // and 7 behind on them. No `section`, which is one width for all four: hers are two.
+            (
+                key: "semi",
+                name: "18/60-15, 23/62-15 semi-slick",
+                front: (
+                    radius: 0.3025,
+                    k_radial: 113966.79732458667,
+                    c_radial: 200.0,
+                    fz0: 2473.6,
+                    cx: 1.375,
+                    mux: 1.215,
+                    mux_load: -0.135,
+                    ex: -0.55,
+                    kx: 23.0,
+                    kx_load: -0.1,
+                    cy: 1.475,
+                    muy: 1.18,
+                    muy_load: -0.142,
+                    ey: -0.4,
+                    ky1: 20.98,
+                    ky2: 1.7,
+                    camber_thrust: 0.75,
+                    muy_camber: 3.0,
+                    rbx1: 15.5,
+                    rbx2: 9.4,
+                    rcx1: 1.0,
+                    rby1: 8.5,
+                    rby2: 10.25,
+                    rcy1: 1.0,
+                    trail0: 0.0325,
+                    trail_b: 7.5,
+                    rolling_resistance: 0.013,
+                    carcass_kx: 258603.8,
+                    carcass_ky: 90718.0,
+                    carcass_dx: 907.0,
+                    carcass_dy: 453.5,
+                    v_low: 0.01,
+                    width: 0.18,
+                    tread_soil: 0.1,
+                    inflation: (radial: Air(rate: 118324.6073298429, at: 1.8, size: 1.1558048649024457)),
+                ),
+                rear: (
+                    radius: 0.31,
+                    k_radial: 173885.31381672216,
+                    c_radial: 200.0,
+                    fz0: 3000.0,
+                    cx: 1.375,
+                    mux: 1.215,
+                    mux_load: -0.135,
+                    ex: -0.55,
+                    kx: 23.0,
+                    kx_load: -0.1,
+                    cy: 1.475,
+                    muy: 1.18,
+                    muy_load: -0.142,
+                    ey: -0.4,
+                    ky1: 20.98,
+                    ky2: 1.7,
+                    camber_thrust: 0.75,
+                    muy_camber: 3.0,
+                    rbx1: 15.5,
+                    rbx2: 9.4,
+                    rcx1: 1.0,
+                    rby1: 8.5,
+                    rby2: 10.25,
+                    rcy1: 1.0,
+                    trail0: 0.0325,
+                    trail_b: 7.5,
+                    rolling_resistance: 0.013,
+                    carcass_kx: 313636.5,
+                    carcass_ky: 110024.0,
+                    carcass_dx: 1100.0,
+                    carcass_dy: 550.0,
+                    v_low: 0.01,
+                    width: 0.23,
+                    tread_soil: 0.1,
+                    inflation: (radial: Air(rate: 118324.6073298429, at: 1.8, size: 1.3226055506679004)),
+                ),
+                rim: (bottoming: 0.095, k: 1000000.0, c: 3000.0, mu: 0.5, max: 50000.0), // 85 % of the front's 112 mm
+            ),
+        ],
+        engines: [
+            // rpm, Nm at full throttle, net, at the pressure the wastegate holds; the boost itself comes out of the
+            // turbocharger's law. Two points are published; the others are estimates in the shape of period curves of
+            // small turbocharged fours. Up to 1500 rpm: what the engine gives without boost, 55, 72, 88 and 103 Nm from
+            // rest on (compression 7: estimate), brought to the held pressure: (torque + friction) x held / ambient -
+            // friction. Past the power's peak 0.93 of it at 1.1 times its speed, 0.80 at 1.2 times (our estimate, as la
+            // Paciosa's). Friction: la Scheggia's 2.0 l (12.0, 0.025, 2.0e-5) by the displacement (estimate). Inertia:
+            // crankshaft 10.8 kg (form) at 35 mm, 0.0132; the big ends, two thirds of four rods of 0.595 (form), at 38.5
+            // mm, 0.0024; flywheel 3.785 (form), a disc of 125 mm radius, 0.0296; its starter ring 0.4 (form) at 130 mm,
+            // 0.0068; the clutch 6.145 (form), a disc of 95 mm radius, 0.0277: 0.080 kg m2 (the radii are estimates).
+            // Idle: handbook. Throttle figures: assumed, as the other cars'. The turbocharger. Wheels: compressor 40.51 mm
+            // at its inlet and 60.17 outside, turbine 58.93 (form, drawing). Rotor: published pendulum measurements by the
+            // fifth power of the diameter: compressor 6.4e-6 x (60.17 / 52)^5 = 1.33e-5, turbine with shaft 10.6e-6 x
+            // (58.93 / 43)^5 = 5.12e-5 kg m2 (estimate). Throat: the housing's number was not found; 5.3 cm2 is the middle
+            // of the two smallest housings of the size, 0.36 and 0.48 in of section over radius, on a radius of 50 mm
+            // (estimate). Wastegate valve 23 mm: in the form's photograph its bore is 0.41 of the outlet's beside it,
+            // which is 50.2 mm (form) or, by the size of the bolt holes, up to 62: 20.6 to 25.4, the middle taken
+            // (estimate). Pressure held: 860 mbar, within 30, over the ambient, measured at full load at 6000 rpm (form;
+            // 860 g/cm2 = 84.3 kPa in the sheet), taken flat; past 6250 rpm the valve is wide open and the pressure runs
+            // up, to 0.93 bar over at 6500 in the simulation. Intake: 2.2 m (estimate) of 44 mm pipe (the cooler's inlet:
+            // form), 3.3 l; the charge's half (estimate) of a cooler of 536 cm2 by 50 mm (form), 1.3, and its tanks, 0.7
+            // (estimate); four pipes of 40 mm (form), 0.25 m each (estimate), 1.3: 6.6 l. Filling: 117.7 kW at 310 g/kWh
+            // and 12 of air to 1 of fuel (assumed) take 0.122 kg/s, 0.88 of 1397 cc x 50 a second at 187.3 kPa and 329 K.
+            // Temperatures: 379 K after a compressor of 0.65 efficiency, less the 50 the cooler takes at most (forum);
+            // 1200 K before the turbine (assumed). Bearings: the oil film of two bushes, as il Soffione's (estimate). Her
+            // own: 76 x 77 mm, 1397 cc, compression 7 (form, sheet). 210 Nm at 3250 rpm (sheet and a period road test; the
+            // later version's handbook 221, its two units taken as swapped); 160 PS at 6000 = 117.68 kW, 187.29 Nm (sheet,
+            // handbook).
+            (
+                id: "160",
+                name: "1.4 turbo / 160 PS",
+                wot: [
+                    (0.0, 108.8),
+                    (500.0, 141.0),
+                    (1000.0, 171.5),
+                    (1500.0, 200.1),
+                    (2000.0, 206.0),
+                    (2500.0, 209.0),
+                    (3000.0, 210.0),
+                    (3250.0, 210.0),
+                    (3500.0, 210.0),
+                    (4000.0, 208.5),
+                    (4500.0, 205.0),
+                    (5000.0, 200.0),
+                    (5500.0, 194.5),
+                    (6000.0, 187.29),
+                    (6600.0, 158.3),
+                    (7200.0, 124.9),
+                ],
+                friction: (8.382, 0.0174625, 1.397e-05),
+                inertia: 0.08,
+                idle_rpm: 1050.0,
+                idle_base: 0.12,
+                idle_gain: 0.6,
+                idle_max: 0.4,
+                limiter_rpm: 6500.0, // period road test: the red begins between 6000 and 6500; a limiter there: forum; it meets the power at her top speed
+                limiter_band: 200.0,
+                manifold_tau: 0.05,
+                throttle_flow_k: 0.5,
+                cylinders: 4,
+                firing_deg: [0.0, 180.0, 360.0, 540.0],
+                turbo: (
+                    rotor_inertia: 6.45e-05,
+                    compressor: (inlet: 0.0405, outlet: 0.0602),
+                    turbine: (wheel: 0.0589, throat: 0.00053),
+                    wastegate: (valve: 0.023, boost: [(3250.0, 187300.0)], band: 6000.0),
+                    intake_volume: 0.0066,
+                    displacement: 0.001397,
+                    filling: 0.88,
+                    charge_temp: 329.0,
+                    exhaust_temp: 1200.0,
+                    bearing_drag: 3.0e-06,
+                ),
+            ),
+            // With the maker's kit of the time: more boost, a larger charge air cooler, other plugs: 185 PS (club page,
+            // forum). No torque and no speed was given: her own curve from 2000 rpm up by 185 / 160, below it as hers
+            // (estimate). The pressure for that: combustion torque goes with it, so at 6000 rpm 187.3 kPa x (216.55 +
+            // 24.9) / (187.29 + 24.9) = 213.1 (estimate, the 7 K more after the cooler left out); 335 K after the larger
+            // cooler, of 400 before it (estimate). The turbocharger is hers.
+            (
+                id: "185",
+                name: "1.4 turbo / 185 PS",
+                wot: [
+                    (0.0, 124.9),
+                    (500.0, 161.7),
+                    (1000.0, 196.5),
+                    (1500.0, 229.3),
+                    (2000.0, 238.2),
+                    (2500.0, 241.7),
+                    (3000.0, 242.8),
+                    (3250.0, 242.8),
+                    (3500.0, 242.8),
+                    (4000.0, 241.1),
+                    (4500.0, 237.0),
+                    (5000.0, 231.3),
+                    (5500.0, 224.9),
+                    (6000.0, 216.55),
+                    (6600.0, 183.1),
+                    (7200.0, 144.4),
+                ],
+                friction: (8.382, 0.0174625, 1.397e-05),
+                inertia: 0.08,
+                idle_rpm: 1050.0,
+                idle_base: 0.12,
+                idle_gain: 0.6,
+                idle_max: 0.4,
+                limiter_rpm: 6500.0,
+                limiter_band: 200.0,
+                manifold_tau: 0.05,
+                throttle_flow_k: 0.5,
+                cylinders: 4,
+                firing_deg: [0.0, 180.0, 360.0, 540.0],
+                turbo: (
+                    rotor_inertia: 6.45e-05,
+                    compressor: (inlet: 0.0405, outlet: 0.0602),
+                    turbine: (wheel: 0.0589, throat: 0.00053),
+                    wastegate: (valve: 0.023, boost: [(3250.0, 213100.0)], band: 6000.0),
+                    intake_volume: 0.0066,
+                    displacement: 0.001397,
+                    filling: 0.88,
+                    charge_temp: 335.0,
+                    exhaust_temp: 1200.0,
+                    bearing_drag: 3.0e-06,
+                ),
+            ),
+        ],
+        gearbox: (
+            // Form, sheet: 37/11, 35/17, 29/21, 37/35, 33/38, reverse 35/11, final drive 35/9 (handbook the same but for
+            // fifth, 0.886, and reverse, 3.189, taken as misprints).
+            ratios: [3.3636, 2.0588, 1.381, 1.0571, 0.8684],
+            reverse: 3.1818,
+            final_drive: 3.8889,
+            // La Scheggia's in-line box's, a pair of gears and a bevel final drive (estimate); no gear is direct here.
+            efficiency_indirect: 0.92,
+            efficiency_direct: 0.92,
+            direct_gear: None,
+            spin_loss: 0.04,
+            // Two dry plates, 190 mm outside and 134 inside (form, sheet): 4 faces x 0.35 x 3500 N x 81 mm = 397 Nm
+            // (friction and load assumed: 0.25 MPa on the linings), 1.9 times her own largest torque and 1.6 times the
+            // 185's.
+            clutch_capacity: 397.0,
+            // The automatic clutch, assumed: above her high idle.
+            auto_clutch: true,
+            launch_bite_rpm: 1300.0,
+            launch_full_rpm: 3000.0,
+            drive_lo_rpm: 1100.0,
+            drive_hi_rpm: 1500.0,
+            sync_rpm: 100.0,
+            takeup_slip_rpm: 1200.0,
+            // An open differential (form, sheet: without locking).
+            lsd_preload: 0.0,
+            lsd_ramp: 0.0,
+            lsd_ramp_coast: 0.0,
+            lsd_viscous: 0.0,
+            lsd_viscous_max: 0.0,
+            constraint_tau: 0.004,
+            upshift_cut: 0.25, // the change's timings: assumed, as the other cars' with the lever
+            downshift_neutral: 0.15,
+            engage_time: 0.25,
+            auto_blip: true,
+            upshift_sync_cut: 0.5,
+            // Front: wheel 5.26 kg (form) at 135 mm, 0.096; tyre 7.5 kg at 235 mm, 0.414; disc 5.2 kg between 70 and 130
+            // mm, 0.057; hub 0.01. Rear: wheel 6.3 (form) at 145, 0.132; tyre 10.5 at 260, 0.710; the disc; and by the
+            // wheel half the crown wheel and carrier (0.02) and half the pinion and the gearbox's output (0.002 x
+            // 3.889^2), 0.025; hub 0.01 (the radii and the other masses are estimates).
+            wheel_inertia_front: 0.577,
+            wheel_inertia_rear: 0.934,
+            crash_box: None, // form: synchromesh on all five
+        ),
+        drive: (
+            crank_axis: (-1.0, -0.0, -0.0), // lengthways, the flywheel behind (form: engine ahead of the rear axle, gearbox behind it)
+            engine_mounts: ["EM_r", "EM_l", "D2_r", "D2_l"], // engine and gearbox in one, mounted at both ends (estimate)
+            driven_axle: Rear,
+            drive: (
+                diff: Open,
+                mount: Body(["D1_r", "D1_l", "D2_r", "D2_l"]),
+            ),
+            transfer: None,
+        ),
+        // Per wheel, at full pedal. Hydraulic, vacuum servo; four ventilated discs of 260 mm, 20 thick, one 54 mm piston in
+        // each floating caliper (form); 208 mm the effective diameter (sheet; the form's 708 cm2 swept a disc are the ring
+        // from 150 to 260, its middle 205). Line pressure 100 bar: assumed. A valve that follows the pedal's effort shares the
+        // pressure between front and rear (sheet, law not given): beyond a cut-in it lets on 0.4 of the rise (assumed, as the other cars').
+        // The cut-in is worked out from what such a valve is for, front and rear reaching the grip together in a stop of 0.85 g with
+        // the driver alone and a full tank: the front line then has 33.5 bar and the rear, with 0.440 of the load, 30.7.
+        brakes: (
+            front_max: 1810.2, // 2 mu p A r: mu 0.38 (assumed), A of the piston, r = 104 mm
+            rear_max: 1810.2, // the front's brake, at the full line pressure, without the valve
+            rear_valve: (line: 10000000.0, cut_in: 2880000.0, share: 0.4),
+            // By cable on calipers of their own on the rear discs (sheet): 980 N in each cable (400 N at the grip x 7.0 x 0.7 / 2, as the
+            // other cars') x 12 in the caliper = 11760 N on each pad, x 2 x 0.38 x 0.104 m: all assumed but the disc.
+            handbrake_max: 929.5,
+            handbrake_axle: Rear,
+        ),
+        aero: (
+            rho: 1.225,
+            // 0.44 (databases, two that agree) x 1.81 m2: an estimate, the front-engined sister's 1.76 (0.74 / 0.42:
+            // database) and 0.05 for the wider arches under a lower roof.
+            cda: 0.796,
+            cla_front: 0.1, // lift: assumed, small
+            cla_rear: 0.12,
+            centre_of_pressure: (0.1, 0.6, 0.0), // assumed
+        ),
+        steering: (
+            // Form, sheet: 17 to 1 in the middle, 3.2 turns from lock to lock. The steering arms (estimates) turn the
+            // wheel by 0.1201 m of rack a radian: / 17; and 3.2 turns of that are the rack's travel, half of it each way.
+            // The sign as the arms ahead of the axle. By hand that is 38.9 deg of lock inside and 33.2 outside, a
+            // kinematic circle of 9.6 m between kerbs where 10.4 is published: a ratio that rises off the middle, or
+            // stops, would account for it; neither was found.
+            rack_travel: 0.0710,
+            rack_per_rad: 0.007065,
+            tau: 0.03, // assumed, as the other cars'
+        ),
+    ),
+    game: (
+        label: "la Tozza",
+        order: 14,
+        engine_labels: {
+            "160": "1.4 turbo / 160 PS",
+            "185": "1.4 turbo, tuning kit / 185 PS",
+        },
+        // Three colours in the manner of the period: names of our own, sRGB judged by eye (estimates).
+        own_colours: [
+            ("garnet_red", (0.62, 0.07, 0.08)),
+            ("lake_blue", (0.10, 0.24, 0.52)),
+            ("pearl_white", (0.90, 0.89, 0.86)),
+        ],
+        // The driver sits on the left, 0.30 m out: half of the 0.60 between the seats' middles (form). The eye is the model's
+        // `camera_forward`. She is 3.66 m long: the chase camera stands between
+        // la Lepre's (3.89 m, 6.3) and a shorter car's (assumed).
+        camera: (chase_back: 6.1, chase_up: 2.1, chase_look: 0.8, chase_ahead: 2.0, eye: (-0.2, 1.07, -0.3)),
+        speedometer: (to: 240, step: 40), // 210 is published (sheet); the dial's own top was not legible on the pictures seen
+        // [km/h] The maker's claim (above); two road tests have 195 and 204.
+        top_speed_kmh: 200,
+        // An evenly firing four, muffled by the turbocharger in its exhaust: la Lepre's orders with less edge and noise, as
+        // loud as la Zeppa. Assumed: no recording was used and nobody has listened. The turbocharger's share has the
+        // usual strengths (`cars::TurboVoice`).
+        voice: (orders: (0.55, 0.36, 0.24, 0.0), edge: 2.2, hiss: 0.2, volume: 0.16, pulse: 0.0),
+        model: (needs: ["steering_wheel", "needle_revs", "gear_lever"]),
+        setups: [
+            // The maker's kit of the time with the semi-slicks of the time: the two of them fitted, no row changed.
+            (name: "kit", about: "the 185 PS tuning kit on semi-slicks"),
+        ],
+        ranges: [("tyre.rear.nominal_load", 800, 4500)], // the rear tyre's is above the common row's most, 3500
+        // Her tyre pressures. (Her springs have the common rows, "spring rate": in front the torsion bar's and behind the
+        // coil's, both as they act at the lower ball joint.)
+        rows: [
+            (
+                sets: TyrePressure(Front),
+                label: "Pressure",
+                min: 1.2,
+                max: 2.6,
+                text: "Inflation pressure (1.5 front / 2.0 rear are the figures published for her). In this car's tyre model the pressure sets the tyre's radial rate only: lower is a softer tyre, the car sits lower on it and rides softer. Cornering stiffness, grip and rolling resistance are taken at the usual pressures and do not follow it.",
+            ),
+            (
+                sets: TyrePressure(Rear),
+                label: "Pressure",
+                min: 1.2,
+                max: 2.6,
+                text: "Inflation pressure (1.5 front / 2.0 rear are the figures published for her). In this car's tyre model the pressure sets the tyre's radial rate only: lower is a softer tyre, the car sits lower on it and rides softer. Cornering stiffness, grip and rolling resistance are taken at the usual pressures and do not follow it.",
+            ),
+        ],
+        options: [
+            (
+                does: Tyres,
+                label: "Tyres",
+                hover: "fit this set to all four wheels at its usual pressures (saved for the next run, kept in a saved setup)",
+                kept: true,
+                saved: "tozza_tyres",
+                flag: (
+                    name: "--tyres",
+                    value: "SET",
+                    about: "La Tozza's tyres this run: her own metric ones or the semi-slicks of the time.",
+                    default: "as last fitted (road)",
+                    example: "--car tozza --tyres semi",
+                ),
+            ),
+            (
+                does: Engine,
+                label: "Engine",
+                hover: "swap the engine (the engine key does the same; saved for the next run)",
+                kept: true,
+                saved: "tozza_engine",
+                flag: (
+                    name: "--engine",
+                    value: "CODE",
+                    about: "La Tozza's engine this run: her own 160 PS or the tuning kit's 185.",
+                    default: "as last fitted (160)",
+                    example: "--car tozza --engine 185",
+                ),
+            ),
+            (
+                does: Paint,
+                label: "Paint",
+                hover: "the body's colour",
+                colour: "garnet_red",
+                saved: "tozza_paint",
+                flag: (
+                    name: "--paint",
+                    value: "NAME",
+                    about: "La Tozza's paint this run, when la Tozza is the car driven (--car tozza, or\nthe car last chosen).",
+                    default: "the paint last chosen in the drawer",
+                    example: "--car tozza --paint lake_blue",
+                ),
+            ),
+        ],
+        // The general drives, with bounds that say she drives and stops, no more.
+        self_test: (
+            launch: (twice: TractionAid, least: 6.0),
+            slalom: (offset: 1.55, speed: 6.5, run_up: 30, within: 60, most_g: 0.95), // la Zeppa's
+            brake: (from_x: -85, kmh: 80, within: 25, stop: (15, 60), locking: InOrder),
+            bump: (-50, 14),
+        ),
+    ),
+)

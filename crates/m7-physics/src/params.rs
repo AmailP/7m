@@ -5,7 +5,7 @@
 //! mid-wheelbase on the centreline at design ride height. Corner geometry is given for
 //! the right-hand side and mirrored.
 
-pub use crate::axle::{Axle, DeDion, DoubleWishbone, FourLink, LeafAxle, MacPherson, SemiTrailing, SteeredLeafAxle, StrutFriction, Suspension, SwingAxle, TransverseLeaf, TwinTrailingArm, TwistBeam};
+pub use crate::axle::{Axle, DeDion, DoubleWishbone, FourLink, Joint, LeafAxle, MacPherson, PanhardAxle, SemiTrailing, SeparateDamper, SteeredLeafAxle, StrutFriction, Suspension, SwingAxle, TransverseLeaf, TwinTrailingArm, TwistBeam};
 use serde::{Deserialize, Serialize};
 use crate::driveline::{BrakeParams, DriveLayout, DrivelineParams};
 use crate::engine::EngineParams;
@@ -38,9 +38,56 @@ pub struct CoilOver {
     /// square ([`CoilOver::spring_rate`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lever: Option<f64>,
+    /// A spring of rubber, which stiffens as it is loaded. None: a coil, with one rate.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rubber: Option<Rubber>,
+}
+
+/// A rubber spring loaded in compression and shear, shaped to stiffen in proportion to its load:
+/// `rate` (the unit's) is its rate under `load`, and under F it is rate x F / load. So the force
+/// rises as the exponential of the compression, F = load e^(rate x / load), x from the length
+/// under `load`, and the ride frequency is the same whatever the car carries, which is what such
+/// springs are shaped for. It pushes a little however far it is let out: the droop stop ends its
+/// travel. Without the rubber's own losses, which are the dampers' share.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Rubber {
+    /// The load the unit's `rate` is given for [N].
+    pub load: f64,
 }
 
 impl CoilOver {
+    /// The spring's rate while it carries `force` [N/m].
+    pub fn rate_under(&self, force: f64) -> f64 {
+        self.rubber.map_or(self.rate, |r| self.rate * force / r.load)
+    }
+
+    /// What the perch has to give for the spring to push with `force` at the length `len`: a
+    /// coil's free length, or rubber's length under its `load` [m].
+    pub fn length_under(&self, force: f64, len: f64) -> f64 {
+        match self.rubber {
+            None => len + force / self.rate,
+            // (Rubber does not pull: a wheel that carries nothing leaves it next to unloaded.)
+            Some(r) => len + r.load / self.rate * (force.max(1.0) / r.load).ln(),
+        }
+    }
+
+    /// The spring's force at the length `len`, pushing; `free_length` from `length_under` [N].
+    pub fn spring_force(&self, free_length: f64, len: f64) -> f64 {
+        match self.rubber {
+            None => (self.rate * (free_length - len)).max(0.0),
+            Some(r) => r.load * (self.rate * (free_length - len) / r.load).exp(),
+        }
+    }
+
+    /// What the spring holds at the length `len` [J].
+    pub fn spring_energy(&self, free_length: f64, len: f64) -> f64 {
+        match self.rubber {
+            None => 0.5 * self.rate * (free_length - len).max(0.0).powi(2),
+            Some(r) => self.spring_force(free_length, len) * r.load / self.rate,
+        }
+    }
+
     /// The rate of the coil spring itself [N/m].
     pub fn spring_rate(&self) -> f64 {
         self.lever.map_or(self.rate, |l| self.rate / l.powi(2))
@@ -53,7 +100,7 @@ impl CoilOver {
 
     /// Force along the unit, positive pushing the ends apart. `free_length` from the perch.
     pub fn force(&self, free_length: f64, design_length: f64, len: f64, len_rate: f64) -> f64 {
-        let spring = (self.rate * (free_length - len)).max(0.0);
+        let spring = self.spring_force(free_length, len);
         let damper = if len_rate > 0.0 { -self.rebound_damping * len_rate } else { -self.bump_damping * len_rate };
         let mut f = spring + damper;
         let x = (design_length - self.bump_gap) - len;

@@ -882,6 +882,8 @@
         // The driver sits on the left. The eye is the model's `camera_forward`.
         camera: (chase_back: 6.6, chase_up: 2.4, chase_look: 0.9, chase_ahead: 2.0, eye: (-0.2849317, 1.1639979, -0.33)),
         speedometer: (to: 160, step: 20),
+        // [km/h] The brochure's figure (above).
+        top_speed_kmh: 140,
         // Il Camoscio's voice, a small pushrod four on a silenced exhaust: assumed, no recording was used and nobody has listened.
         voice: (orders: (0.5, 0.4, 0.24, 0.05), edge: 1.6, hiss: 0.14, volume: 0.15, pulse: 0.0),
         model: (needs: ["steering_wheel", "needle_speed", "gear_lever"]),

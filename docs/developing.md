@@ -95,12 +95,20 @@ Packages:
   at the end of the job. A tag without them fails; a hand run without them warns and
   signs ad hoc. Notarising adds about 3 to 13 macOS minutes to the run ($0.25 to $1), and
   the macOS job stops at 70 minutes.
-- Pull requests into main get two Linux ARM jobs side by side,
-  `.github/workflows/ci.yml`, so that the answer comes in about half an hour. The `game`
-  job builds the game with warnings as errors, runs its tests and the self-test (its
-  last line must be `SELFTEST PASSED`). The `crates` job runs the tests of the physics,
-  the scene crate and the MCP server, with warnings as errors too, and checks that the
-  web build compiles. A pull request that changes documents alone has neither: a first small job reads the
+- Pull requests into main are checked by `.github/workflows/ci.yml` on Linux ARM machines. Two of them build side by
+  side, with warnings as errors: `game` the game and its tests, `crates` the tests of the physics, the scene crates
+  and the MCP server; `crates` checks too that the web build compiles. Then four machines share the tests: each runs every
+  fourth test, in the order of their names, so a new test or car finds its place by itself. `scripts/test-parts.py`
+  does the building and the sharing, and `tools/test-test-parts.py` tests it. The self-test is one of the tests
+  (`the_self_test_prints_the_saved_lines`; its last line must be `SELFTEST PASSED`). A test that
+  failed there is run here by its name. To try the sharing itself:
+
+  ```sh
+  scripts/slot.py small scripts/test-parts.py build target/game.json --release -p m7-app
+  scripts/slot.py small scripts/test-parts.py run target/game.json --part 2/4
+  ```
+
+  A pull request that changes documents alone has none of this: a first small job reads the
   list of its files, and the last job then passes in a minute or so ($0.01). A document is a `.md` file in the
   top folder or under `docs/`, or a picture under `docs/`; not `docs/manual.md`, `SCENE-LICENCE.md` and the ones
   beside the models, which tests read. The rule is `scripts/docs-only.py`, and `tools/test-docs-only.py` tests it; GitHub
@@ -131,7 +139,7 @@ Packages:
     ("Records and maths libraries" below); its hashes, to the last bit, need a Mac with
     Apple silicon;
   - the game's four longest tests, skipped by name in the workflow's Tests step. Together
-    they are 45% of the working time of the game's tests on GitHub's four cores (24
+    they were 45% of the working time of the game's tests on GitHub's four cores (24
     December 2026; working time is all cores added up), each of them many drives over the
     same ground. They are plain tests, so the full round on the Mac runs them, and so
     does the fixed list before a push
@@ -161,12 +169,18 @@ Packages:
   - anything drawn: runners have no graphics device, so no screenshots and no frame rate;
   - macOS, Windows and iOS, which stay in `release.yml`.
 
-  Cost at list price ($0.005 a minute, the jobs' minutes added up): about 45 min, $0.23 a
-  run, estimated from the runs of 24 December 2026 (game about 29 min, crates 15, the last
-  job 1), and one more since for the job that reads what changed. Without main's cache the game's build takes about 5.5 min more, $0.03.
-  The last job, of a few seconds, is `build, test, self-test, web check`. It passes when both
-  passed, or when both were skipped for documents alone. Main's rule (the repository's settings, Rules)
-  has to require it, and it alone: GitHub counts a skipped job as passed, and the two jobs can then
+  Time and cost, at list price ($0.005 a minute, each job's minutes rounded up and added). GitHub's machines come in
+  two speeds, and it does not say which one a job got. Measured on 31 December 2026, with eleven and twelve cars:
+
+  | | Start to end | Cost |
+  |---|---|---|
+  | Before, in two jobs | 38 to 49 min | $0.32 to $0.37 |
+  | Now, the first run | 22 min | $0.28 |
+
+  Without main's cache the game's build should take about 5.5 min more, $0.03 (an estimate).
+  The last job, of a few seconds, is `build, test, self-test, web check`. It passes when all the others
+  passed, or when they were skipped for documents alone. Main's rule (the repository's settings, Rules)
+  requires it, and it alone: GitHub counts a skipped job as passed, and the other jobs can
   be split or renamed without touching the rule. It is billed as one more minute.
 - The app icon is a drawing, `packaging/icon/icon.svg` (and `icon-fullbleed.svg`, the
   same without the rounded corners), exported to `assets/`: `icon-1024.png` and
@@ -372,7 +386,7 @@ map" says what a player sees.
   (`course_run::look_at`); they are taken in again on leaving.
 - Its keys are functions of the table that act in the map's own mode (`When::map`), bound
   in `assets/controls/keyboard.json` under `fixed`; `course_map` itself is a key of the
-  layouts and can be changed in the drawer. The gamepad's are `input::MAP_PAD`, beside the
+  layouts and can be changed in the drawer. The gamepad's are `gamepad::MAP_PAD`, beside the
   driving map `PAD_MAP`, and listed under it in the Controller tab. A hidden run takes no
   keys or mouse while the map is open: the scripted notes and the option are how it is
   driven there.
@@ -518,6 +532,7 @@ know is a fault.
 | --- | --- |
 | `label`, `order` | its name, and its place among the cars (O, the drawer) |
 | `engine_labels` | its engines' names for the player, by the engine's `id` |
+| `top_speed_kmh` | the car's top speed, the published figure or, where there is none for the car as it comes, the one its physics test measures: the gamepad's page counts speeds in % of it. A car without it, one of a player's own, takes the end of its speedometer |
 | `camera`, `speedometer`, `voice` | where the cameras sit, the dial's top and step (where no gap would stay between the numbers the HUD takes the next round step that leaves one: 40 for 240 by 20), the engine's sound. In `voice`, `turbo: (whistle: 0.08, rush: 0.25, back: 0.15, gate: 0.4, soft: 0.5)`, or some of them, is for a turbocharger heard differently from the usual strengths, which these are |
 | `own_colours` | its own paints, `[("coral_red", (0.76, 0.22, 0.17)), ...]`: a name in small letters, digits and `_`, and red, green and blue from 0 to 1 as a colour picker shows them. Up to 16, in the order they are chosen in. They take the palette's place for its `Paint` option, its flag, `--show-vehicle` and its parked self. Without them the palette's sixteen serve, or the first `colours` of them |
 | `parked` | its parked self, if it is parked: size, wheels, how often at the roadside and in the lot, in which colours, which stands there instead where it does not fit, its triangles |
@@ -565,7 +580,8 @@ that is not in the list. Options are written in full with the value after a spac
 (`--car piera`).
 
 A run of the game ends with the exit status of what ended it: 0, or 1 for a picture that
-was not captured (`--screenshot`, `--shots`) or a scripted note of the course map not kept,
+was not captured or lacked ground (`--screenshot`, `--shots`: the ground round the car is waited for 600 s by the clock, and
+the log names a picture whose ground came later or could not be read) or a scripted note of the course map not kept,
 or 2 for `--bench` over its budget. `cargo test --release -p m7-app --test shots_pictures -- --ignored` takes a
 picture both ways on `low` and on `high` and compares them (it needs a graphics card). `--selftest` and the other tools that open no window
 end by themselves: 0 when they pass, 1 when they do not.
@@ -590,11 +606,11 @@ macOS may add when Finder opens the app, is ignored.
 | `--control-port N` | the same on port N |
 | `--qr-card` | show the tuning page's QR code card in a `--screenshot`, `--shots` or bench run too (with one of the options above; it is on at a normal start and off in tool runs, as the help card is) |
 | `--try-card FILE`, `--try "line; line"` | show a "Try this" card over the game at a normal start, for whoever opens the game for someone else. The file's first line is the card's subtitle, then up to 8 lines (what to look at, which keys); `--try` gives lines after a semicolon each, added after the file's. The card sits in the bottom right corner, just above the clock and inclinometer, 300 px wide with its text wrapped, clear of the road and of the tuning page's card at the top left (`try_card::Place`, from the HUD's own measures; on the touch layer it stays at the top centre). Keep the lines short: a subtitle and eight one-row lines (about 36 characters each) make it 234 px high, which fits under the minimap from a window about 840 px high; longer lines wrap, and a taller card or a lower window reaches up over the minimap. A click on the card, Enter or Esc closes it (Esc does not quit the game while it shows). It is the QR card's frame (`qr::card_frame`), drawn by `try_card`; not in `--screenshot`, `--shots` or bench runs unless `--try-card-shot` is given, not in the browser |
-| `--no-ffb` | no force feedback (no access to the wheel's HID device) |
+| `--no-ffb` | no force feedback (no access to the wheel's HID device); it is off by itself in picture and bench runs and in every run that [reads no controller](#runs-that-read-no-controller) |
 | `--ffb-test [--invert]` | pull the wheel left, then right (1 s each at 20 %; a free rim turns some 40 degrees each way), print every report and whether it was written, and exit |
 | `--ffb-record FILE` | while driving, write the force feedback's input per frame to a torque trace, overwriting the file if it exists (works without a wheel and with `--no-ffb`; see [Force-feedback traces](#force-feedback-traces)) |
 | `--ffb-trace FILE [--ffb-strength X] [--ffb-real]` | replay a torque trace through the force-feedback path into a fake G29 and exit; with `--ffb-real` into the wheel, a 2 ms sleep a step |
-| `--pad-debug` | log controller connections, what each device is bound to, raw axis changes and buttons |
+| `--pad-debug` | log controller connections, what each device is bound to, raw axis changes and buttons; with it a picture or bench run reads the controllers too, unless its window is hidden |
 | `--demo-wheel` | add a simulated bound wheel (layout checks without hardware) |
 | `--telemetry`, `--telemetry-window 10\|30\|60` | open the telemetry panel, set its span |
 | `--size WxH` | window size (default 1600x900); a window, also where full screen was the last choice |
@@ -633,12 +649,12 @@ macOS may add when Finder opens the app, is ignored.
 | `--models DIR` | try car models of one's own: `DIR/cars/CAR.glb` and `DIR/parked/KIND.glb`, where there are some, take the place of the game's own files (see [Car models as GLB files](#car-models-as-glb-files)), and so do the figures of `DIR/people/` (see [Figures](#figures)); the rest are the game's; desktop only |
 | `--overrides DIR` | read DIR as the scene bricks' folder `overrides/`, in the place of the set's own; a file that changes is read again within a second; a folder that is not there, or has none of `osm/`, `open/`, `ours/`, stops the run; desktop only |
 | `--export-models DIR` | write them all: `DIR/cars/NAME.glb`, and `DIR/parked/KIND.glb` for what is only parked; no window |
-| `--screenshot out.png` | render, save a PNG and exit; with `--frames N`, `--autodrive`, `--autodrive-reverse` (the car selects reverse and backs straight up at about 1.5 m/s: pictures of the reverse view), `--camera chase\|cockpit\|orbit\|top\|high`, `--top-height M`, `--body solid\|translucent\|frame`, `--rewind S`, `--help-overlay`, `--orbit YAW,PITCH,DIST`, `--show-vehicle KIND[,COLOUR[,body]]`, `--eye EX,EY,EZ,TX,TY,TZ[,FOV]` (a camera fixed to the car: eye and target in the chassis frame, metres, X forward, Y up, Z right; vertical field of view in degrees). The picture has its latitude, longitude and heading written at the bottom edge ([the guide](manual.md#screenshots-and-notes)); with `--show-vehicle` it has none |
+| `--screenshot out.png` | render, save a PNG and exit; with `--frames N`, `--autodrive`, `--autodrive-reverse` (the car selects reverse and backs straight up at about 1.5 m/s: pictures of the reverse view), `--camera chase\|cockpit\|orbit\|top\|high`, `--top-height M`, `--body solid\|translucent\|frame`, `--rewind S`, `--help-overlay`, `--orbit YAW,PITCH,DIST`, `--show-vehicle KIND[,COLOUR[,body]]`, `--eye EX,EY,EZ,TX,TY,TZ[,FOV]` (a camera fixed to the car: eye and target in the chassis frame, metres, X forward, Y up, Z right; vertical field of view in degrees). The picture has its latitude, longitude and heading written at the bottom edge ([the guide](manual.md#screenshots-and-notes)); with `--show-vehicle` it has none. On the real roads the car stands still until the ground round it is drawn, also when a drive (`--autodrive`) comes to ground not drawn yet |
 | `--keys FRAME:FUNCTION,...` | press functions in given frames of the run, counted from its first, as their keys would (names as in the keyboard file: `next_scene`, `back_to_start`, `camera`, ...; one-shot functions only, a held one such as the throttle does nothing): a picture run that goes somewhere first, such as G to the next place, `--scene world --baked-url DIR --keys 300:next_scene --frames 1200` |
 | `--livery NAME\|N`, `--tyres slick\|road`, `--engine 1.6c\|1.6f` | la Peperina's livery (a palette colour by name, `sea-blue`, or number), tyres and engine, this run (tool runs: livery red, slicks, cup engine unless given) |
 | `--paint NAME`, `--no-shift-assist`, `--sunroof open\|closed` | la Piera's paint (`pastel-blue`, `ivory`, `red`, ...), its gearbox by hand and its fabric roof, this run (tool runs such as `--screenshot`: red, assisted, closed unless given). With `--car paciosa`, `--paint` is la Paciosa's instead: any palette colour by name (`mustard`, `bronze`, `dark-green`, ...; tool runs: mustard), every second one with a black vinyl roof. With `--car berta` it is the minibus's: one of the six period colours (`pastel-blue`, `ivory`, `red`, `mint`, `yellow`, `sea-blue`; tool runs: sea blue) for the lower body, and with `--car gipippa` la Gipippa's: any palette colour (tool runs: orange). La Lepre, la Scatoletta, la Zeppa and la Codamozza have colours of their own (`own_colours` in their files; tool runs: the first). With each of these four `--tyres` and `--engine` are the car's too (`7m --help` has the names). A colour the run's car does not have stops the run with that car's list |
 | `--results-demo WHICH` | with `--screenshot`: the run's results staged for a picture, without driving a run. `yard`, `yard-clean`, `yard-record`, `yard-no-time`: the Test Yard's finish card (with penalties and off the best, a clean new best, a new record, a challenge missed whole); `yard-running`: a yard run under way with two pop-ups; `loop`: the Scrub Loop's sixth lap just begun, with the fifth's lap card beside the readout, the lap list and the pop-up of the fifth's reset; `summary`: a visit's summary; `prompt`: "Who's driving?"; `quit`: the quit card ("Quit 7m?") that Esc opens with nothing else open. Invented times, made into cards by the run's own code; nothing is saved. Start in the place (`--at yard-park`, `--at circuit`) |
-| `--shots FILE` | many screenshots in one run: one line per picture, `OUT AT CAMERA [YAW,PITCH,DIST]` or `OUT AT look EX,EY,EZ,TX,TY,TZ`; the 3D view as `--screenshot` draws it on every quality, without the HUD's dials and minimap (a timed run's readout and the SETUP tab are on it). The latitude and longitude written in it are the camera's own for `look`, `orbit`, `left` and `right`, the car's for the others |
+| `--shots FILE` | many screenshots in one run: one line per picture, `OUT AT CAMERA [YAW,PITCH,DIST]` or `OUT AT look EX,EY,EZ,TX,TY,TZ`; the 3D view as `--screenshot` draws it on every quality, without the HUD's dials and minimap (a timed run's readout and the SETUP tab are on it). The latitude and longitude written in it are the camera's own for `look`, `orbit`, `left` and `right`, the car's for the others. The car stands still until the ground is drawn and the sky's light meter is at rest, and 1/60 s goes by from one of the `--frames` to the next, so two runs of one list show the same (with `--time`: without it the sun goes on; tiles still to be read farther off than the ground the car waits for are not waited for). A car just put down needs some tenths of a second to come to rest on its springs, so give it 60 frames or more. The frame rate such a run logs is no measurement: take that with `--screenshot` |
 | `--no-control` | accepted for old scripts; the control channel is closed anyway unless asked for |
 | `--version` / `-V`, `--help` / `-h` | |
 
@@ -657,6 +673,25 @@ output), `M7_AUTO_PICK=low|medium|high` (what `auto` quality picks for this mach
 see another machine's first choice; the governor still steps from there), `M7_QUALITY=FILE`
 (the quality levels' settings from this file instead of the built-in one, below),
 `M7_LAMPS=FILE` (the same for the cars' lamps).
+
+### Runs that read no controller
+
+A run for a picture or a measurement goes the same whatever is plugged in, or in somebody's
+hands. So a run whose window is hidden (`M7_SNAPSHOT_AT_FRAME` set) reads no gamepad, wheel or
+pedals and opens no wheel's force feedback, whatever the game's other options; nor does a run with
+`--screenshot`, `--shots` or `--bench`, in a window that shows, nor one with `--headless`. The log says once that they are ignored,
+and why. `devices.rs` decides it, and is the one place where controllers come into the game. The
+options that have to do with a device:
+
+- `--pad-debug` is for looking at what a device sends: with it a picture or bench run in a window
+  that shows reads the controllers, still without force feedback. A hidden run does not.
+- `--demo-wheel` needs no device: its simulated wheel is there in every run.
+- `--ffb-record FILE` records in every run. Without a controller the car it records is driven by
+  `--autodrive`, or by the keyboard in a window that shows.
+- `--ffb-test` and `--ffb-trace FILE --ffb-real` are for the wheel itself, and end before there is
+  a window: they open it as ever.
+- `--control` alone, and `--autodrive`, are normal starts: the controllers are read. A run over the
+  control channel that is to have none is a hidden one.
 
 ### The quality levels' settings
 
@@ -699,9 +734,9 @@ candela by angle, for the low and the high beam, on angles of the file's own. Wi
 
 | Beam | What it is | Cars |
 | --- | --- | --- |
-| `halogen-1985` | low beam measured: the median of 37 European headlamps of the early and middle 1980s; high beam derived from `halogen-2000` | la Scheggia, la Paciosa, la Zeppa, il Soffione (assumed) |
+| `halogen-1985` | low beam measured: the median of 37 European headlamps of the early and middle 1980s; high beam derived from `halogen-2000` | la Scheggia, la Paciosa, la Zeppa, il Soffione, la Visiera, la Tozza, la Cassapanca (assumed) |
 | `halogen-2000` | measured: the median of the headlamps of Europe's 20 best-selling cars of 2000 | la Peperina; the game's own beam, for a car that names none |
-| `tungsten-1960` | derived from `halogen-2000` by the approval rules' limits for the two kinds of lamp; no measurement was found | la Piera, la Berta |
+| `tungsten-1960` | derived from `halogen-2000` by the approval rules' limits for the two kinds of lamp; no measurement was found | la Piera, la Berta, la Briciola (assumed) |
 | `tungsten-1985` | derived from `halogen-1985` the same way | il Camoscio; la Gipippa, la Lepre, la Scatoletta, la Codamozza (assumed) |
 
 Each file says in words where its figures come from and what is assumed.
@@ -760,11 +795,11 @@ The game can take setup commands from an AI assistant while you drive:
 | `drive_summary` | numeric analysis of the last N seconds (spins, wheelspin, lock-ups, balance, lift-off, g, speeds) |
 | `car_status` | live snapshot: gear, speed, inputs, g, per-wheel load / slip / camber, position (scene, road station and offset) |
 | `telemetry_trace` | raw 100 Hz rows for chosen channels |
-| `list_tunables` | setup parameters with value, default, unit, range, description; after them the driver's figures: `keyboard.steer.turn_in_speed` and so on (group `keyboard_feel`), `controller.stick.full_stick_corner` (`controller_feel`), `wheel.handbrake.pull_speed` (`wheel_feel`), `aids.traction.throttle_cut_speed` (`aids`), each with the name of its part of the group (`part`: "Stick steering", "Traction aid (throttle key)") |
+| `list_tunables` | setup parameters with value, default, unit, range, description; after them the driver's figures: `keyboard.steer.turn_in_speed` and so on (group `keyboard_feel`), `controller.steering.curve` (`controller_feel`), `wheel.handbrake.pull_speed` (`wheel_feel`), `aids.traction.throttle_cut_speed` (`aids`), each with the name of its part of the group (`part`: "Steering", "Traction aid (throttle key)") |
 | `set_tunables` | change several values at once (validated, all or nothing), the car's and the driver's; two figures that stay in order can move together |
 | `reset_setup` | back to the default setup (keeps the engine unless told, and leaves the driver's figures alone) |
-| `set_engine` | la Scheggia's `"2.0"` or `"1.6"`; la Peperina's `"1.6c"` or `"1.6f"`; la Lepre's `"1.3"`, `"1.1"` or `"1.3s"`, la Scatoletta's `"0.9"` or `"0.85"`, la Zeppa's `"3.0"` or `"2.5"`, la Codamozza's `"1.1"` or `"1.0"`, il Soffione's `"220"` or `"250"` (the other cars have one engine each: la Paciosa's is `"2.3v6"`, the minibus's `"1.5"`) |
-| `set_tyres` | la Piera's set of tyres: `"radial"` or `"cross-ply"`; la Peperina's `"slick"` or `"road"`; la Lepre's `"145"` or `"165"`; la Scatoletta's `"135"` or `"145"`; la Zeppa's `"60"` or `"55"`; la Codamozza's `"135"` or `"155"`; il Soffione's `"55"` or `"50"` |
+| `set_engine` | la Scheggia's `"2.0"` or `"1.6"`; la Peperina's `"1.6c"` or `"1.6f"`; la Lepre's `"1.3"`, `"1.1"` or `"1.3s"`, la Scatoletta's `"0.9"` or `"0.85"`, la Zeppa's `"3.0"` or `"2.5"`, la Codamozza's `"1.1"` or `"1.0"`, il Soffione's `"220"` or `"250"`, la Visiera's `"190"` or `"240"`, la Tozza's `"160"` or `"185"`, la Briciola's `"1275"`, `"1071"` or `"970"`, la Cassapanca's `"2.3"` or `"2.3hc"` (the other cars have one engine each: la Paciosa's is `"2.3v6"`, the minibus's `"1.5"`) |
+| `set_tyres` | la Piera's set of tyres: `"radial"` or `"cross-ply"`; la Peperina's `"slick"` or `"road"`; la Lepre's `"145"` or `"165"`; la Scatoletta's `"135"` or `"145"`; la Zeppa's `"60"` or `"55"`; la Codamozza's `"135"` or `"155"`; il Soffione's `"55"` or `"50"`; la Visiera's `"70"` or `"50"`; la Tozza's `"road"` or `"semi"`, la Briciola's `"145"` or `"165"`; la Cassapanca's `"185"` or `"70"` |
 | `set_transfer` | the 4x4 lever: `place` is `"2wd"`, `"4wd"` or, with a low range, `"4wd_low"` (`true` and `false` are 4wd and 2wd); an error says why the low range does not go in or out. `car_status` gives `transfer`, `transfer_places` and, as before, `four_wheel_drive` |
 | `save_setup`, `load_setup`, `list_setups` | named setups in the setups folder above; of a car with a low range they keep the lever's place, and `transfer_not_moved` in the reply to `load_setup` says why it could not go there yet |
 | `reset_car` | reset in place, or back to the start with `to_start` |
@@ -898,13 +933,18 @@ all checkouts of one user (`~/.cache/7m-slots`, or `M7_SLOTS`); a killed run giv
 slot back by itself, and stopping the script stops all that its command started.
 `tools/test-slot.py` tests both scripts without building anything.
 
+A car takes a fifth to a third of a second to build, more than many a test's drive. The game's tests therefore build
+each car once in a run and drive copies of it: `sim_car::built(params)`, which `Sim` uses too. A copy is the car as
+built, to the last bit, and `sim_car::tests::a_copy_is_the_car_as_built` holds that for every car. A test that is about
+the building itself calls `Car::new`.
+
 For a targeted test of the game use `--profile quick` with `--bin 7m` (`cargo test
 --profile quick -p m7-app --bin 7m course_tests::`), also where this document shows such
 a test with `--release`, but not for one that measures time. The profile (`Cargo.toml`)
 is release without optimising across crates, with `m7-app` lightly optimised and
 compiled incrementally; like release it has no debug assertions and no overflow checks.
-A test that passes with it has not passed on the build that ships: GitHub's jobs and the
-full round, in release, say that.
+A test that passes with it has not passed on the build that ships: the full round, in release, says that. (GitHub
+runs the tests in release too, with `m7-app` compiled in 16 units and not one, as in the third row below.)
 
 It builds into `target/quick` (about 4 GB; the first build there compiles Bevy once
 more, about 3 minutes). A changed dependency or profile builds beside the old one, which
@@ -1051,7 +1091,7 @@ export M7_HOME=<a scratch folder> M7_WORLD=<bricks>
 ```
 
 A hidden run of the game (`--screenshot`, `--shots`, `--autodrive` with the window kept hidden) is for what is drawn: a
-picture, a frame time, a brick whose picture comes late. The control channel is the game's too.
+picture, a frame time (with `--screenshot`), a brick whose picture comes late. The control channel is the game's too.
 
 ### The places to check
 
@@ -1087,7 +1127,7 @@ Four files built into the game hold every figure of the input shaping, one to a 
 | File | Holds | Read into |
 | --- | --- | --- |
 | `assets/controls/keyboard.json` | the steering keys' rates and limit, the pedals' rates, how far the brake key presses, the handbrake's rates; and the game's keys (below) | `KeySettings`, `keyboard.rs`; `Bindings`, `bindings.rs` |
-| `assets/controls/controller.json` | the stick's angle law, the slide and its catch, the flick, the triggers' rates, the handbrake's | `ControllerSettings`, `stick.rs` |
+| `assets/controls/controller.json` | the values of the gamepad's page | `ControllerSettings`, `controls/shaping/gamepad.rs` |
 | `assets/wheels/wheel.json` | the handbrake's rates | `WheelFeel`, `wheel.rs` |
 | `assets/controls/aids.json` | the traction aid | `AidSettings`, `traction.rs` |
 
@@ -1102,8 +1142,18 @@ m/s in the structs, rounded to six digits (`Figure::put`), so 169.2 km/h is 47 m
 four files are of the second form (`"format": 2`); one of the first is refused with a line that
 says so.
 
+The controller's file holds the values of the gamepad's page (`gamepad_page.rs`). What else the law goes by is a
+constant in `controls/shaping/gamepad.rs`, or in `car_grip.rs`, with its basis beside it: the hands' speed, the pedals' and the handbrake's, the least slip, and
+how near the brake goes to the second lock.
+
+What the stick and the brake need of the car is its `Grip` (in `CarSide`): the cornering of its weaker axle, the front
+tyres' slip beyond the rear's at it, and the brake pedal at which a second wheel would lock now (while the driver steers, without a wheel under 7 % of the car's weight).
+`car_grip.rs` works it out from the car, its loads and the valve in its rear brake line, for whatever car is driven, and again when its setup changes.
+Assumed, not measured on a real car: a wheel counts as
+locked beyond a slip of -0.25, the best cornering is taken as 98 % of the weaker axle's, a wheel hangs in a bend below 7 % of the car's weight, and the brake never goes below 3 % of the pedal.
+
 The structs, in `crates/m7-app/src/controls/shaping/`, say each figure's unit; the manual says
-what each does ("The keyboard's feel", "The gamepad's feel", "The wheel's feel",
+what each does ("The keyboard's feel", "The gamepad's page", "The wheel's feel",
 "The driving aids' figures"). The touch layer has no file: it goes through the stick's law
 and the triggers' path, on the controller's figures (its handbrake with no pedal held: the
 keyboard's rates). The files are read through
@@ -1113,7 +1163,7 @@ curves are the player's saved settings in `controls.json` and stay in `curve.rs`
 game knows starts on (the G29: rotation, brake gamma, curves, force) is `wheel::defaults_of`, by USB id,
 and what it is bound to `wheel::default_profile`. Left in
 code are guards and shapes: the least speeds and lock that keep a division sound, gravity,
-the powers of the flick's fades and of the keys' rates.
+the powers of the keys' rates.
 
 To try a figure without a build, change it in the drawer, or copy the file to the same place in the folder of
 `controls.json` (`$M7_HOME/controls/keyboard.json`, `controls/controller.json`,
@@ -1126,7 +1176,7 @@ start the game again. What drives on what:
 | `--replay`, `--screenshot`, `--shots`, `--bench` | the game's files |
 | `--selftest`, the tests and their scripted drivers, the parity record below; `--where` and the model exports, which build a car and drive nothing | the frozen files in `assets/controls/fixtures/` (`Settings::fixture`) |
 
-The four files in `assets/controls/fixtures/` are copies of the game's whose values never change (a new figure is added to them),
+The files in `assets/controls/fixtures/` are copies of the game's whose values never change (a new figure is added to them; the controller's are of 30 December 2026, with its laws),
 so the self-test's lines, the tests' drives and the parity record stay the same when a figure
 is tuned. Whoever builds a `Sim` says which set its car is driven on
 (`Sim::with_settings`); `Sim::new`, for the tests alone, takes the frozen one, and the brake
@@ -1205,6 +1255,7 @@ Keys that an older game saved in `controls.json` under `"keyboard"` are moved on
 of a normal run (`controls/saved_keys.rs`): `controls.json` is copied to `controls-v1.json`
 (`controls-v1-2.json` and so on where that name has another text), the keys go into the player's
 keyboard file, and the section is taken out, once the copy has been read back the same.
+
 `controls.json` and the device files are written whole or not at all (`store::write_whole`: beside
 the file first, then put in its place).
 A keyboard file with keys of the player's own goes before the section; beside a refused one the
@@ -1274,7 +1325,7 @@ the command that writes them.
 ### The controls parity record
 
 `controls_parity` (`crates/m7-app/src/controls_parity.rs`) holds what the input shaping
-makes of scripted keys, stick, touch, wheel and pedals: per car and case, a hash of every
+makes of scripted keys, wheel and pedals, and of a change from one device to another (the gamepad's laws have their tests beside them in `controls/shaping/gamepad.rs`): per car and case, a hash of every
 tick's `Controls` (their bits), with a few values beside it to read when one differs. It has
 no physics in it, so it changes only with the shaping. The record, each car's
 `controls_parity.json`, is compared on a macOS build on Apple silicon, where it was made; every
@@ -1554,7 +1605,7 @@ them as a run does, as a car's contact outline is measured from its model: repla
 a tried model with the same `--models`. `--selftest` reads the game's own model files first, as a
 start does (its `models:` line, near the end), and drives with their outlines, whatever `--models`
 or `M7_MODELS` says; a package whose files are refused fails it. The
-colliders and the wheels' places come from the kind's figures (`vehicles::spec`), not from the file.
+colliders and the wheels' places come from the kind's figures (`vehicle_kinds::spec`), not from the file.
 The code is `crates/m7-app/src/models.rs`; the names are `model_contract.rs`'s, which the export
 uses too.
 
@@ -2543,7 +2594,7 @@ The touch layer (`touch.rs` for the layout and the fingers, `touch_view.rs` for 
 overlay and the HUD's fit, `touch_menu.rs` for the menu, the replay bar and the help
 picture) is on only on iOS or with `--touch`; elsewhere its systems do not run and the PC
 game is as before. Controllers on iOS are read by `ios_pad.rs`, because gilrs has no iOS
-backend: it polls Apple's GameController framework each frame and writes Bevy's own
+backend (`devices.rs` adds both readers): it polls Apple's GameController framework each frame and writes Bevy's own
 gamepad messages, so the rest of the game takes an iOS controller as any other. That is
 the one dependency the iPad adds, `objc2-game-controller` 0.3, iOS only; it is built on
 `objc2` 0.6 and `objc2-foundation` 0.3, which the tree already compiles for iOS.

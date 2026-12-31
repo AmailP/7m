@@ -236,7 +236,7 @@ do about it. The list only gets shorter.
 ```mermaid
 flowchart TB
     subgraph input["Input (Bevy)"]
-        i1["input · keymap · wheel bindings<br/>touch · touch_menu · ios_pad"]
+        i1["devices (whether a run reads<br/>controllers) · input · keymap · gamepad · wheel bindings<br/>touch · touch_menu · ios_pad"]
         seat["controls::Seat: a player's Actions<br/>(functions pressed and held, positions,<br/>what gave them), once a frame"]
         i1 --> seat
     end
@@ -252,22 +252,22 @@ flowchart TB
     subgraph core["Simulation core: runs without a Bevy app"]
         direction LR
         simc["<b>Sim</b> (sim.rs): the world and its cars (SimCar)<br/>tick: controller → contact → Car::step, 1 ms, per car<br/>advance: accumulator, catch-up ≤ 50 ms"]
-        shaping["controls: a Controller per car<br/>(CarSide in, Controls out)<br/>shaping: keyboard · stick · wheel<br/>over rate · curve · pedals<br/>traction (the player's aid)<br/>settings (each device's and the aid's<br/>figures: the player's file, else the<br/>game's in assets/), read by device_file<br/>bindings (the keyboard file's layouts,<br/>fixed and reserved keys)<br/>own_keys · saved_keys (the player's keys<br/>in their keyboard file; those an older<br/>game saved, moved there once)<br/>players (whose each layout is)<br/>driver (a player's layouts merged)"]
+        shaping["controls: a Controller per car<br/>(CarSide in, Controls out)<br/>shaping: keyboard · gamepad · wheel<br/>(curve: a wheel's own) over rate<br/>traction (the player's aid)<br/>settings (each device's and the aid's<br/>figures: the player's file, else the<br/>game's in assets/), read by device_file<br/>bindings (the keyboard file's layouts,<br/>fixed and reserved keys)<br/>own_keys · saved_keys (the player's keys<br/>in their keyboard file; those an older<br/>game saved, moved there once)<br/>players (whose each layout is)<br/>driver (a player's layouts merged)"]
         contact["contact · cones · pushed<br/>crush per car piece,<br/>guard-rail deflection,<br/>parked cars that were hit"]
         changes["changes · ground_mark<br/>one list: bent rails, tyre marks,<br/>cones at rest, parked cars moved"]
         auto["autodrive<br/>the scripted driver:<br/>one per drive"]
         replayed["replay · rewind<br/>the recording, the cursor in it<br/>and the car it shows"]
         places["layout · training · circuit<br/>landing (where a car is put down<br/>in the world)<br/>test_yard · field (a place's ground<br/>as one height field)<br/>lot_record (the lot and its places<br/>as one record, read by layout)<br/>lot_brick (a brick's exact ground<br/>and fixed obstacles: the lot at sea)<br/>courses · road_course · laps · results<br/>(timed runs, best times, a visit's laps)<br/>challenge_file (a challenge read from<br/>assets/challenges, put on the scene's roads<br/>or on the lot's ground)<br/>challenge_list (every challenge's start box<br/>and flag, drawn before it is accepted;<br/>read by the globe and the records pane)"]
-        cars["car_files · cars: the folders found<br/>tuning registry · scene"]
+        cars["car_files · cars: the folders found<br/>vehicle_kinds · parking (which vehicles<br/>stand parked, and where)<br/>lamp_switches (a car's lamp switches<br/>and its turn signal's stalk)<br/>tuning registry · scene"]
     end
 
     subgraph views["Views (Bevy plugins, egui)"]
         direction LR
         v1["world · road_view · scenery_view<br/>rails_view (guard rails as bent)<br/>pushed_view (parked cars moved)<br/>structures_view · junction_view<br/>training/circuit/yard/course views · sky<br/>dusk (the night over the day's light)<br/>engine_fixes (three faults of the engine's<br/>drawing, mended from outside)"]
         v3["stream: 256 m chunks on<br/>worker threads, far field<br/>place (a chunk cut in bricks,<br/>near and mid detail)<br/>brick_pictures (a region's pictures,<br/>near and from far)<br/>choice · sight (what each view shows<br/>and what casts in it)<br/>origin · view_place · meshes"]
-        v4["car_view · vehicles<br/>lamps (the cars' lights, said by the<br/>model files; assets/beams, lamps.json)<br/>lamp_supply (what feeds them: the engine<br/>is read, nothing goes back to it)<br/>opening_roof (moves the roof that a model<br/>file has, and its daylight)<br/>parking"]
+        v4["car_view · vehicles · parking_view<br/>lamps (the cars' lights, said by the<br/>model files; assets/beams, lamps.json)<br/>lamp_supply (what feeds them: the engine<br/>is read, nothing goes back to it)<br/>opening_roof (moves the roof that a model<br/>file has, and its daylight)"]
         v6["model_export · glb · models<br/>model_contract · model_car<br/>model_extras (what a file says<br/>beside its shapes)<br/>(car models as GLB files, written<br/>by --export-models, read by --models)<br/>model_files (the cars' from their<br/>folders; people, compiled in)<br/>overrides · tree_models (the trees' models<br/>of a set of bricks)<br/>area_look (the ground's colours by<br/>area, of the same files)<br/>region_trees (which trees grow where,<br/>of the same files, for the join)<br/>region_ground (which ground is of what<br/>kind, of the same files, for the join)<br/>figure · figure_contract<br/>(the people in the cars: read,<br/>checked and seated)<br/>landmark_models · placed (a landmark's<br/>parts at their places)"]
-        v5["course_map (its camera, course and notes)<br/>hud · instruments · dash · minimap · help<br/>drawer · effects · camera · views<br/>course_run · run_hud · name_prompt<br/>ghost (the best run, recorded and raced)<br/>start_arrow (the run HUD, its start<br/>and the way to it)<br/>try_card (the Try this card,<br/>on qr::card_frame)<br/>records_pane · road_board<br/>(the challenges and their halls of fame)<br/>esc (one Esc stack, the quit card,<br/>a card's own pause)"]
+        v5["course_map (its camera, course and notes)<br/>hud · instruments · dash · minimap · help<br/>drawer (gamepad_page) · effects<br/>camera · views<br/>course_run · run_hud · name_prompt<br/>ghost (the best run, recorded and raced)<br/>start_arrow (the run HUD, its start<br/>and the way to it)<br/>try_card (the Try this card,<br/>on qr::card_frame)<br/>records_pane · road_board<br/>(the challenges and their halls of fame)<br/>esc (one Esc stack, the quit card,<br/>a card's own pause)"]
     end
 
     subgraph edge["Platform edges"]
@@ -333,7 +333,10 @@ Points that hold the design together:
   layouts are merged into one reading, of which the game takes seat 1's; the functions for the
   whole game come from every player's. The seat's `Actions` hold the functions pressed and held
   (rows of the table in `controls/function.rs`), the positions before shaping (`RawInput`) and
-  which kind of device gave them. `input::act`, right after, does what was pressed and
+  which kind of device gave them. Whether a run reads the controllers at all is decided once, in
+  `devices.rs`. Each kind is read in a file of its own, and `gather_input` puts them
+  together: the keyboard in `controls/driver.rs`, the gamepad in `gamepad.rs`, a wheel in `wheel.rs`, a
+  finger in `touch.rs`. `input::act`, right after, does what was pressed and
   reads no device, so a press counts once however many physics steps the frame has, none
   included. Once a physics step each car's own `Controller` (`Scripted`, told the positions
   and the player's aids by `Sim::tick`) turns them into the car's `Controls`, reading the
@@ -342,7 +345,8 @@ Points that hold the design together:
   are the player's, for every car in the list. The shaping has one file per kind of device
   over shared pieces, and one for the traction aid, a layer over the throttle: a kind uses
   no other kind and has its own figures, so one is changed on its own, and nothing in
-  `controls/` knows a car. The full lock the keys and the stick's flick are calibrated on
+  `controls/` knows a car: what the gamepad's stick and brake need of its tyres and brakes comes as the
+  numbers of a `Grip` in the `CarSide`, worked out by `car_grip.rs` beside `sim_car.rs`. The full lock the keys are calibrated on
   is la Scheggia's, a constant (`controls::shaping::BASE_LOCK_DEG`) that a test holds to her file.
   The figures are data: a file per kind of device (`assets/controls/keyboard.json`,
   `controller.json`, `assets/wheels/wheel.json`) and one for the traction aid, which is the

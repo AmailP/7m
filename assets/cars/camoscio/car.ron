@@ -765,6 +765,8 @@
         camera: (chase_back: 6.6, chase_up: 2.4, chase_look: 0.9, chase_ahead: 2.0, eye: (-0.28, 1.17, -0.33)),
         // Top speed about 135 km/h.
         speedometer: (to: 160, step: 20),
+        // [km/h] A database's 134-135 km/h (above).
+        top_speed_kmh: 135,
         // A small pushrod four on a silenced exhaust: thinner and buzzier (more of the higher orders), hardly any burble, softer
         // on load, quieter.
         voice: (orders: (0.50, 0.40, 0.24, 0.05), edge: 1.6, hiss: 0.14, volume: 0.15, pulse: 0.0),

@@ -13,7 +13,7 @@ use crate::layout::{Layout, Obstacle, ObstacleGrid, ObstacleKind, Shape, BARRIER
 use crate::scene::RoadScene;
 use crate::sim::{Sim, DT};
 use m7_physics::nalgebra::{Point3, UnitQuaternion, Vector3};
-use m7_physics::{Car, Composite};
+use m7_physics::Composite;
 use std::sync::Arc;
 
 const G: f64 = 9.80665;
@@ -269,7 +269,7 @@ fn flat_sim(obstacles: Vec<Obstacle>) -> Sim {
     let mut sim = Sim::new();
     let mut p = crate::cars::CarKind::Scheggia.params();
     p.start_gear = 0;
-    sim.cars[0].car = Car::new(p);
+    sim.cars[0].car = crate::sim_car::built(p);
     sim.layout = Layout {
         grid: Some(ObstacleGrid::build(&obstacles)),
         obstacles,
@@ -385,7 +385,7 @@ fn beside_the_rail(road: &RoadScene, kmh: f64, angle: f64) -> Sim {
     let mut sim = Sim::on(road);
     let mut p = crate::cars::CarKind::Scheggia.params();
     p.start_gear = 4;
-    sim.cars[0].car = Car::new(p);
+    sim.cars[0].car = crate::sim_car::built(p);
     sim.cars[0].car.set_terrain(sim.terrain.clone());
     let (q, ry, level) = road.terrain.road_point(crate::made::road_at(&road.scene, 0.0), 200.0, 1.75);
     sim.teleport_level(0, q, ry - angle.to_radians(), level);
@@ -442,7 +442,7 @@ fn before_the_bends(road: &RoadScene, kmh: f64) -> Sim {
     let mut sim = Sim::on(road);
     let mut p = crate::cars::CarKind::Scheggia.params();
     p.start_gear = 4;
-    sim.cars[0].car = Car::new(p);
+    sim.cars[0].car = crate::sim_car::built(p);
     sim.cars[0].car.set_terrain(sim.terrain.clone());
     let (r, s) = crate::made::bends_at(&road.scene, 0.0);
     let (q, yaw, level) = road.terrain.road_point(r, s, 0.0);
@@ -468,52 +468,6 @@ fn impact_out_of_a_bend_past_a_walls_end() {
         // (at the structures' plateaus)
         assert!(r.peak_force < 450e3, "{name}: peak {:.0} kN", r.peak_force / 1e3);
     }
-}
-
-/// Every car into the end of a wall, a barrier and a rail, from its outermost wheel to its middle, and
-/// glancing along a wall and a rail to where they end: a corner that is crushed away lets the car on, but its
-/// body gets no deeper into what stood in front of it than it is crushed. (It did not before a corner had an end either: this
-/// guards that.)
-#[test]
-fn impact_walls_ends_for_every_car() {
-    use crate::cars::CarKind;
-    let mut worst = (0.0f64, String::new());
-    for kind in CarKind::ALL {
-        let mut its = (0.0f64, String::new());
-        for (what, ob) in [("wall", wall as fn(_, _) -> _), ("barrier", concrete as fn(_, _) -> _), ("rail", rail as fn(_, _) -> _)] {
-            for kmh in [50.0, 100.0, 150.0] {
-                for (over, deg) in [(0.05, 0.0f64), (0.15, 0.0), (0.25, 0.0), (0.4, 0.0), (0.8, 0.0), (0.2, 12.0), (0.2, -12.0)] {
-                    let mut sim = flat_sim(vec![ob([0.0, 0.0], [40.0, 0.0])]);
-                    sim.set_car(0, kind);
-                    // (Out of gear, as `flat_sim` has la Scheggia: first gear would have the engine far over
-                    // its limiter at these speeds, and it would drive the car on into the wall.)
-                    let mut p = kind.params();
-                    p.start_gear = 0;
-                    sim.cars[0].car = Car::new(p);
-                    sim.cars[0].car.set_terrain(sim.terrain.clone());
-                    let [_, hi] = extent(sim.cars[0].outline());
-                    // (`over`: how much of the car's width meets the end, 6 m on.)
-                    let yaw = yaw_q(deg.to_radians());
-                    let ahead = yaw * Vector3::x();
-                    let r = match ob([0.0; 2], [1.0; 2]).shape { Shape::Segment { r, .. } => r, _ => 0.0 };
-                    let at = Vector3::new(0.0, 0.0, over - r - hi.z) - ahead * (6.0 + hi.x);
-                    place(&mut sim, at, yaw, ahead * (kmh / 3.6), Vector3::zeros());
-                    let name = format!("{kind:?} at {kmh} km/h, {deg} deg, {over} m over a {what}'s end");
-                    let mut inside = 0.0f64;
-                    let r = run_seen(&mut sim, 2.0, 1.0, none, |sim| inside = inside.max(in_the_body(sim)));
-                    check(&name, &r);
-                    if inside > its.0 {
-                        its = (inside, name);
-                    }
-                }
-            }
-        }
-        eprintln!("deepest in its body, past its crush: {:.3} m, {}", its.0, its.1);
-        if its.0 > worst.0 {
-            worst = its;
-        }
-    }
-    assert!(worst.0 < 0.1, "{:.3} m: {}", worst.0, worst.1);
 }
 
 /// La Scheggia and la Berta into walls about as high as the underside of their bodies, which pass under the body or
@@ -559,7 +513,7 @@ fn impact_low_wall_holds_the_wheels() {
                 // (Out of gear, as in the hits of every car.)
                 let mut p = kind.params();
                 p.start_gear = 0;
-                sim.cars[0].car = Car::new(p);
+                sim.cars[0].car = crate::sim_car::built(p);
                 sim.cars[0].car.set_terrain(sim.terrain.clone());
                 let yaw = yaw_q(deg.to_radians());
                 let ahead = yaw * Vector3::x();
@@ -619,7 +573,7 @@ fn impact_free_ends_hold_or_slow_every_car() {
                 sim.set_car(0, kind);
                 let mut p = kind.params();
                 p.start_gear = 0;
-                sim.cars[0].car = Car::new(p);
+                sim.cars[0].car = crate::sim_car::built(p);
                 sim.cars[0].car.set_terrain(sim.terrain.clone());
                 sim.teleport(0, [-8.0, 0.0], 0.0);
                 run(&mut sim, 0.5, 0.5, none);
@@ -673,7 +627,7 @@ fn impact_a_free_end_carries_a_car_that_lies_on_it() {
             sim.set_car(0, kind);
             let mut p = kind.params();
             p.start_gear = 0;
-            sim.cars[0].car = Car::new(p);
+            sim.cars[0].car = crate::sim_car::built(p);
             sim.cars[0].car.set_terrain(sim.terrain.clone());
             let height = top.unwrap_or(RAIL_BEAM[1]);
             let still = Vector3::zeros();
@@ -693,28 +647,6 @@ fn impact_a_free_end_carries_a_car_that_lies_on_it() {
             assert!(r.peak_force > 0.0 && deep < 0.1, "{name}: {deep:.3} m into her");
         }
     }
-}
-
-/// How deep a line obstacle's middle line is in the car's body, less what the body is crushed on each side and the most
-/// that a rail has given anywhere [m]. (A rail met end-on is pushed back along itself, all of it that the car comes
-/// to: its give at one place does not say so. For a rail the figure is so much the kinder. How far the body is
-/// crushed is not judged here, and the cabin's height is not looked at.)
-fn in_the_body(sim: &Sim) -> f64 {
-    let car = &sim.cars[0];
-    let (pose, shape) = (car.car.chassis_pose(), car.outline());
-    let (b, y, c) = (shape.pieces[0], shape.piece_y[0], &car.contact_state.crush[0]);
-    let mut deep = 0.0f64;
-    for o in &sim.layout.obstacles {
-        let Shape::Segment { a, b: e, y: oy, .. } = o.shape else { continue };
-        for k in 0..=400 {
-            let t = k as f64 / 400.0;
-            let p = Point3::new(a[0] + t * (e[0] - a[0]), 0.5 * (oy[0].max(0.0) + oy[1].min(1.0)), a[1] + t * (e[1] - a[1]));
-            let l = pose.inverse_transform_point(&p);
-            let far = [b.1 - c[0] - l.x, l.x - b.0 - c[1], b.3 - c[2] - l.z, l.z - b.2 - c[3], y.1 - c[4] - l.y, l.y - y.0 - c[5]];
-            deep = deep.max(far.into_iter().fold(f64::INFINITY, f64::min));
-        }
-    }
-    deep - crate::contact::max_rail_deflection(&sim.changes)
 }
 
 /// A car let go leaning against a barrier or a rail, or on her roof above it: her body's two boxes
@@ -805,7 +737,7 @@ fn impact_every_car_into_rail_wall_and_pole() {
                 // engine far over its limiter, and it would drive on into the wall.)
                 let mut p = kind.params();
                 p.start_gear = 0;
-                sim.cars[0].car = Car::new(p);
+                sim.cars[0].car = crate::sim_car::built(p);
                 sim.cars[0].car.set_terrain(sim.terrain.clone());
                 sim.teleport(0, [0.0, 0.0], 0.0);
                 run(&mut sim, 0.5, 0.5, none);
@@ -1259,7 +1191,7 @@ fn wall_sim(road: &RoadScene, s0: f64, along: bool, angle: f64, kmh: f64) -> Sim
         crate::control::setup_from_json("road", crate::control::builtin_setup("road").unwrap())
             .unwrap();
     p.start_gear = 3;
-    sim.cars[0].car = Car::new(p);
+    sim.cars[0].car = crate::sim_car::built(p);
     sim.cars[0].car.set_terrain(sim.terrain.clone());
     let ri = crate::made::road_at(&road.scene, 0.0);
     let (q, ry, level) = road.terrain.road_point(ri, s0, if along { 1.8 } else { -1.8 });

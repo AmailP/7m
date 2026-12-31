@@ -922,6 +922,10 @@ fn toggle(
     offscreen: Option<Res<OffscreenTarget>>,
     mut exit: MessageWriter<AppExit>,
 ) {
+    // (A picture's map opens where the car was asked for, not where it waits for that ground.)
+    if map.ask.is_some() && !map.open && offscreen.is_some() && sim.0.world_place.is_some() {
+        return;
+    }
     if map.ask.is_some() && !map.open {
         map.waited += time.delta_secs_f64();
         let up = !sim.0.world_hold && sim.0.ticks > 200;
@@ -1172,7 +1176,10 @@ fn fly(
         // (Of a wheel its D-pad, as a gamepad's: no binding of a wheel's acts here.)
         let on_dpad = |f| {
             wheel.capture.is_none()
-                && wheel.dpad.given(&crate::input::MAP_PAD, |_| false).any(|g| g == (f, true))
+                && wheel
+                    .dpad
+                    .given(&crate::gamepad::MAP_PAD, |_| false)
+                    .any(|g| g == (f, true))
         };
         let pressed = |f| {
             bindings::keyboard().fixed_pressed(&keys, f)
@@ -1284,14 +1291,16 @@ fn fly(
 /// How far the gamepad holds `f` on the map (0..1), and whether a button of it was pressed for it
 /// now.
 fn pad_held(pad: &Gamepad, f: Function) -> f64 {
-    let of_f = crate::input::MAP_PAD.iter().filter(|(_, g)| *g == f);
+    let of_f = crate::gamepad::MAP_PAD.iter().filter(|(_, g)| *g == f);
     of_f.map(|(i, _)| i.amount(pad)).fold(0.0, f64::max)
 }
 
 fn pad_pressed(pad: &Gamepad, f: Function) -> bool {
-    use crate::input::PadIn;
+    use crate::gamepad::PadIn;
     let now = |i: &PadIn| matches!(i, PadIn::Button(b) if pad.just_pressed(*b));
-    crate::input::MAP_PAD.iter().any(|(i, g)| *g == f && now(i))
+    crate::gamepad::MAP_PAD
+        .iter()
+        .any(|(i, g)| *g == f && now(i))
 }
 
 /// What is asked of the camera in a frame of `dt` seconds, `held` telling how far each of the
@@ -3366,7 +3375,7 @@ pub(crate) mod tests {
         assert!(pad_pressed(&p, Function::MapNote));
         assert!(!pad_pressed(&p, Function::MapLevel));
         // Every row is a function of the map's own mode.
-        for (i, f) in crate::input::MAP_PAD {
+        for (i, f) in crate::gamepad::MAP_PAD {
             assert!(f.def().when.map, "{i:?}");
         }
     }

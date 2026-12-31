@@ -1,0 +1,35 @@
+c666430c8b1a9dee 0.028892435740514113 0.014445374859136665 briciola | keys: steering, 0 m/s, aid
+b66e348af7ba7aca 0.08857708324245711 0.04430980947984501 briciola | keys: pedals, 0 m/s, aid, wheelspin
+b66e348af7ba7aca 0.11382023991275901 0.05692544331264 briciola | keys: pedals, 0 m/s, aid, no wheelspin
+c666430c8b1a9dee 0.028892435740514113 0.014445374859136665 briciola | keys: steering, 0 m/s, no aid
+b66e348af7ba7aca 0.11382023991275901 0.05692544331264 briciola | keys: pedals, 0 m/s, no aid, wheelspin
+b66e348af7ba7aca 0.11382023991275901 0.05692544331264 briciola | keys: pedals, 0 m/s, no aid, no wheelspin
+1c56191e44debffb 0.1387688420166549 0.06915353139510266 briciola | wheel, 0 m/s
+38cb0b0cf2db31de 0.13883146674735428 0.06948265842521044 briciola | handover, 0 m/s
+c666430c8b1a9dee 0.01489585163174535 0.00745044839777112 briciola | keys: steering, 10 m/s, aid
+b66e348af7ba7aca 0.08857708324245711 0.04430980947984501 briciola | keys: pedals, 10 m/s, aid, wheelspin
+b66e348af7ba7aca 0.11382023991275901 0.05692544331264 briciola | keys: pedals, 10 m/s, aid, no wheelspin
+c666430c8b1a9dee 0.01489585163174535 0.00745044839777112 briciola | keys: steering, 10 m/s, no aid
+b66e348af7ba7aca 0.11382023991275901 0.05692544331264 briciola | keys: pedals, 10 m/s, no aid, wheelspin
+b66e348af7ba7aca 0.11382023991275901 0.05692544331264 briciola | keys: pedals, 10 m/s, no aid, no wheelspin
+1c56191e44debffb 0.1387688420166549 0.06915353139510266 briciola | wheel, 10 m/s
+38cb0b0cf2db31de 0.1206652379803868 0.060406217914228476 briciola | handover, 10 m/s
+c666430c8b1a9dee 0.005464187791113931 0.0027347474076241636 briciola | keys: steering, 25 m/s, aid
+b66e348af7ba7aca 0.08857708324245711 0.04430980947984501 briciola | keys: pedals, 25 m/s, aid, wheelspin
+b66e348af7ba7aca 0.11382023991275901 0.05692544331264 briciola | keys: pedals, 25 m/s, aid, no wheelspin
+c666430c8b1a9dee 0.005464187791113931 0.0027347474076241636 briciola | keys: steering, 25 m/s, no aid
+b66e348af7ba7aca 0.11382023991275901 0.05692544331264 briciola | keys: pedals, 25 m/s, no aid, wheelspin
+b66e348af7ba7aca 0.11382023991275901 0.05692544331264 briciola | keys: pedals, 25 m/s, no aid, no wheelspin
+1c56191e44debffb 0.1387688420166549 0.06915353139510266 briciola | wheel, 25 m/s
+38cb0b0cf2db31de 0.10597609175620855 0.05306459670888455 briciola | handover, 25 m/s
+c666430c8b1a9dee 0.004078013735929525 0.002040728177987527 briciola | keys: steering, 45 m/s, aid
+b66e348af7ba7aca 0.08857708324245711 0.04430980947984501 briciola | keys: pedals, 45 m/s, aid, wheelspin
+b66e348af7ba7aca 0.11382023991275901 0.05692544331264 briciola | keys: pedals, 45 m/s, aid, no wheelspin
+c666430c8b1a9dee 0.004078013735929525 0.002040728177987527 briciola | keys: steering, 45 m/s, no aid
+b66e348af7ba7aca 0.11382023991275901 0.05692544331264 briciola | keys: pedals, 45 m/s, no aid, wheelspin
+b66e348af7ba7aca 0.11382023991275901 0.05692544331264 briciola | keys: pedals, 45 m/s, no aid, no wheelspin
+1c56191e44debffb 0.1387688420166549 0.06915353139510266 briciola | wheel, 45 m/s
+38cb0b0cf2db31de 0.0939466116369727 0.04705122060390103 briciola | handover, 45 m/s
+f6cf7998afc47aeb -0.0017430613083058318 -0.0008548887493326179 briciola | keys: all speeds from, 0 m/s
+f6cf7998afc47aeb 0.025 0.012563001344283111 briciola | wheel: all speeds from, 0 m/s
+0687f9a073f1669b 0.049634188603798736 0.025138634234238098 briciola | shifts queued on the standing car

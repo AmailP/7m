@@ -2,15 +2,39 @@
 
 ## Unreleased
 
+- The gamepad steers and brakes by what the car can do, each car by its own. With the driving aids on the whole stick is the car's best
+  cornering at its speed, and the brake lets one wheel lock, not two; the stop is longer in most cars, most of all on loose ground.
+  With the aids off the stick's reach falls from full lock at a standstill to 35 % at the car's top speed, and the triggers are the
+  whole pedals. Against a slide the stick reaches further, by the angle the tail is out; the countersteering is yours now. Flick steering
+  and the gamepad's response curves are gone. The keyboard and the wheel are as they were.
+- With the driving aids on the gamepad's brake slows the car in a bend too: a wheel that hangs, with less than 7 % of the car's weight on
+  it, no longer holds the brake back while you steer. Braked at 80 km/h with 70 % of the stick held, the cars slow by 0.5 to 0.9 g in the first
+  second, before by 0.3 to 0.6 g. A straight stop is as it was.
+- The gamepad has a page of its own in the drawer's Controller tab: the switch of the driving aids, a reset, and thirteen values beside
+  the curves they make, with a dot where your thumb and your fingers are. The values are new and start as the game has them:
+  what an older version saved for the gamepad is not used.
+- A run with a hidden window, and any run for pictures or the bench, no longer reads gamepads, wheels and pedals, nor opens a
+  wheel's force feedback: what somebody holds in their hands does not drive its car. (With `--pad-debug`,
+  for looking at what a device sends, a run whose window shows still reads them.)
 - **Every picture the game saves says where it was taken**: latitude, longitude and compass heading at the bottom edge, clear of
   the dials and cards, ready to paste into a map. The `.txt` beside a screenshot has them for the car, the camera and each
   note, and so has the line copied to the clipboard.
 - **The globe is a map close in.** Under some 400 km the coloured squares go over into the country itself: mountains, whole lakes,
   the coast and the main roads, and lower down the streets, tracks, fields and houses. A line shows where you can drive, green on this machine
   and orange online. The plate **light | dark** at the top left changes its colours; it starts dark.
-- Beaches are a thin layer of loose sand over firm, damp sand, no longer loose sand without a bottom. Every car pulls away
-  on them, and gets going again after spinning its wheels; before, hardly any did. They roll more freely there; the
-  five cars measured need 3 to 8 m more to stop from 50 km/h. The off-road area's sand is as deep as it was.
+- **The ground off the road holds more like the real one**, with figures chosen from published measurements where there are any (a
+  verge's is assumed). Packed gravel (gravel and dirt roads, the training yard, the Scrub
+  Loop's track) has 0.78 of the tarmac's grip and loose gravel 0.66, both 0.50 before; verges 0.72, 0.60 before; dry grass
+  0.50, 0.55 before. Best times on the Scrub Loop from before were driven on less grip.
+- On gravel, verges and dry grass a tyre counts at most as a good road tyre: la Scheggia and la Peperina on slicks lose most of
+  their lead there. In a slide the side grip stays where it is instead of falling off, and on loose gravel locked wheels
+  stop a car sooner than turning ones.
+- Tyres hold more on sand, loam, clay and mud, as rubber was measured to on sandy loam. The cars brake and corner harder there and
+  pull away better; deep dry sand still stops most of them. Fewer cars stay on the Scrub Loop's windrows.
+- Dry sand drags more the faster a car goes, as the tyres throw it aside.
+- Beaches are 5 cm of loose sand over firm, damp sand, no longer loose sand without a bottom. Every car pulls away
+  on them, and gets going again after spinning its wheels; before, hardly any did. The off-road area's sand is as deep as it was.
+- The land beside the Scrub Loop is 3 cm of loose earth over a firm bed, 5 cm before.
 - **Four more cars**, eleven in all: **la Lepre**, a small sports saloon of 1972, and **la Codamozza**, a small hatchback of 1989 with a
   cut-off tail, which so far stood parked at the roadside; **la Scatoletta**, a plain box-shaped hatchback of 1980; and **la Zeppa**, a
   wedge-shaped V6 saloon of 1987 with her gearbox at the rear axle. Each has two or three engines (L), two sizes of tyre and
@@ -20,14 +44,28 @@
   every tree along the real roads. An area of one's own can be a vineyard too (`ground: Vineyard`).
 - **Il Soffione**, a twelfth car: a 2+2 coupé of 1986 with a turbocharged 2.5 litre four, the gearbox at the rear axle and semi-trailing
   arms behind. Two engines (L), 220 and 250 PS, two sizes of tyre, four paints and a setup of his own, `sport`.
+- **La Tozza**, a sixteenth car: a short, wide two-seat hatchback of 1980 with a turbocharged 1.4 behind the seats and rear drive. Two
+  engines (L), 160 and 185 PS, two sets of tyres, three paints and a setup of her own, `kit`.
 - **Turbochargers.** An engine in a car's file can have one (`turbo:`): the rotor's speed and the boost follow from the exhaust, so the
   boost comes late at low revs and quickly at high ones. You hear it: a faint whistle that climbs as the rotor spins up, the rush of the air,
   and a quiet one when you lift off, in a replay too. No car had one before; the others drive and sound as they did.
 - Semi-trailing arms can carry an anti-roll bar.
+- **La Visiera**, a very short wedge coupé of the 1970s with a V6 across the car behind her two seats. Two engines (L), 190 and 240 PS, two sizes of
+  tyre, six paints and a setup of her own, `highway`.
+- **La Briciola**, the smallest car: a square two-door of 1964 on ten-inch wheels, with rubber cones for springs. Three engines (L), 76, 70 and
+  65 bhp, two sizes of tyre, six paints and a setup of her own, `hills`.
+- A car's spring can be of rubber, stiffer the more it carries (`rubber`); a double wishbone's spring can stand on the upper arm
+  (`spring_at`) and its damper by itself (`damper`).
+- **La Cassapanca**, a long square estate of 1987 with a live rear axle on coils. Two engines (L), 115 and 131 PS, two sizes of tyre, eight
+  paints and a setup of her own, `highway`.
+- A car can have a live axle held sideways by a Panhard rod (`PanhardAxle`).
 - A car's file can bring its own paints, by name and colour (`own_colours`).
 - `7m --headless [S]` lets the car drive itself without a window or a picture and prints how it went: where it left the
   asphalt, what it hit, where ground is missing. `--log FILE` keeps the recording.
 - `7m --where` finds where a drive left the asphalt in every part of the world, also in a drive that jumps from one to another.
+- **Reverse stays out while the car rolls forward**, in every car. One shift too many in a hard stop leaves you in neutral, and the HUD
+  says why; before, reverse went in at more than 50 km/h in every car tried but la Piera. Asked for in the last half second or so before the car stops, it still
+  goes in.
 - La Piera's floor no longer reaches out through her front wheels.
 - La Peperina has five doors, as the car her weight is taken from, and the lining over her windscreen no longer shows outside. She
   touches things a little differently and drives as before.
@@ -209,6 +247,10 @@
 - For developers: a landmark of a set's `overrides/` is drawn, solid and in the place of what `overrides/osm/<place>.json` names on the map. A changed one is
   read at the next start.
 - For developers: `--shots` draws its pictures also where the scene is drawn smaller than the picture, as on `low` above 1280x720: they were black.
+- For developers: two runs of one `--shots` list show the same: the car no longer rolls on while the ground is read and drawn.
+- For developers: `--screenshot` and `--shots` wait up to ten minutes for the ground, with the car standing, and
+  end with an error when a picture lacks some. They took it as it was after 2000 or 1500 frames, a few seconds on a
+  fast graphics card.
 - For developers: `scripts/check.sh` runs the full round of checks, with the web build beside the tests, and
   `scripts/slot.py` shares a machine among several checkouts: targeted runs start at once, two full rounds run at a
   time, a timing has the machine to itself.
@@ -521,13 +563,13 @@
   in: click it and press Enter to land in the box, facing the way the run goes. The
   course's gates and bands are drawn within 400 m and cast no shadow on `low`.
 - The driver's controls are rebuilt inside, with nothing to notice in the driving: keys,
-  controller, wheel and touch behave as before. One thing shows: the drawer's Controller
+  wheel and bindings behave as before. One thing shows: the drawer's Controller
   tab gives the car's own full lock right after a reset or a change of car, where it said
   24.7 degrees until the car had moved on a step.
-- The gamepad's feel, the wheel's and the driving aids' can be tuned while driving, as the
-  keyboard's can: a slider for each of the gamepad's 39 figures, the wheel's 2 and the aids' 6,
+- The wheel's feel and the driving aids' can be tuned while driving, as the keyboard's can, and the
+  gamepad's on its page: a slider for each of the wheel's 2 figures and the aids' 6,
   with its unit, its range and what it does. They are in the drawer's Controller tab, the
-  driving aids at its top under **Player**, **Gamepad feel** and **Wheel feel** at its end, and
+  driving aids under **Player** and **Wheel feel** at its end, and with the gamepad's
   on the tuning page and in the MCP tools. Each group is saved for the next run in a file of its
   own. The figures have new names, and speeds in km/h: for a `controls/controller.json`,
   `controls/aids.json` or `wheels/wheel.json` you wrote for an earlier build the terminal says so
@@ -541,13 +583,12 @@
   put there yourself is read at the next start.
 - How each device moves the controls is in files of figures. The keyboard's: how fast the
   keys turn the wheel and let it centre, how much lock they give at speed, how fast the
-  throttle and brake follow, and how far the brake key presses. The controller's: the
-  stick's steering angle, its help in a slide, flick steering and how fast the triggers
-  follow. The traction aid has a file too, and each device its own handbrake rates, the
-  wheel included. The game drives as before; the figures are changed in the
+  throttle and brake follow, and how far the brake key presses. The controller's: how far the stick and the triggers
+  reach. The traction aid has a file too, and each device its own handbrake rates, the
+  wheel included. The figures are changed in the
   drawer (above) and saved as your own files, `controls/keyboard.json`,
   `controls/controller.json`, `controls/aids.json` and `wheels/wheel.json` beside
-  `controls.json` (see the manual, "The keyboard's feel" and "The gamepad's feel"). For developers:
+  `controls.json` (see the manual, "The keyboard's feel" and "The gamepad's page"). For developers:
   the self-test and the tests drive on a frozen copy of these files, so tuning the game's
   figures leaves their results alone.
 - For developers: the car models can be written as GLB files, which Blender opens:

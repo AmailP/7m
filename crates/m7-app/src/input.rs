@@ -14,6 +14,7 @@ use crate::controls::players::players;
 use crate::controls::settings::Settings;
 use crate::controls::shaping::RawInput;
 use crate::controls::{bindings, DeviceKind, Function, Seat, Source};
+use crate::gamepad::{Given, PadIn, PAD_MAP};
 use crate::wheel::Func;
 use crate::{SimRes, UiFlags};
 use bevy::prelude::*;
@@ -141,105 +142,6 @@ fn save_figures_now(
     }
 }
 
-pub(crate) fn deadzone(v: f32, dz: f32) -> f32 {
-    if v.abs() < dz {
-        0.0
-    } else {
-        (v - dz * v.signum()) / (1.0 - dz)
-    }
-}
-
-/// An input of a plain gamepad, as its built-in map uses it.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum PadIn {
-    /// A stick's axis as a position.
-    Stick(GamepadAxis),
-    /// A trigger's travel as a position.
-    Trigger(GamepadButton),
-    Button(GamepadButton),
-    /// A push of a stick past 60 % as one press (re-armed under 30 %): up or right when
-    /// `true`, down or left otherwise.
-    Push(GamepadAxis, bool),
-}
-
-impl PadIn {
-    /// The raw input it reads, as the Controller tab's raw list names it.
-    pub(crate) fn source(self) -> crate::wheel::Source {
-        match self {
-            PadIn::Stick(a) | PadIn::Push(a, _) => crate::wheel::Source::Axis(a),
-            PadIn::Trigger(b) | PadIn::Button(b) => crate::wheel::Source::Button(b),
-        }
-    }
-
-    /// Its name on the screen.
-    pub(crate) fn label(self) -> String {
-        match self {
-            PadIn::Push(_, up) => {
-                let across = matches!(self, PadIn::Push(GamepadAxis::LeftStickX | GamepadAxis::RightStickX, _));
-                let way = match (across, up) {
-                    (true, true) => "right",
-                    (true, false) => "left",
-                    (false, true) => "up",
-                    (false, false) => "down",
-                };
-                format!("{} {way}", self.source().label())
-            }
-            _ => self.source().label(),
-        }
-    }
-
-    /// Whether a raw value of its input has it on (a position: moved off its rest).
-    pub(crate) fn on(self, v: f32) -> bool {
-        match self {
-            PadIn::Push(_, up) => v.abs() > 0.6 && (v > 0.0) == up,
-            PadIn::Button(_) => v > 0.5,
-            PadIn::Stick(_) | PadIn::Trigger(_) => v.abs() > 0.02,
-        }
-    }
-
-    /// How far it is moved, 0..1, for a function that is held: a button whole, a stick's push
-    /// and a trigger by their travel past the rest.
-    pub(crate) fn travel(self, pad: &Gamepad) -> f64 {
-        // (A little over the steering's deadzone, 0.08: here a drift would turn the earth for
-        // as long as the globe is open. A choice.)
-        let past = |v: Option<f32>| deadzone(v.unwrap_or(0.0), 0.12) as f64;
-        match self {
-            PadIn::Stick(a) => past(pad.get(a)).abs(),
-            PadIn::Push(a, up) => (past(pad.get(a)) * if up { 1.0 } else { -1.0 }).max(0.0),
-            PadIn::Trigger(b) => past(pad.get(b)),
-            PadIn::Button(b) => pad.pressed(b) as i32 as f64,
-        }
-    }
-
-    /// Whether it is a button that went down in this frame.
-    pub(crate) fn pressed(self, pad: &Gamepad) -> bool {
-        matches!(self, PadIn::Button(b) if pad.just_pressed(b))
-    }
-
-    /// Let go: a stick near its middle (a worn one's rest is some way off it), a trigger near its
-    /// top (choices).
-    fn at_rest(self, pad: &Gamepad) -> bool {
-        match self {
-            PadIn::Stick(a) => pad.get(a).unwrap_or(0.0).abs() < 0.25,
-            PadIn::Push(a, _) => pad.get(a).unwrap_or(0.0).abs() < 0.3,
-            PadIn::Trigger(b) => pad.get(b).unwrap_or(0.0) < 0.1,
-            PadIn::Button(b) => !pad.pressed(b),
-        }
-    }
-
-    /// How far it is pressed or pushed (0..1; a stick's position -1..1), a stick's rest taken
-    /// off as for the steering: what flies the course map.
-    pub(crate) fn amount(self, pad: &Gamepad) -> f64 {
-        let axis = |a: GamepadAxis| f64::from(deadzone(pad.get(a).unwrap_or(0.0), 0.08));
-        match self {
-            PadIn::Button(b) => f64::from(u8::from(pad.pressed(b))),
-            PadIn::Trigger(b) => f64::from(pad.get(b).unwrap_or(0.0)).clamp(0.0, 1.0),
-            PadIn::Stick(a) => axis(a),
-            PadIn::Push(a, up) => (if up { axis(a) } else { -axis(a) }).max(0.0),
-        }
-    }
-}
-
 /// Under an overlay that holds the game still (`UiFlags::frozen`), what was held for the car and
 /// what was pressed for the overlay. Held without a break since before, an input acts at once when
 /// the game goes on (the driver never let go of the brake); one that was at rest at any moment
@@ -300,77 +202,6 @@ impl StillHeld {
     }
 }
 
-/// What a plain gamepad gives, the whole of its built-in map (Xbox layout: A is South, B
-/// East, X West, Y North): `gather_input` drives by it and the Controller tab lists it.
-pub(crate) const PAD_MAP: [(PadIn, Function); 19] = [
-    (PadIn::Stick(GamepadAxis::LeftStickX), Function::Steer),
-    (PadIn::Trigger(GamepadButton::RightTrigger2), Function::Throttle),
-    (PadIn::Trigger(GamepadButton::LeftTrigger2), Function::Brake),
-    (PadIn::Button(GamepadButton::East), Function::ShiftUp),
-    (PadIn::Button(GamepadButton::RightTrigger), Function::ShiftUp),
-    (PadIn::Button(GamepadButton::South), Function::ShiftDown),
-    (PadIn::Button(GamepadButton::LeftTrigger), Function::ShiftDown),
-    (PadIn::Button(GamepadButton::West), Function::Handbrake),
-    (PadIn::Button(GamepadButton::North), Function::Camera),
-    (PadIn::Button(GamepadButton::Select), Function::Reset),
-    (PadIn::Button(GamepadButton::Start), Function::Help),
-    (PadIn::Button(GamepadButton::RightThumb), Function::Neutral),
-    // Start the timed run (stopped in a start box).
-    (PadIn::Button(GamepadButton::DPadDown), Function::StartRun),
-    // Restart the timed run (circuit, yard, a race).
-    (PadIn::Button(GamepadButton::DPadUp), Function::RestartRun),
-    // The car's own control (the roof, the 4x4 lever), as X.
-    (PadIn::Button(GamepadButton::DPadLeft), Function::CarControl),
-    // The minimap near / wide / off.
-    (PadIn::Button(GamepadButton::DPadRight), Function::Minimap),
-    // Right stick up / down: one shift per push.
-    (PadIn::Push(GamepadAxis::RightStickY, true), Function::ShiftUp),
-    (PadIn::Push(GamepadAxis::RightStickY, false), Function::ShiftDown),
-    // The course map, in a start box before the start (`course_run::before_the_start`).
-    (PadIn::Button(GamepadButton::LeftThumb), Function::CourseMap),
-];
-
-/// What the same gamepad gives while the course map is open, which reads it itself
-/// (`course_map`); a stick's push there is as far as it goes (`PadIn::amount`). B leaves by
-/// `esc`'s one rule.
-pub(crate) const MAP_PAD: [(PadIn, Function); 19] = [
-    (PadIn::Push(GamepadAxis::LeftStickY, true), Function::MapForward),
-    (PadIn::Push(GamepadAxis::LeftStickY, false), Function::MapBack),
-    (PadIn::Push(GamepadAxis::LeftStickX, false), Function::MapLeft),
-    (PadIn::Push(GamepadAxis::LeftStickX, true), Function::MapRight),
-    (PadIn::Trigger(GamepadButton::RightTrigger2), Function::MapUp),
-    (PadIn::Trigger(GamepadButton::LeftTrigger2), Function::MapDown),
-    (PadIn::Push(GamepadAxis::RightStickX, false), Function::MapTurnLeft),
-    (PadIn::Push(GamepadAxis::RightStickX, true), Function::MapTurnRight),
-    (PadIn::Push(GamepadAxis::RightStickY, true), Function::MapPitchUp),
-    (PadIn::Push(GamepadAxis::RightStickY, false), Function::MapPitchDown),
-    (PadIn::Button(GamepadButton::LeftTrigger), Function::MapRollLeft),
-    (PadIn::Button(GamepadButton::RightTrigger), Function::MapRollRight),
-    (PadIn::Button(GamepadButton::RightThumb), Function::MapLevel),
-    (PadIn::Button(GamepadButton::DPadLeft), Function::MapPrevLine),
-    (PadIn::Button(GamepadButton::DPadRight), Function::MapNextLine),
-    (PadIn::Button(GamepadButton::DPadUp), Function::MapFirst),
-    (PadIn::Button(GamepadButton::DPadDown), Function::MapLast),
-    (PadIn::Button(GamepadButton::South), Function::MapNote),
-    (PadIn::Button(GamepadButton::East), Function::Back),
-];
-
-/// The same gamepad on the globe, where none of the rows above acts (`globe::Hands`).
-pub(crate) const PAD_GLOBE: [(PadIn, Function); 12] = [
-    (PadIn::Push(GamepadAxis::LeftStickX, false), Function::GlobePanWest),
-    (PadIn::Push(GamepadAxis::LeftStickX, true), Function::GlobePanEast),
-    (PadIn::Push(GamepadAxis::LeftStickY, true), Function::GlobePanNorth),
-    (PadIn::Push(GamepadAxis::LeftStickY, false), Function::GlobePanSouth),
-    (PadIn::Button(GamepadButton::DPadLeft), Function::GlobePanWest),
-    (PadIn::Button(GamepadButton::DPadRight), Function::GlobePanEast),
-    (PadIn::Button(GamepadButton::DPadUp), Function::GlobePanNorth),
-    (PadIn::Button(GamepadButton::DPadDown), Function::GlobePanSouth),
-    (PadIn::Trigger(GamepadButton::RightTrigger2), Function::GlobeIn),
-    (PadIn::Trigger(GamepadButton::LeftTrigger2), Function::GlobeOut),
-    (PadIn::Button(GamepadButton::South), Function::GlobeDrive),
-    (PadIn::Button(GamepadButton::East), Function::Back),
-];
-
 /// Reads the player's devices into their seat: the positions asked for, what gave them, and
 /// the functions pressed and held. What a function does is `act`'s, right after.
 #[allow(clippy::too_many_arguments)]
@@ -397,8 +228,6 @@ pub(crate) fn gather_input(
     (mut globe, driver): (Option<ResMut<crate::globe::Hands>>, Option<ResMut<AtTheWheel>>),
 ) {
     let asked = seat.begin_frame();
-    // Flick steering switch (Controller tab, `controls.json`).
-    asked.flick = wheel.settings.flick_steer;
     // Paused (replaying): `act` holds still what would move the live car.
     asked.live = !flags.paused;
     // A tool run's presses (`--keys`), as if their keys were pressed in this frame (put
@@ -432,8 +261,7 @@ pub(crate) fn gather_input(
             **h = crate::globe::Hands::read(pad, &wi);
         }
         // (A stick off its middle when the game goes on is a push already made.)
-        let ry = pad.and_then(|p| p.get(GamepadAxis::RightStickY));
-        *rstick_held = ry.is_some_and(|v| v.abs() >= 0.3);
+        *rstick_held = pad.is_some_and(Given::is_pushed);
         said("dropped (the game holds the keys)");
         return;
     }
@@ -522,93 +350,47 @@ pub(crate) fn gather_input(
     } else {
         "keyboard".to_string()
     };
-    let mut live_pad = [0.0; 3];
+    let mut live_pad = None;
     if let Some(pad) = pad {
-        // (The positions of the map's sticks and triggers; nothing mapped reads 0.)
-        let at = |f: Function| {
-            let live = PAD_MAP.iter().filter(|(i, _)| !still.wait_pad.contains(i));
-            let found = live.into_iter().find_map(|(i, g)| match i {
-                PadIn::Stick(a) if *g == f => Some(pad.get(*a)),
-                PadIn::Trigger(b) if *g == f => Some(pad.get(*b)),
-                _ => None,
-            });
-            found.flatten().unwrap_or(0.0)
+        let shut = |f: Function| match f {
+            // (On the touch layer Start is the controller's Menu button: it opens the touch menu,
+            // `touch_menu`, whose Help row is the help.)
+            Function::Help => touch.0.enabled,
+            // (A thumb may press the steering stick while driving: the map opens from a gamepad in
+            // a start box alone, before the start; not under a replay, a card or a menu, which
+            // pause the game. And standing past the finish of a try of a race being made, whose
+            // next step is there.)
+            Function::CourseMap => {
+                use crate::course_run::{before_the_start, try_is_over};
+                paused || !(before_the_start(&runs) || try_is_over(&runs))
+            }
+            _ => false,
         };
-        let sx = deadzone(at(Function::Steer), 0.08);
-        let thr = at(Function::Throttle);
-        let brk = at(Function::Brake);
-        live_pad = [
-            sx as f64,
-            (thr as f64).clamp(0.0, 1.0),
-            (brk as f64).clamp(0.0, 1.0),
-        ];
-        // Response curves (Controller tab; progressive by default: half stick asks for a
-        // quarter, full lock only at the end), before the stick law / pedal smoothing.
-        use crate::controls::shaping::curve::Control;
-        let resp = wheel.response.gamepad;
+        let feel = &sim.0.cars[0].controller.hands().settings().controller;
+        let given = Given::read(pad, feel, &still.wait_pad, shut, &mut rstick_held);
+        live_pad = Some(given.at);
         if !key_left && !key_right {
-            r.steer = resp.get(Control::Steer).apply_signed(live_pad[0]);
-            r.stick_travel = Some(live_pad[0]);
+            r.steer = given.steer;
             r.analog_steer = true;
             asked.from.steer = Some(DeviceKind::Controller);
         }
-        if !key_thr && !key_brk && (thr > 0.02 || brk > 0.02 || r.analog_steer) {
-            r.throttle = resp.get(Control::Throttle).apply(live_pad[1]);
-            r.brake = resp.get(Control::Brake).apply(live_pad[2]);
+        let pedals = given.throttle > 0.0 || given.brake > 0.0;
+        if !key_thr && !key_brk && (pedals || r.analog_steer) {
+            r.throttle = given.throttle;
+            r.brake = given.brake;
             r.analog_pedals = true;
             asked.from.pedals = Some(DeviceKind::Controller);
         }
-        // A stick's pushes: one press per push (past 60 %, re-armed under 30 %).
-        let pushed = PAD_MAP.iter().find_map(|(i, _)| match i {
-            PadIn::Push(..) if still.wait_pad.contains(i) => None,
-            PadIn::Push(a, _) => Some(pad.get(*a).unwrap_or(0.0)),
-            _ => None,
-        });
-        let ry = pushed.unwrap_or(0.0);
-        let push = !*rstick_held && ry.abs() > 0.6;
-        if push {
-            *rstick_held = true;
-        } else if ry.abs() < 0.3 {
-            *rstick_held = false;
-        }
-        for (i, f) in PAD_MAP {
-            if still.wait_pad.contains(&i) {
-                continue;
-            }
-            match i {
-                PadIn::Button(b) => {
-                    // (On the touch layer Start is the controller's Menu button: it opens
-                    // the touch menu, `touch_menu`, whose Help row is the help.)
-                    if b == GamepadButton::Start && touch.0.enabled {
-                        continue;
-                    }
-                    // (A thumb may press the steering stick while driving: the map opens from
-                    // a gamepad in a start box alone, before the start; not under a replay, a
-                    // card or a menu, which pause the game. And standing past the finish of a try of a race
-                    // being made, whose next step is there.)
-                    let ready = !paused && (crate::course_run::before_the_start(&runs) || crate::course_run::try_is_over(&runs));
-                    if f == Function::CourseMap && !ready {
-                        continue;
-                    }
-                    asked.held.insert_if(f, pad.pressed(b));
-                    asked
-                        .pressed
-                        .insert_if(f, one_shot(f) && pad.just_pressed(b));
-                }
-                PadIn::Push(_, up) => asked.pressed.insert_if(f, push && (ry > 0.0) == up),
-                PadIn::Stick(_) | PadIn::Trigger(_) => {}
-            }
-        }
+        asked.held = asked.held.union(given.held);
+        asked.pressed = asked.pressed.union(given.pressed);
     }
 
     // Touch (iOS, `--touch`): steering and pedals while a finger holds them, over the pad;
-    // keys still win. Linear, through the stick law and the analogue pedal path, with no
-    // flick steering while a finger steers.
+    // keys still win. Through the stick's law and the triggers'.
     let touch_steer =
         crate::touch::apply_to_raw(&touch.0, &mut r, key_left || key_right, key_thr || key_brk);
     let touch_pedals = touch.0.throttle.is_some() || touch.0.brake.is_some();
     if touch_steer {
-        asked.flick = false;
         asked.from.steer = Some(DeviceKind::Touch);
     }
     if touch_pedals && !key_thr && !key_brk {
@@ -709,9 +491,6 @@ pub(crate) fn act(
     ),
 ) {
     let asked = seat.frame();
-    if sim.0.aids.flick != asked.flick {
-        sim.0.aids.flick = asked.flick;
-    }
     if asked.pressed.is_empty() {
         return;
     }
@@ -769,10 +548,10 @@ pub(crate) fn act(
         sim.0.cars[0].lamps.step();
     }
     if pressed(Function::SignalLeft) {
-        sim.0.cars[0].lamps.push(crate::lamps::Side::Left);
+        sim.0.cars[0].lamps.push(crate::lamp_switches::Side::Left);
     }
     if pressed(Function::SignalRight) {
-        sim.0.cars[0].lamps.push(crate::lamps::Side::Right);
+        sim.0.cars[0].lamps.push(crate::lamp_switches::Side::Right);
     }
     if pressed(Function::Engine) {
         next_engine(&mut sim.0);
@@ -1200,6 +979,40 @@ mod tests {
         assert!(a.pressed.contains(super::Function::ShiftUp));
     }
 
+    /// A gamepad with its throttle held drives the car of a normal start; in a hidden run it does not
+    /// come in, and the car stays where it stands.
+    #[test]
+    fn a_hidden_run_s_car_stays_with_a_pad_s_throttle_held() {
+        use crate::devices::Devices;
+        use bevy::prelude::*;
+        // (In the place of the real reader, which would open what is plugged in here.)
+        fn held_pad(app: &mut App) {
+            let mut pad = Gamepad::default();
+            pad.digital_mut().press(GamepadButton::RightTrigger2);
+            pad.analog_mut().set(GamepadButton::RightTrigger2, 1.0);
+            app.world_mut().spawn(pad);
+        }
+        let moved = |devices: Devices| {
+            let mut app = App::new();
+            devices.add(&mut app, held_pad);
+            let mut w = world(crate::sim::Sim::new());
+            let pads = app.world_mut().query_filtered::<Entity, With<Gamepad>>().iter(app.world()).collect::<Vec<_>>();
+            for pad in pads {
+                w.spawn(app.world_mut().entity_mut(pad).take::<Gamepad>().unwrap());
+            }
+            let x = |w: &World| w.resource::<crate::SimRes>().0.cars[0].car.chassis_pose().translation.vector.x;
+            let start = x(&w);
+            for _ in 0..180 {
+                run_input(&mut w);
+                let raw = w.resource::<crate::controls::Seat>().frame().raw;
+                w.resource_mut::<crate::SimRes>().0.advance(1.0 / 60.0, &raw);
+            }
+            (x(&w) - start).abs()
+        };
+        assert!(moved(Devices::of(false, false, false)) > 2.0);
+        assert!(moved(Devices::of(true, false, false)) < 0.05);
+    }
+
     /// The left stick's click asks for the map in a start box; not there under a pause (a
     /// replay, a card, the touch menu).
     #[test]
@@ -1491,7 +1304,7 @@ mod tests {
         let config = &crate::paths::dirs().config;
         for (name, first, then) in [
             ("keyboard.brake.full_press", 0.4, 0.5),
-            ("controller.stick.full_stick_corner", 1.4, 1.5),
+            ("controller.steering.least", 25.0, 35.0),
         ] {
             let (g, i) = find(name).unwrap();
             let file = g.file(config);
@@ -1851,9 +1664,9 @@ mod tests {
     /// keeps all of it.
     #[test]
     fn f_comma_and_period_work_the_lamps() {
-        use crate::lamps::{Side, Switches};
+        use crate::lamp_switches::{Side, Switches};
         use bevy::prelude::KeyCode;
-        let of = crate::lamp_file::Flash { hz: 1.5, lit: 0.5 };
+        let of = crate::lamp_switches::Flash { hz: 1.5, lit: 0.5 };
         let lamps = |w: &bevy::prelude::World| w.resource::<crate::SimRes>().0.cars[0].lamps;
         let mut w = world(crate::sim::Sim::new());
         assert_eq!(lamps(&w), Switches::default());
@@ -2019,8 +1832,8 @@ mod tests {
     /// rows, `drawer::pad_map_rows`.)
     #[test]
     fn a_plain_gamepad_gives_what_its_map_says_and_nothing_else() {
-        use super::{PadIn, PAD_MAP};
         use crate::controls::{Function, Seat};
+        use crate::gamepad::{PadIn, PAD_MAP};
         use bevy::ecs::system::RunSystemOnce;
         use bevy::prelude::*;
         let asked_at = |start: &str, set: &dyn Fn(&mut Gamepad)| {
@@ -2102,8 +1915,8 @@ mod tests {
     /// on the globe (which holds the game) gives them to it and asks nothing of the car.
     #[test]
     fn a_gamepad_on_the_globe_moves_no_car() {
-        use super::{PadIn, PAD_GLOBE};
         use crate::controls::Seat;
+        use crate::gamepad::{PadIn, PAD_GLOBE};
         use crate::globe::Hands;
         use bevy::ecs::system::RunSystemOnce;
         use bevy::prelude::*;
@@ -2330,7 +2143,7 @@ mod tests {
     }
 
     /// The seat names the kind of device that steers and works the pedals: a finger over a
-    /// controller, a held key over both. While a finger steers there is no flick steering.
+    /// controller, a held key over both.
     #[test]
     fn the_seat_names_what_steers() {
         use crate::controls::{DeviceKind, Seat, Source};
@@ -2340,7 +2153,6 @@ mod tests {
             steer: Some(k),
             pedals: Some(k),
         };
-        let flick = |w: &World| w.resource::<crate::SimRes>().0.aids.flick;
         let mut w = world(crate::sim::Sim::new());
         assert_eq!(from(&w), Source::default());
         run_input(&mut w);
@@ -2348,7 +2160,6 @@ mod tests {
         w.spawn(Gamepad::default());
         run_input(&mut w);
         assert_eq!(from(&w), both(DeviceKind::Controller));
-        assert!(flick(&w));
         {
             let mut t = w.resource_mut::<crate::touch_view::TouchFrameRes>();
             t.0.steer = Some(0.5);
@@ -2356,13 +2167,11 @@ mod tests {
         }
         run_input(&mut w);
         assert_eq!(from(&w), both(DeviceKind::Touch));
-        assert!(!flick(&w), "a finger steers");
         w.resource_mut::<ButtonInput<KeyCode>>()
             .press(KeyCode::ArrowLeft);
         run_input(&mut w);
         assert_eq!(from(&w).steer, Some(DeviceKind::Keyboard));
         assert_eq!(from(&w).pedals, Some(DeviceKind::Touch));
-        assert!(flick(&w), "a key steers: the player's setting again");
     }
 
     /// A bound wheel steers directly, and the seat says so (the force feedback's gate asks
@@ -2400,25 +2209,35 @@ mod tests {
         assert!(!a.raw.direct_steer);
     }
 
+    /// What the gamepad gives the shaping: the travel left past what is ignored at the centre and at
+    /// rest, the throttle by its curve, a trigger near its end the whole of it.
     #[test]
-    fn pad_curve_is_progressive() {
-        // The gamepad's default response on all three controls.
-        use crate::controls::shaping::curve::{Control, ResponseSet};
-        let resp = ResponseSet::default().gamepad;
-        for c in Control::ALL {
-            let pad = resp.get(c);
-            assert!((pad.apply_signed(-0.5) + pad.apply(0.5)).abs() < 1e-12);
-            assert_eq!(pad.apply_signed(0.0), 0.0);
-            assert_eq!(pad.apply(0.0), 0.0);
-            assert!((pad.apply(1.0) - 1.0).abs() < 1e-12);
-            assert!((pad.apply(0.5) - 0.2403).abs() < 1e-3);
-            assert!((pad.apply(0.75) - 0.5137).abs() < 1e-3);
-            let mut last = 0.0;
-            for i in 1..=100 {
-                let y = pad.apply(i as f64 / 100.0);
-                assert!(y > last && y <= i as f64 / 100.0 + 1e-12);
-                last = y;
-            }
+    fn a_gamepads_travel() {
+        use crate::controls::Seat;
+        use bevy::prelude::*;
+        let mut w = world(crate::sim::Sim::new());
+        let pad = w.spawn(Gamepad::default()).id();
+        let mut at = |stick: f32, rt: f32, lt: f32| {
+            let mut e = w.entity_mut(pad);
+            let mut g = e.get_mut::<Gamepad>().unwrap();
+            g.analog_mut().set(GamepadAxis::LeftStickX, stick);
+            g.analog_mut().set(GamepadButton::RightTrigger2, rt);
+            g.analog_mut().set(GamepadButton::LeftTrigger2, lt);
+            run_input(&mut w);
+            let r = w.resource::<Seat>().frame().raw;
+            assert!(r.analog_steer && r.analog_pedals);
+            [r.steer, r.throttle, r.brake]
+        };
+        for (given, want) in [
+            ([0.04, 0.04, 0.04], [0.0; 3]),
+            ([-0.04, 0.0, 0.0], [0.0; 3]),
+            ([0.525, 0.525, 0.525], [0.5, 0.26, 0.5]),
+            ([-0.525, 0.0, 0.7625], [-0.5, 0.0, 0.75]),
+            ([-1.0, 1.0, 1.0], [-1.0, 1.0, 1.0]),
+        ] {
+            let got = at(given[0], given[1], given[2]);
+            let near = |(a, b): (&f64, &f64)| (a - b).abs() < 1e-6;
+            assert!(got.iter().zip(&want).all(near), "{given:?}: {got:?}");
         }
     }
 }

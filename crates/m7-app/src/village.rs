@@ -12,7 +12,7 @@ use crate::layout::Layout;
 use crate::scene::RoadScene;
 use crate::sim::{Sim, DT};
 use m7_physics::nalgebra::Vector3;
-use m7_physics::{Car, Terrain};
+use m7_physics::Terrain;
 use m7_scene::format::{flags, RoadKind};
 use m7_scene::terrain::Surface;
 use std::f64::consts::PI;
@@ -201,12 +201,12 @@ fn drive(road: &Arc<RoadScene>, layout: &Layout, name: &str, path: &Path, place:
     sim.cones.clear();
     let t = &road.terrain;
     let ok = |s: Surface| {
-        paved(s) || (path.gravel && s == Surface::Ground(m7_scene::format::Cover::Gravel))
+        paved(s) || (path.gravel && s == Surface::Packed)
     };
     let p = crate::road_eval::road_setup();
     let mut q = p.clone();
     q.start_gear = 1;
-    sim.cars[0].car = Car::new(q);
+    sim.cars[0].car = crate::sim_car::built(q);
     sim.terrain = t.clone();
     sim.cars[0].car.set_terrain(sim.terrain.clone());
     sim.layout = layout.clone();
@@ -1070,7 +1070,7 @@ fn plans(road: &RoadScene) -> Vec<(String, Path)> {
             .iter()
             .any(|q| q.surf == m7_scene::format::surf::GRAVEL);
         let paved = |s: Surface| {
-            paved(s) || (gravel && s == Surface::Ground(m7_scene::format::Cover::Gravel))
+            paved(s) || (gravel && s == Surface::Packed)
         };
         for (a, b, way) in [(lo, hi, "+"), (hi, lo, "-")] {
             // The right-hand lane where there are two (centre otherwise).
@@ -1308,7 +1308,7 @@ fn report(runs: &[Run]) {
 /// curve may have before the frame touches.
 pub fn turning_and_clearance() -> (f64, f64, f64, f64, f64) {
     let p = crate::road_eval::road_setup();
-    let mut car = Car::new(p);
+    let mut car = crate::sim_car::built(p);
     car.set_terrain(Arc::new(m7_physics::terrain::Flat::default()));
     car.reset(Vector3::new(0.0, 0.05, 0.0), 0.0);
     let hold = m7_physics::Controls {
@@ -1537,7 +1537,7 @@ fn village_steps_a_second() {
     for (name, at) in [("asphalt", [30.0, 280.0]), ("setts", [30.0, 160.0]), ("a junction in setts", [60.0, 160.0])] {
         let p = [m[0] + at[0], m[1] + at[1]];
         let mut sim = Sim::on(&road);
-        sim.cars[0].car = Car::new(crate::road_eval::road_setup());
+        sim.cars[0].car = crate::sim_car::built(crate::road_eval::road_setup());
         sim.cars[0].car.set_terrain(sim.terrain.clone());
         let level = road.terrain.nearest_section(p[0], p[1]).map(|(ri, s, d, _)| road.terrain.design_y(ri, s, d)).expect("a street there");
         sim.teleport_level(0, p, 0.0, level);

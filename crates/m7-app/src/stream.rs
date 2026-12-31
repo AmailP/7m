@@ -88,7 +88,7 @@ pub struct ChunkGroup(pub u8);
 /// scenery; 21: guard rails (drawn and casting as 2; made again when one is bent,
 /// `rails_view`); 18: minor roads (no shadow); 19: minor roads on the earth behind
 /// walls (no shadow, the walls' range); 3: trees; 4: buildings and walls;
-/// 6: props; 11: lights; 15, 16: parked vehicles' bodies and glass (`parking`).
+/// 6: props; 11: lights; 15, 16: parked vehicles' bodies and glass (`parking_view`).
 pub fn layer_group(layer: u8) -> u8 {
     use crate::{junction_view as j, road_view as r, scenery_view as sc, structures_view as st};
     match layer {
@@ -151,8 +151,8 @@ pub(crate) enum Surface {
 pub(crate) fn surface(group: u8) -> Surface {
     match group {
         crate::structures_view::LAYER_LIGHTS => Surface::Lamp,
-        crate::parking::LAYER_VEHICLES => Surface::Paint,
-        crate::parking::LAYER_VEHICLE_GLASS => Surface::Glass,
+        crate::parking_view::LAYER_VEHICLES => Surface::Paint,
+        crate::parking_view::LAYER_VEHICLE_GLASS => Surface::Glass,
         road_view::LAYER_WATER => Surface::Water,
         road_view::LAYER_SETTS => Surface::Setts,
         crate::leaves_view::LAYER_LEAVES => Surface::Leaves,
@@ -250,7 +250,7 @@ pub fn style_chunk_entity(
 /// of the 7.7 to 8.9 M shadow triangles at `high` (three street views, counted offscreen
 /// on 2026-12-20); the walls themselves (group 4) still cast.
 pub(crate) fn chunk_casts(group: u8, preset: crate::quality::Preset, real_sky: bool) -> crate::levels::Cast {
-    use crate::{levels::Cast, parking as p, road_view as r, scenery_view as s};
+    use crate::{levels::Cast, parking_view as p, road_view as r, scenery_view as s};
     let Some(c) = preset.shadow_under(real_sky).map(|s| s.casts) else {
         return Cast::Never;
     };

@@ -6,7 +6,7 @@
 
 use m7_physics::car_file::CarFile;
 use m7_physics::frame::{FrameDef, FrameModel};
-use m7_physics::nalgebra::Vector3;
+use m7_physics::nalgebra::{Isometry3, Vector3};
 use m7_physics::occupants::{NoPassengerSeat, OCCUPANT_KG};
 use m7_physics::params::Suspension;
 use m7_physics::{Car, CarParams, Controls, Occupants, Seat};
@@ -112,17 +112,19 @@ fn roll(car: &Car) -> f64 {
 /// - a rigid axle on vertical springs ±z from the centreline: 2 k z²;
 /// - the de Dion axle, whose coil-overs lean: 2 k r², r the distance of the coil-over's line
 ///   from the axle's roll centre (the A-frame's apex) in the front view, with its bar if it has one;
-/// - the tyres: radial rate at the wheel, k t² / 2.
-///
-/// Left out: what `a_passenger_sinks_and_leans_the_car_at_rest` lists for the sag, and the
-/// sprung mass leaning out over its roll axis (it adds to the lean).
+/// - a rigid axle's leaves, by their own twist: `leaf_twist`;
+/// - the tyres: radial rate at the wheel, k t² / 2;
+/// - a spring's leverage changing under its load (`Geometry::lever`), at the wheel like its rate;
+/// - the sprung mass leaning out over the roll axis, which takes m g h away, h its centre's height over the axis.
 fn roll_stiffness(car: &Car) -> f64 {
     let (p, i) = (car.params(), car.info());
     let f = &p.body.frame;
     let node = |base: &str| f.nodes[f.index(&format!("{base}_r"))];
-    let mut total = 0.0;
+    let geometry = [geometry(car, 0, 0.0), geometry(car, 1, 0.0)];
+    let axis = geometry[0].roll_centre + (geometry[1].roll_centre - geometry[0].roll_centre) * (0.5 - i.sprung_cg.x / p.wheelbase);
+    let mut total = -i.sprung_mass * 9.81 * (i.sprung_cg.y - axis);
     for (axle, t) in [(0usize, p.track_front), (1, p.track_rear)] {
-        let k = i.wheel_rate[axle];
+        let k = i.wheel_rate[axle] + geometry[axle].lever;
         let own = k * t * t / 2.0;
         let suspension = match &p.axle(axle).suspension {
             Suspension::DoubleWishbone(_) | Suspension::MacPherson(_) | Suspension::TwinTrailingArm(_) | Suspension::SemiTrailing(_) => own + p.arb(axle) * t * t,
@@ -139,9 +141,10 @@ fn roll_stiffness(car: &Car) -> f64 {
                 let (roll, heave) = (off(tb.shear_centre - bush), off(Vector3::z()));
                 own * (roll / heave).powi(2) + tb.torsion_rate * (t / d.x.hypot(d.y)).powi(2)
             }
-            Suspension::LeafAxle(la) => 2.0 * k * la.seat.z.powi(2),
-            Suspension::SteeredLeafAxle(s) => 2.0 * k * s.axle.seat.z.powi(2),
+            Suspension::LeafAxle(la) => 2.0 * k * la.seat.z.powi(2) + la.leaf_twist,
+            Suspension::SteeredLeafAxle(s) => 2.0 * k * s.axle.seat.z.powi(2) + s.axle.leaf_twist,
             Suspension::FourLink(fl) => 2.0 * k * fl.lower_axle.z.powi(2),
+            Suspension::PanhardAxle(pa) => 2.0 * k * pa.arm_axle.z.powi(2),
             Suspension::DeDion(dd) => {
                 let line = (dd.coilover_body - node(&dd.coilover_node)).normalize();
                 let r = (dd.coilover_body - dd.a_frame_apex).cross(&line).x;
@@ -265,6 +268,84 @@ fn a_passenger_is_75_kg_on_the_seat_beside_the_driver() {
     }
 }
 
+/// What an axle's geometry does beside its springs' rates, by hand from the poses its linkage gives the wheels.
+struct Geometry {
+    /// What a spring's leverage, changing as the wheel moves, adds to the wheel's rate under the load the spring carries [N/m]. Taken as nil
+    /// for torsion bars, whose arms stand level or nearly; the leaf across the car presses straight up on its eyes.
+    lever: f64,
+    /// The wheels' travel [m] that takes `load` more [N] a wheel, by the springs' rates along the way their feet really go.
+    travel: f64,
+    /// How far a contact patch goes outwards per metre of heave. A tyre's side force works on it.
+    widens: f64,
+    /// Height of the roll centre above the ground [m], negative below it.
+    roll_centre: f64,
+}
+
+fn geometry(car: &Car, axle: usize, load: f64) -> Geometry {
+    let (p, i) = (car.params(), car.info());
+    let (left, h) = (2 * axle, 0.004);
+    let poses = |l: f64, r: f64| {
+        let mut s = [0.0; 4];
+        (s[left], s[left + 1]) = (l, r);
+        car.wheel_poses_at(s, 0.0).expect("a pose")
+    };
+    // A spring's length with its foot carried by the wheel. (Where the wheel stands is found by its height: `wheel_pose` has its spin too.)
+    let mut links = Vec::new();
+    car.links(&mut links);
+    let chassis = car.chassis_pose().inverse();
+    let stands = [left, left + 1].map(|w| {
+        let (up, mut s) = ((chassis * car.wheel_pose(w)).translation.y, 0.0);
+        for _ in 0..8 {
+            s += up - poses(s, s)[w].translation.y;
+        }
+        poses(s, s)[w].inverse()
+    });
+    let length = |w: usize, s: f64| {
+        let (top, foot) = links[car.spring_link(w)];
+        (chassis * top - poses(s, s)[w] * (stands[w - left] * (chassis * foot))).norm()
+    };
+    let eye = |w: usize, s: f64, eye: Vector3<f64>| {
+        let mirrored = Vector3::new(eye.x, eye.y, if w == left { -eye.z } else { eye.z });
+        -(poses(s, s)[w] * poses(0.0, 0.0)[w].inverse() * m7_physics::nalgebra::Point3::from(mirrored)).y
+    };
+    let length = |w: usize, s: f64| match &p.axle(axle).suspension {
+        Suspension::TwinTrailingArm(_) | Suspension::SwingAxle(_) => None,
+        Suspension::TransverseLeaf(leaf) => Some(eye(w, s, leaf.lower_joint)),
+        _ => Some(length(w, s)),
+    };
+    let (mut lever, mut travel) = (0.0, 0.0);
+    for w in [left, left + 1] {
+        let rate = i.wheel_rate[axle];
+        let Some(rest) = length(w, 0.0) else {
+            travel += 0.5 * load / rate;
+            continue;
+        };
+        let ratio = |s: f64| (length(w, s - h).unwrap() - length(w, s + h).unwrap()) / (2.0 * h);
+        assert!((ratio(0.0) - i.motion_ratio[w]).abs() < 0.005, "wheel {w}: motion ratio {}, the car's {}", ratio(0.0), i.motion_ratio[w]);
+        lever += 0.5 * i.spring_preload[w] * (ratio(h) - ratio(-h)) / (2.0 * h);
+        let force = |s: f64| (i.spring_preload[w] + rate / ratio(0.0).powi(2) * (rest - length(w, s).unwrap())) * ratio(s);
+        let mut s = 0.0;
+        for _ in 0..30 {
+            s += (load - (force(s) - force(0.0))) / rate;
+        }
+        travel += 0.5 * s;
+    }
+    // Where the tyre stands, across the car.
+    let tyre = p.tyre(axle);
+    let patch = |wheel: &Isometry3<f64>| {
+        let axle = wheel.rotation * Vector3::z();
+        wheel.translation.vector.z + (axle * axle.y - Vector3::y()).normalize().z * tyre.radius
+    };
+    let [up, down, one, other] = [(h, h), (-h, -h), (h, -h), (-h, h)].map(|(l, r)| {
+        let q = poses(l, r);
+        [patch(&q[left]), patch(&q[left + 1])]
+    });
+    let widens = ((up[1] - up[0]) - (down[1] - down[0])) / (4.0 * h);
+    let aside = ((one[0] + one[1]) - (other[0] + other[1])) / (4.0 * h);
+    let track = [p.track_front, p.track_rear][axle];
+    Geometry { lever, travel, widens, roll_centre: -aside * track / 2.0 }
+}
+
 /// A car at rest with a passenger, against the same car without: the springs are set for
 /// the driver alone (same loads, same preloads), so the car sinks and leans to the
 /// passenger's side.
@@ -294,17 +375,26 @@ fn a_passenger_sinks_and_leans_the_car_at_rest() {
 
         // Sag at mid-wheelbase, by hand: the passenger's weight shared between the axles by
         // where they sit, each axle's share over its two wheels' rates in series with their
-        // tyres'. Left out, both of which make the car stiffer than the estimate (see the band
-        // below): what a strut's geometry adds under preload beyond spring rate times motion
-        // ratio squared, and the standing tyres' hold on the contact patches as the track
-        // changes (the brakes are off, so the wheels roll with a change of wheelbase). Also
-        // left out, the other way: the frame's own flexibility. Friction in leaves and struts
-        // goes with sliding speed and is nil at rest.
+        // tyres'. A wheel's rate is its spring's with what the axle's geometry adds (`Geometry`).
+        // Taken from the run and not by hand: the tyres' side forces, so the sag does not test them (printed as `held`).
+        // Left out: the frame's own flexibility; the body's further lean on its tyres, and the side forces' part in the lean; that
+        // rubber cones stiffen as they are pressed; a rigid axle's leverage in roll where it is not the one in heave. Friction in
+        // leaves and struts goes with sliding speed and is nil at rest.
         let x = (b.cg.x * b.total_mass - a.cg.x * a.total_mass) / OCCUPANT_KG;
         let p = car.params();
         let front = 0.5 + x / p.wheelbase;
-        let k = |axle: usize| 1.0 / (1.0 / a.wheel_rate[axle] + 1.0 / p.tyre(axle).k_radial);
-        let hand = 0.5 * OCCUPANT_KG * g * (front / (2.0 * k(0)) + (1.0 - front) / (2.0 * k(1)));
+        // (How far the body sinks at an axle: what the tyres' side forces hold is not left to the springs.)
+        let sinks = |axle: usize, share: f64| {
+            let load = 0.5 * OCCUPANT_KG * g * share;
+            let inwards = |car: &Car| {
+                let w = car.telemetry().wheels;
+                0.5 * (w[2 * axle].fy - w[2 * axle + 1].fy)
+            };
+            let held = (inwards(&car) - inwards(&base)) * geometry(&base, axle, 0.0).widens;
+            (geometry(&base, axle, load - held).travel + load / p.tyre(axle).k_radial, held)
+        };
+        let [(ahead, held_ahead), (behind, held_behind)] = [sinks(0, front), sinks(1, 1.0 - front)];
+        let hand = 0.5 * (ahead + behind);
         let sag = base.chassis_pose().translation.vector.y - car.chassis_pose().translation.vector.y;
         let lean = roll(&car) - roll(&base);
         // Lean by hand: the passenger's moment about the centreline over the car's roll
@@ -312,7 +402,7 @@ fn a_passenger_sinks_and_leans_the_car_at_rest() {
         let z = centre(&p.body.frame, p.body.frame.aboard.iter()).1.z;
         let hand_lean = OCCUPANT_KG * g * z / roll_stiffness(&car);
         println!(
-            "{}: passenger at x {x:+.3} m ({:.0} % front); sag {:.2} mm (by hand {:.2}, ratio {:.2}), lean {:+.3} deg (right side down; by hand {:+.3}, ratio {:.2}), alone {:+.3} deg",
+            "{}: passenger at x {x:+.3} m ({:.0} % front); sag {:.2} mm (by hand {:.2}, ratio {:.2}), lean {:+.3} deg (right side down; by hand {:+.3}, ratio {:.2}), alone {:+.3} deg, held {held_ahead:.0} and {held_behind:.0} N a wheel",
             c.name,
             100.0 * front,
             1e3 * sag,
@@ -325,25 +415,11 @@ fn a_passenger_sinks_and_leans_the_car_at_rest() {
         );
         assert!(sag > 0.001, "{}: sag {sag}", c.name);
         assert!(lean * right > 0.0005, "{}: lean {lean}", c.name);
-        // Band: the two stiffness terms put the sag below the estimate, the frame's
-        // flexibility above it (possibly the saloon's 1.02; not measured apart). The cup
-        // hatchback is the lowest. Figures of a separate measurement on 23 December 2026, not printed
-        // by a test and to be printed by one before they are relied on: its front
-        // struts about 2.0 kN/m beyond spring rate times motion ratio squared (the hatchback
-        // 4x4's strut 1.8), about 2.8 kN/m more at standstill from the track changing
-        // against tyres that do not roll, its rear as the estimate. The terms are named, not
-        // added to the estimate, and no figure of a car is set by them.
-        // Measured on 23 December 2026 (settled with the brakes off): sag 0.93 to 1.02 of
-        // the estimate, lean 1.00 to 1.13.
-        // La Lepre, with struts at both ends, has both stiffness terms twice: 0.87 (29 December 2026).
-        let least = if c.name == "la Lepre" { 0.85 } else { 0.90 };
-        assert!((least..1.05).contains(&(sag / hand)), "{}: sag {sag} against {hand}", c.name);
-        // Lean: the passenger's moment over `roll_stiffness`. Two things it leaves out pull
-        // opposite ways: the sprung mass leaning out over its roll axis adds to the lean, the
-        // stiffness terms above take from it. Which weighs how much in each car is an
-        // estimate, not measured: by hand the leaning mass alone is of the size of the city
-        // car's 1.13.
-        assert!((0.95..1.18).contains(&(lean / hand_lean)), "{}: lean {lean} against {hand_lean}", c.name);
+        // Measured on 30 December 2026 (settled with the brakes off), every car: 0.98 to 1.07 of the estimate
+        // for the sag, 0.91 to 1.02 for the lean. La Piera has the 1.07 (the next is 1.03) and la Berta the 0.91 (0.95): why is not found.
+        // The bands are for every car: one that leaves them has something this estimate does not know, to be found and not allowed for.
+        assert!((0.97..1.08).contains(&(sag / hand)), "{}: sag {sag} against {hand}", c.name);
+        assert!((0.90..1.03).contains(&(lean / hand_lean)), "{}: lean {lean} against {hand_lean}", c.name);
     }
 }
 
