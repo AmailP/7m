@@ -13,6 +13,7 @@
 - The gamepad has a page of its own in the drawer's Controller tab: the switch of the driving aids, a reset, and thirteen values beside
   the curves they make, with a dot where your thumb and your fingers are. The values are new and start as the game has them:
   what an older version saved for the gamepad is not used.
+- No cars are parked on the motorway any more.
 - A run with a hidden window, and any run for pictures or the bench, no longer reads gamepads, wheels and pedals, nor opens a
   wheel's force feedback: what somebody holds in their hands does not drive its car. (With `--pad-debug`,
   for looking at what a device sends, a run whose window shows still reads them.)
@@ -310,6 +311,8 @@
   by up to 4 m. A house's walls go down to the lowest ground beside it: some ended in the air.
 - On the new bricks the parked vehicles are solid: they were drawn, and a car drove through them. None stands at the start
   of a challenge.
+- On the new bricks a road's white edge lines go on through a junction at the place they have on the open road. On a motorway they
+  jumped 1.2 m towards the paving's edge there and back again behind it, and up to a metre was missing at each jump.
 - On the new bricks a tunnel that begins at a bridge's end begins at the height of its deck: the motorway
   behind a viaduct east of Cefalù climbed 8 m into its bore.
   A tunnel whose road ends at its mouth has the same height in every brick: the motorway's by Castel di

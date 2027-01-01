@@ -3742,6 +3742,28 @@ fn road_mesh(
     }
 }
 
+/// What of a strip's piece from s0 to s1 lies outside the rectangles (`at`: the place of a station on the strip): one that
+/// crosses a side is cut there, where the junction's own line begins.
+fn outside(rects: &[[f64; 4]], s0: f64, s1: f64, at: impl Fn(f64) -> [f64; 2]) -> Option<(f64, f64)> {
+    let within = |s: f64| {
+        let p = at(s);
+        crate::junction_view::inside_any(rects, p[0], p[1])
+    };
+    if rects.is_empty() {
+        return Some((s0, s1));
+    }
+    let (first, last) = (within(s0), within(s1));
+    if first == last {
+        return (!first).then_some((s0, s1));
+    }
+    let (mut a, mut b) = (s0, s1);
+    for _ in 0..8 {
+        let m = 0.5 * (a + b);
+        if within(m) == first { a = m } else { b = m }
+    }
+    Some(if first { (b, s1) } else { (s0, a) })
+}
+
 /// A painted strip on road `ri` from s0 to s1 at lateral offset d (width w), 0.5 m pieces
 /// (none inside junction patches: their paint is in the scene's paint list).
 fn stripe(
@@ -3767,6 +3789,7 @@ fn stripe(
             s0 + (s1 - s0) * k as f64 / n as f64,
             s0 + (s1 - s0) * (k + 1) as f64 / n as f64,
         );
+        let Some((sa, sb)) = outside(rects_at(t, ri, 0.5 * (sa + sb), rects), sa, sb, |s| t.road_point(ri, s, d).0) else { continue };
         // (each 0.5 m piece only where this ribbon owns the surface: where another ribbon's
         // surface is drawn - lanes overlapping beside a node or a deck, a junction mouth -
         // its markings, not this one's, laid over each other in ragged fragments)
@@ -3780,11 +3803,7 @@ fn stripe(
             at(sb, d + 0.5 * w),
             at(sa, d + 0.5 * w),
         );
-        let m = (a + c) / 2.0;
-        if crate::junction_view::inside_any(rects_at(t, ri, 0.5 * (sa + sb), rects), crate::meshes::wx(m.x), crate::meshes::wz(m.z)) {
-            continue;
-        }
-        bld.quad(a, b, c, e, Some(m - Vec3::Y));
+        bld.quad(a, b, c, e, Some((a + c) / 2.0 - Vec3::Y));
     }
 }
 
@@ -3812,6 +3831,7 @@ fn stripe_outer(
             s0 + (s1 - s0) * k as f64 / n as f64,
             s0 + (s1 - s0) * (k + 1) as f64 / n as f64,
         );
+        let Some((sa, sb)) = outside(rects_at(t, ri, 0.5 * (sa + sb), rects), sa, sb, |s| t.road_point(ri, s, d).0) else { continue };
         let (pm, _, _) = t.road_point(ri, 0.5 * (sa + sb), d);
         if t.paint_hidden(ri, 0.5 * (sa + sb), true, pm[0], pm[1]) {
             continue;
@@ -3822,11 +3842,7 @@ fn stripe_outer(
             at(sb, d + 0.5 * w),
             at(sa, d + 0.5 * w),
         );
-        let m = (a + c) / 2.0;
-        if crate::junction_view::inside_any(rects_at(t, ri, 0.5 * (sa + sb), rects), crate::meshes::wx(m.x), crate::meshes::wz(m.z)) {
-            continue;
-        }
-        bld.quad(a, b, c, e, Some(m - Vec3::Y));
+        bld.quad(a, b, c, e, Some((a + c) / 2.0 - Vec3::Y));
     }
 }
 
@@ -6162,6 +6178,21 @@ mod paving_tests {
     /// the hillsides' olive): clearly greener than blue and not redder than green.
     fn grassy(c: [f32; 4]) -> bool {
         c[1] - c[2] > 0.15 && c[1] >= c[0]
+    }
+
+    /// A strip's piece that crosses a junction's side ends there, wherever on the piece that is: no hole is left and nothing is
+    /// painted twice.
+    #[test]
+    fn a_strips_piece_ends_at_a_junctions_side() {
+        let rects = [[10.0, 20.0, -5.0, 5.0]];
+        let cut = |s0: f64| super::outside(&rects, s0, s0 + 0.5, |s| [s, 0.0]);
+        for side in [0.05, 0.24, 0.26, 0.45] {
+            let (a, b) = cut(10.0 - side).unwrap();
+            assert!(a == 10.0 - side && (b - 10.0).abs() < 0.01, "{side} m before it: {a} to {b}");
+            let (a, b) = cut(20.0 - side).unwrap();
+            assert!((a - 20.0).abs() < 0.01 && b == 20.5 - side, "{side} m before the far one: {a} to {b}");
+        }
+        assert_eq!((cut(15.0), cut(5.0)), (None, Some((5.0, 5.5))));
     }
 
     /// No grass lies on paving anywhere in the scene: no grass-coloured face of the terrain,

@@ -6186,7 +6186,8 @@ does in the bakes for scene pack 6, which a test counts.)
   wide over the arches, 3 cm more than her figure (`models/cars/peperina/README.md`). It is
   a racing car: `--show-vehicle` shows it, but its file gives it no share of
   the roadside.
-- *Never.* Within 12 m of a junction node (a road's end on another road's formation);
+- *Never.* On a motorway, by the map's type of the road (`Road::motorway`): nobody parks there but in a rest area.
+  On a slip road or any other link between two roads (`RoadKind::Link`; a choice). Within 12 m of a junction node (a road's end on another road's formation);
   within 6 m beyond the half width of a railway bridge, viaduct or portal (scenery), 7 m of
   the railway, 15 m of a level crossing's box, 4 m of a minor road or 10 m of its ends
   (entrances); on a structure level; on another road's formation or within 1 m of it (side

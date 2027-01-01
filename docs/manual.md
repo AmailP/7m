@@ -1645,6 +1645,9 @@ change scene. A replay shows them as they were at its moment: straight before th
 
 ## Parked cars
 
+Cars are parked along the streets, on squares and here and there beside the open road; none on a motorway, on
+a slip road, on a bridge or in a tunnel.
+
 A parked car moves when you hit it, as a car of its weight with the handbrake on does: the braked
 wheels slide, the others roll, and it turns if you catch it off its middle. It is heavier than
 it looks from the driver's seat, from the 520 kg of la Piera to the 1130 of la Paciosa, so your own car

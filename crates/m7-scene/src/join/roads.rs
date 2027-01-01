@@ -840,7 +840,7 @@ impl Roads {
             out.class.push(r.class);
             out.mapped.push(r.mapped.clone());
             out.wide.push(r.wide);
-            out.roads.push(Road { name: r.name.clone(), kind, osm: r.ways.clone(), lanes: r.lanes, oneway: r.oneway, arrows: r.oneway && r.marked, samples });
+            out.roads.push(Road { name: r.name.clone(), kind, motorway: r.class == Class::Motorway, osm: r.ways.clone(), lanes: r.lanes, oneway: r.oneway, arrows: r.oneway && r.marked, samples });
         }
         out.stand_piers(land);
         out.fit_bores();

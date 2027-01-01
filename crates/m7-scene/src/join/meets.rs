@@ -17,6 +17,7 @@ use super::laid::{meet, paving, Boxes, Class, Laid, Meeting, Outlines};
 use super::plan::{bounds, dist, inside, metres, to_piece, P2};
 use super::round::Maps;
 use crate::format::{paint, surf, Island, Paint};
+use crate::terrain::shoulder;
 use crate::world::grow;
 use m7_cells::s2cell::Cell;
 use m7_cells::s2frame::S2Frame;
@@ -238,12 +239,11 @@ impl Plan {
 
     /// The roads' own lines through the junctions. Where another road's paving lies a centre
     /// line stops, and an edge is a broken line if the road goes through, none if it comes in
-    /// there. They are cut where the road's points have whole numbers of [`PART`].
+    /// there. They are cut where the road's points have whole numbers of [`PART`]. An edge line stands where the open road has
+    /// it ([`shoulder`]), and every line begins and ends at the zone's side, where the open road's is cut.
     fn lines(&mut self) {
         /// (the dashes of both kinds begin anew there: 4.5 m of every 12, 1 m of every 2)
         const PART: usize = 48;
-        /// An edge line stands this far in from the paving's edge [m].
-        const IN: f64 = 0.3;
         /// This near to an end that lies on another road, a road comes in and does not go
         /// through [m].
         const COMES_IN: usize = 25;
@@ -260,10 +260,24 @@ impl Plan {
                     }
                     run.clear();
                 };
+                let at = |i: usize| {
+                    let half = r.half[usize::from(side > 0.0)][i];
+                    r.beside(i, side * (half - shoulder(half)))
+                };
+                let lined = |i: usize| r.edged[i] && (side != 0.0 || r.centred[i]) && !r.off_ground[i];
+                // (where it crosses the zone's side between two of its points, the one within and the one without)
+                let side_at = |within: P2, without: P2| {
+                    let (mut a, mut b) = (within, without);
+                    for _ in 0..8 {
+                        let m = [0, 1].map(|k| 0.5 * (a[k] + b[k]));
+                        if self.inset(m) > 0.0 { a = m } else { b = m }
+                    }
+                    a
+                };
                 for i in 0..n {
-                    let off = side * (r.half[usize::from(side > 0.0)][i] - IN);
-                    let p = r.beside(i, off);
-                    let here = r.edged[i] && (side != 0.0 || r.centred[i]) && !r.off_ground[i] && self.inset(p) > 0.0;
+                    let p = at(i);
+                    let within = self.inset(p) > 0.0;
+                    let here = lined(i) && within;
                     let want = here.then(|| {
                         // (a road that only ends here is on one side of the centre line: it
                         // does not cross it)
@@ -283,9 +297,15 @@ impl Plan {
                     if want == kind && want.is_some() && cut {
                         run.push(p);
                     }
+                    if kind.is_some() && lined(i) && !within {
+                        run.push(side_at(run[run.len() - 1], p));
+                    }
                     if want != kind || cut {
                         flush(&mut run, kind);
                         kind = want;
+                    }
+                    if want.is_some() && i > 0 && lined(i - 1) && self.inset(at(i - 1)) <= 0.0 {
+                        run.push(side_at(p, at(i - 1)));
                     }
                     if want.is_some() {
                         run.push(p);

@@ -884,7 +884,7 @@ const SEED: i64 = 0x7A11_5EED;
 /// streets, on spots every `STREET_STEP` m of the whole street's stations
 /// (`SceneTerrain::piece`); at the kerbs of the other roads where they run through built-up
 /// ground; on squares and quays; and in lay-bys of the open main
-/// road.
+/// road. None on a motorway or a slip road.
 pub fn place(scene: &Scene, t: &SceneTerrain) -> Vec<Parked> {
     let mut cx = Ctx::new(scene, t);
     let mut bcells: HashMap<(i32, i32), Vec<[f64; 2]>> = HashMap::new();
@@ -911,6 +911,10 @@ pub fn place(scene: &Scene, t: &SceneTerrain) -> Vec<Parked> {
     // first does not turn on the scene's list)
     let mut order: Vec<usize> = (0..scene.roads.len()).collect();
     order.sort_by_key(|&ri| (t.piece(ri).id, ri));
+    // (nobody parks on a motorway: it is allowed there only in a rest area, and the hard
+    // shoulder is for a breakdown. Its slip roads are `Link`, as every slip road is, and have none either; in a
+    // tunnel and near its mouths no road has any, `Ctx::kerb_offset`.)
+    order.retain(|&ri| !scene.roads[ri].motorway);
     for &ri in &order {
         let road = &scene.roads[ri];
         let (step, chance) = match road.kind {
@@ -1075,6 +1079,31 @@ pub(crate) mod tests {
             Some(40.0 + 0.02 * x - gully + terrace)
         };
         (map, ground(cell(), height, |_| 0.0, |_| None))
+    }
+
+    /// Holds: no car is parked on a motorway or on a slip road, by the map's type of the road alone. Catches: a
+    /// motorway taken for any other main road. (As an ordinary main road the one of the made-up village has some,
+    /// between its houses and in the open.)
+    #[test]
+    fn a_motorway_and_its_slip_roads_have_no_parked_cars() {
+        use m7_osm_format::way;
+        let beside_the_main_road = |kind: u8| {
+            let (mut map, ground) = village();
+            map.roads[0].ways.iter_mut().for_each(|w| w.kind = kind);
+            let mut scene = crate::made::joined(&map, &ground);
+            let t = m7_scene::join::set_down(&mut scene);
+            let main = (0..scene.roads.len()).find(|&r| scene.roads[r].osm.contains(&100)).expect("the main road");
+            let list = place(&scene, &t);
+            assert!(list.iter().any(|p| p.road != main && p.road != usize::MAX), "the streets keep theirs");
+            // (the houses stand from 290 m west of the middle to 280 m east of it)
+            let middle = crate::made::middle(crate::made::cell())[0];
+            let (near, open): (Vec<f64>, Vec<f64>) = list.iter().filter(|p| p.road == main).map(|p| p.c[0] - middle).partition(|x| x.abs() < 300.0);
+            [near.len(), open.len()]
+        };
+        let ordinary = beside_the_main_road(way::PRIMARY);
+        assert!(ordinary.iter().all(|n: &usize| *n > 0), "{ordinary:?} between the houses and in the open");
+        assert_eq!(beside_the_main_road(way::MOTORWAY), [0, 0]);
+        assert_eq!(beside_the_main_road(way::MOTORWAY_LINK), [0, 0]);
     }
 
     /// In a made-up village vehicles are parked, and no parked vehicle is on a driven lane (inside a road's edge

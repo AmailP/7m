@@ -904,6 +904,33 @@ fn a_new_limit_has_its_sign_for_the_traffic_that_enters_it() {
     assert_eq!(p.iter().map(|p| (p.0, p.3, p.4)).collect::<Vec<_>>(), [(prop::SPEED_LIMIT, 50.0, true)], "{p:?}");
 }
 
+/// A road's edge lines go on through a junction where the open road has them, from the one side of the junction's squares to the
+/// other: on a carriageway with a paved shoulder as on a narrow road.
+#[test]
+fn an_edge_line_goes_on_through_a_junction() {
+    use m7_scene::{format::paint, terrain::shoulder};
+    let m = middle(cell());
+    for (kind, lanes) in [(way::MOTORWAY, 2), (way::MOTORWAY, 3), (way::PRIMARY, 2), (way::TERTIARY, 2)] {
+        let mut main = through(7, &[[m[0], m[1]], [m[0] + 155.3, m[1]], [m[0] + 310.0, m[1]]]);
+        (main.ways[0].kind, main.ways[0].tags) = (kind, tags(&[(key::LANES, lanes), (key::ONEWAY, 1)]));
+        let mut slip = through(8, &[[m[0] + 155.3, m[1]], [m[0] + 190.0, m[1] + 30.0], [m[0] + 230.0, m[1] + 60.0]]);
+        slip.ways[0].kind = way::MOTORWAY_LINK;
+        let s = joined(&Brick { roads: vec![main, slip], ..Default::default() }, &ground(cell(), |_| Some(20.0), |_| 0.0, |_| None));
+        let hw = s.roads[s.world.roads.iter().position(|r| r.id == 7).unwrap()].samples[20].hw[0];
+        let boxes: Vec<[f64; 4]> = s.patches.iter().flat_map(|p| p.within.clone()).collect();
+        let [from, to] = [boxes.iter().map(|b| b[0]).fold(f64::MAX, f64::min), boxes.iter().map(|b| b[1]).fold(f64::MIN, f64::max)];
+        // (the side the slip road does not leave on)
+        let line: Vec<P2> = s.paint.iter().filter(|p| p.kind == paint::LINE && p.pts.iter().all(|q| q[1] - m[1] < -1.0)).flat_map(|p| p.pts.clone()).collect();
+        let off = line.iter().map(|q| (m[1] - q[1] - hw + shoulder(hw)).abs()).fold(0.0, f64::max);
+        assert!(!line.is_empty() && off < 0.02, "way {kind}, {lanes} lanes, {hw} m to each side: {off:.2} m beside the open road's line");
+        let ends = [line.iter().map(|q| q[0]).fold(f64::MAX, f64::min) - from, to - line.iter().map(|q| q[0]).fold(f64::MIN, f64::max)];
+        assert!(ends.iter().all(|e| e.abs() < 0.02), "way {kind}, {lanes} lanes: {ends:.2?} m short of the junction's sides");
+        let solid = s.paint.iter().filter(|p| p.kind == paint::LINE && p.dash[0] == 0.0 && p.pts.iter().all(|q| q[1] - m[1] < -1.0));
+        let long: f64 = solid.map(|p| p.pts.windows(2).map(|w| (w[1][0] - w[0][0]).abs()).sum::<f64>()).sum();
+        assert!((long - (to - from)).abs() < 0.05, "way {kind}, {lanes} lanes: {long:.2} m of line in {:.2} m", to - from);
+    }
+}
+
 #[test]
 fn a_one_way_road_has_the_lines_the_map_says() {
     use m7_scene::format::flags::NO_EDGE;
