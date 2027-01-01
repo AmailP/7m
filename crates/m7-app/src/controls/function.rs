@@ -4,7 +4,7 @@
 //! for the tabs and the help card. Which key, button or axis gives it is not here: that is
 //! a binding.
 
-use crate::wheel::Func;
+use crate::controls::wheel_functions::Func;
 
 /// How many functions there are.
 pub const NFUNCTION: usize = 104;
@@ -730,7 +730,7 @@ impl std::fmt::Debug for FunctionSet {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::keymap::OFFERED;
+    use crate::controls::keymap::OFFERED;
 
     fn count(p: impl Fn(&FunctionDef) -> bool) -> usize {
         TABLE.iter().filter(|d| p(d)).count()
@@ -756,7 +756,7 @@ mod tests {
 
     #[test]
     fn keys_are_unique_and_todays_stay() {
-        // The keyboard's 23 and the 12 of `wheel::Func::key`, 25 between them, written out:
+        // The keyboard's 23 and the 12 of `Func::key`, 25 between them, written out:
         // they are in players' files.
         for k in [
             "steer_left",

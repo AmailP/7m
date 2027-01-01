@@ -84,18 +84,6 @@
         "cli": ["is_the_games", "value"],
         "glb": ["axes"],
         "hud": ["refusal_note", "shift_note"],
-        "keymap": [
-            "Bind",
-            "KeyMap",
-            "OFFERED",
-            "bind_name",
-            "bind_text",
-            "cmd_held",
-            "is_fixed",
-            "parse_bind",
-            "parse_key",
-            "text_label",
-        ],
         "model_contract": ["Contract", "MaterialIs", "PARTS"],
         "models": ["Material", "ModelFile", "Node", "in_use", "own_car", "read", "srgb"],
         "selftest": [
@@ -112,6 +100,5 @@
             "steer_to",
             "trace",
         ],
-        "wheel": ["Func"],
     },
 )

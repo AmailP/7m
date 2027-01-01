@@ -152,7 +152,6 @@ mod input;
 #[cfg(any(test, target_os = "ios"))]
 mod ios_pad;
 mod junction_view;
-mod keymap;
 mod landing;
 mod landmark_models;
 mod landmarks;
@@ -187,6 +186,7 @@ mod notes;
 mod origin;
 #[cfg(test)]
 mod pad_drive_tests;
+mod panel_keys;
 #[cfg(test)]
 mod par;
 mod overrides;
@@ -821,11 +821,11 @@ fn run(args: Vec<String>) {
     if let Some(demo) = arg_value(&args, "--results-demo").and_then(|v| results_demo::parse(&v)) {
         results_demo::install(&mut app, demo);
     }
-    // A browser on a Mac: keys pressed with Cmd are let go with it (`keymap`).
+    // A browser on a Mac: keys pressed with Cmd are let go with it.
     #[cfg(target_arch = "wasm32")]
     app.add_systems(
         PreUpdate,
-        keymap::release_cmd_chords.after(bevy::input::InputSystems),
+        web::release_cmd_chords.after(bevy::input::InputSystems),
     );
     // The screen stays on while the game is played (`awake`; not in tool runs).
     #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]

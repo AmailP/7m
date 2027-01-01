@@ -9,7 +9,7 @@
 
 use super::bindings::{Bindings, Layout, RETIRED};
 use super::function::{Function, KEYBOARD_GROUPS};
-use crate::keymap::{bind_name, parse_bind, text_label, Bind, KeyMap};
+use crate::controls::keymap::{bind_name, parse_bind, text_label, Bind, KeyMap};
 use serde_json::{json, Value};
 
 /// The first `revision` whose player's files have the player's own layouts.
@@ -324,7 +324,7 @@ mod tests {
     use crate::controls::device_file::{edited, DeviceFile};
     use crate::controls::figures::KEYBOARD;
     use crate::controls::shaping::KeySettings;
-    use crate::keymap::Outcome;
+    use crate::controls::keymap::Outcome;
     use bevy::prelude::KeyCode as K;
 
     /// The game's file `text` in a build with `variant`.

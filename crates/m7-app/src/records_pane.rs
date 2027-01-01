@@ -14,7 +14,7 @@
 //! stands in the box and the game runs.
 
 use crate::controls::{bindings, Function};
-use crate::keymap::fixed_first;
+use crate::controls::keymap::fixed_first;
 use crate::name_prompt::Pick;
 use crate::road_board;
 use crate::{UiCapture, UiFlags};

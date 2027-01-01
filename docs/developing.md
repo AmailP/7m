@@ -1253,7 +1253,7 @@ replay's (`keymap::is_replay_key`) come from this file. So do the keys of the pl
 fixed key: `input.rs` (help, quit), `esc.rs`, `drawer.rs`, `telemetry.rs`, `globe.rs`,
 `snapshot.rs`, `screen.rs` and `records_pane.rs` ask by function (`Bindings::fixed_pressed`, `fixed_held`), and
 the cards that read the panels' own key events, `notes.rs`, `name_prompt.rs` and `try_card.rs`, with
-`keymap::fixed_typed`. A fixed key is changed in the file alone: the cards, the hints and the
+`panel_keys::fixed_typed`. A fixed key is changed in the file alone: the cards, the hints and the
 help card name it by its function too (`keymap::fixed_label`, `fixed_first`, `fixed_caps`; a
 player's by `KeyMap::label`, `first`, `hint`, `caps`), and `no_game_code_names_a_key` in
 `controls/rules.rs` holds the code to it. Left in code are the keys that edit text: a text

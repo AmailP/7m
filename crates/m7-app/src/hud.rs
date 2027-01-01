@@ -1930,7 +1930,7 @@ mod tests {
     fn usual(kind: crate::cars::CarKind, touch: bool) -> String {
         let mut sim = crate::sim::Sim::new();
         sim.set_car(0, kind);
-        let keys = crate::keymap::KeyMap::default();
+        let keys = crate::controls::keymap::KeyMap::default();
         let key = |a| keys.hint(a);
         status_line(&Status {
             input: if touch { "touch" } else { "keyboard" }.into(),
@@ -2076,7 +2076,7 @@ mod tests {
         for k in crate::cars::CarKind::ALL {
             let mut sim = crate::sim::Sim::new();
             sim.set_car(0, k);
-            let keys = crate::keymap::KeyMap::default();
+            let keys = crate::controls::keymap::KeyMap::default();
             let key = |a| keys.hint(a);
             let line = status_line(&Status {
                 input: "wheel (Logitech G923 Racing Wheel) FFB on".into(),

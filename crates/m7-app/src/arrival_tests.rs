@@ -1,6 +1,7 @@
 use super::*;
+use crate::controls::wheel_functions::Func;
 use crate::toasts::Toasts;
-use crate::wheel::{Binding, Func};
+use crate::wheel::Binding;
 use bevy::input::gamepad::{
     GamepadAxis, GamepadConnection, GamepadConnectionEvent, RawGamepadAxisChangedEvent,
     RawGamepadButtonChangedEvent,

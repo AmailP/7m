@@ -236,7 +236,7 @@ do about it. The list only gets shorter.
 ```mermaid
 flowchart TB
     subgraph input["Input (Bevy)"]
-        i1["devices (whether a run reads<br/>controllers) · input · keymap · gamepad · wheel bindings<br/>touch · touch_menu · ios_pad"]
+        i1["devices (whether a run reads<br/>controllers) · input · panel_keys · gamepad · wheel bindings<br/>touch · touch_menu · ios_pad"]
         seat["controls::Seat: a player's Actions<br/>(functions pressed and held, positions,<br/>what gave them), once a frame"]
         i1 --> seat
     end
@@ -252,7 +252,7 @@ flowchart TB
     subgraph core["Simulation core: runs without a Bevy app"]
         direction LR
         simc["<b>Sim</b> (sim.rs): the world and its cars (SimCar)<br/>tick: controller → contact → Car::step, 1 ms, per car<br/>advance: accumulator, catch-up ≤ 50 ms"]
-        shaping["controls: a Controller per car<br/>(CarSide in, Controls out)<br/>shaping: keyboard · gamepad · wheel<br/>(curve: a wheel's own) over rate<br/>traction (the player's aid)<br/>settings (each device's and the aid's<br/>figures: the player's file, else the<br/>game's in assets/), read by device_file<br/>bindings (the keyboard file's layouts,<br/>fixed and reserved keys)<br/>own_keys · saved_keys (the player's keys<br/>in their keyboard file; those an older<br/>game saved, moved there once)<br/>players (whose each layout is)<br/>driver (a player's layouts merged)"]
+        shaping["controls: a Controller per car<br/>(CarSide in, Controls out)<br/>shaping: keyboard · gamepad · wheel<br/>(curve: a wheel's own) over rate<br/>traction (the player's aid)<br/>settings (each device's and the aid's<br/>figures: the player's file, else the<br/>game's in assets/), read by device_file<br/>bindings (the keyboard file's layouts,<br/>fixed and reserved keys)<br/>own_keys · saved_keys (the player's keys<br/>in their keyboard file; those an older<br/>game saved, moved there once)<br/>keymap (the keys' names, which key<br/>does what) · wheel_functions (what a<br/>wheel can be bound to)<br/>players (whose each layout is)<br/>driver (a player's layouts merged)"]
         contact["contact · cones · pushed<br/>crush per car piece,<br/>guard-rail deflection,<br/>parked cars that were hit"]
         changes["changes · ground_mark<br/>one list: bent rails, tyre marks,<br/>cones at rest, parked cars moved"]
         auto["autodrive<br/>the scripted driver:<br/>one per drive"]
@@ -371,7 +371,7 @@ Points that hold the design together:
   The keyboard's file holds its keys too: two layouts, the fixed keys and the reserved ones.
   `controls/bindings.rs` reads them into `Bindings`, by the functions of the table, and checks
   that a key gives one function at a time; it is written for any device's file, and the
-  keyboard's is the one that has bindings. `keymap.rs` takes from the game's file the default
+  keyboard's is the one that has bindings. `controls/keymap.rs` takes from the game's file the default
   keys, the keys no function may be given and the replay's (`bindings::keyboard`), and the places
   that act on a fixed key ask for it there by function; the kind's
   reader (`figures.rs`) checks a player's with their figures, against the game's fixed keys. The

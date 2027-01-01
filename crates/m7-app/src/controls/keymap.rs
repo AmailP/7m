@@ -23,7 +23,7 @@ use crate::controls::actions::Reading;
 use crate::controls::bindings::{self, Bindings, Layout, LAYOUTS};
 use crate::controls::function::Kind;
 use crate::controls::Function;
-use bevy::prelude::*;
+use bevy::prelude::{ButtonInput, KeyCode};
 use serde_json::Value;
 
 /// Keys per function: one in each layout of the keyboard.
@@ -151,43 +151,9 @@ pub fn is_cmd_key(k: KeyCode) -> bool {
     cmd_keys().contains(&k)
 }
 
-/// Whether the press of a key fixed for `f` is among the panels' own events of the frame, for a
-/// card that reads them: they count the repeats of a held key too. (`Bindings::fixed_pressed` is
-/// the same of the game's keyboard.)
-pub fn fixed_typed(i: &bevy_egui::egui::InputState, f: Function) -> bool {
-    let pressed = |b: &Bind| {
-        let key = key_name(b.key).and_then(|n| bevy_egui::egui::Key::from_name(&n));
-        key.is_some_and(|k| i.key_pressed(k)) && (!b.cmd || i.modifiers.command)
-    };
-    bindings::keyboard().fixed(f).iter().any(pressed)
-}
-
 /// Whether the command modifier is held.
 pub fn cmd_held(input: &ButtonInput<KeyCode>) -> bool {
     input.any_pressed(cmd_keys())
-}
-
-/// In a browser on an Apple system: a key pressed while Cmd is held is let go when Cmd
-/// is. Browsers there often send no key-up for a key released while Cmd is down, so R
-/// would stay held after Cmd-R and the next Cmd-R or R would not count as a press. (Runs
-/// after Bevy's keyboard input; the native macOS build gets its key-ups from winit.)
-#[cfg(target_arch = "wasm32")]
-pub fn release_cmd_chords(mut input: ResMut<ButtonInput<KeyCode>>, mut held: Local<Vec<KeyCode>>) {
-    if Platform::here() != Platform::Apple {
-        return;
-    }
-    if cmd_held(&input) {
-        let new: Vec<KeyCode> = input
-            .get_just_pressed()
-            .copied()
-            .filter(|k| !is_cmd_key(*k))
-            .collect();
-        held.extend(new);
-    } else {
-        for k in held.drain(..) {
-            input.release(k);
-        }
-    }
 }
 
 /// How many functions the keyboard offers for change.

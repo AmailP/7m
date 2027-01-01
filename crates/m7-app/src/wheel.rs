@@ -20,6 +20,7 @@ use bevy::input::gamepad::{
 use crate::arrival::{Arrival, Awaited, News, Stage, Unplugged, UNPLUGGED};
 use crate::controls::Function;
 use crate::controls::function::FunctionSet;
+use crate::controls::wheel_functions::{Func, NFUNC};
 use crate::gamepad::PadIn;
 use bevy::prelude::*;
 use serde_json::{json, Map, Value};
@@ -87,153 +88,6 @@ impl Source {
 
     pub fn is_button(&self) -> bool {
         matches!(self, Source::Button(_))
-    }
-}
-
-/// Driving functions a device can bind.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Func {
-    Steer,
-    Throttle,
-    Brake,
-    Clutch,
-    ShiftUp,
-    ShiftDown,
-    Handbrake,
-    Reset,
-    Camera,
-    /// The timed run's restart (circuit, yard, coast road); unbound until the driver binds it.
-    RestartRun,
-    /// The timed run's start, stopped in a start box (and the name prompt's Confirm,
-    /// `name_prompt::wheel_picks`); unbound until the driver binds it.
-    StartRun,
-    /// The car's own control (`input::car_control`: the roof, the 4x4 lever); unbound
-    /// until the driver binds it.
-    CarControl,
-    // On the globe (`globe::Hands`).
-    GlobePanWest,
-    GlobePanEast,
-    GlobePanNorth,
-    GlobePanSouth,
-    GlobeIn,
-    GlobeOut,
-    GlobeDrive,
-    /// Closes the globe.
-    Back,
-}
-
-pub const NFUNC: usize = 20;
-
-impl Func {
-    pub const ALL: [Func; NFUNC] = [
-        Func::Steer,
-        Func::Throttle,
-        Func::Brake,
-        Func::Clutch,
-        Func::ShiftUp,
-        Func::ShiftDown,
-        Func::Handbrake,
-        Func::Reset,
-        Func::Camera,
-        Func::RestartRun,
-        Func::StartRun,
-        Func::CarControl,
-        Func::GlobePanWest,
-        Func::GlobePanEast,
-        Func::GlobePanNorth,
-        Func::GlobePanSouth,
-        Func::GlobeIn,
-        Func::GlobeOut,
-        Func::GlobeDrive,
-        Func::Back,
-    ];
-
-    pub fn idx(self) -> usize {
-        Func::ALL.iter().position(|f| *f == self).unwrap()
-    }
-
-    pub fn key(self) -> &'static str {
-        match self {
-            Func::Steer => "steer",
-            Func::Throttle => "throttle",
-            Func::Brake => "brake",
-            Func::Clutch => "clutch",
-            Func::ShiftUp => "shift_up",
-            Func::ShiftDown => "shift_down",
-            Func::Handbrake => "handbrake",
-            Func::Reset => "reset",
-            Func::Camera => "camera",
-            Func::RestartRun => "restart_run",
-            Func::StartRun => "start_run",
-            Func::CarControl => "car_control",
-            Func::GlobePanWest => "globe_pan_west",
-            Func::GlobePanEast => "globe_pan_east",
-            Func::GlobePanNorth => "globe_pan_north",
-            Func::GlobePanSouth => "globe_pan_south",
-            Func::GlobeIn => "globe_in",
-            Func::GlobeOut => "globe_out",
-            Func::GlobeDrive => "globe_drive",
-            Func::Back => "back",
-        }
-    }
-
-    pub fn title(self) -> &'static str {
-        match self {
-            Func::Steer => "Steering",
-            Func::Throttle => "Throttle",
-            Func::Brake => "Brake",
-            Func::Clutch => "Clutch",
-            Func::ShiftUp => "Shift up",
-            Func::ShiftDown => "Shift down",
-            Func::Handbrake => "Handbrake",
-            Func::Reset => "Reset car",
-            Func::Camera => "Camera",
-            Func::RestartRun => "Restart run",
-            Func::StartRun => "Start run",
-            Func::CarControl => "Car's own control",
-            Func::GlobePanWest => "Globe: west",
-            Func::GlobePanEast => "Globe: east",
-            Func::GlobePanNorth => "Globe: north",
-            Func::GlobePanSouth => "Globe: south",
-            Func::GlobeIn => "Globe: closer",
-            Func::GlobeOut => "Globe: farther",
-            Func::GlobeDrive => "Globe: drive",
-            Func::Back => "Globe: close",
-        }
-    }
-
-    /// Analogue functions capture an axis with its range; the others the next button.
-    pub fn analog(self) -> bool {
-        matches!(
-            self,
-            Func::Steer | Func::Throttle | Func::Brake | Func::Clutch
-        )
-    }
-
-    /// Steering is two-sided (−1..1 around the rest position); everything else 0..1.
-    pub fn bipolar(self) -> bool {
-        self == Func::Steer
-    }
-
-    /// The function whose control this one has while nothing is said of its own: the paddles
-    /// zoom, and "Start run" chooses, as it does on a card (`name_prompt::wheel_picks`).
-    fn follows(self) -> Option<Func> {
-        match self {
-            Func::GlobeIn => Some(Func::ShiftUp),
-            Func::GlobeOut => Some(Func::ShiftDown),
-            Func::GlobeDrive => Some(Func::StartRun),
-            _ => None,
-        }
-    }
-
-    pub fn prompt(self) -> &'static str {
-        match self {
-            Func::Steer => "Centre the wheel, turn it fully RIGHT, then back to centre.",
-            Func::Throttle | Func::Brake | Func::Clutch => {
-                "Release the pedal, press it fully, then release."
-            }
-            _ => "Press the button (or pedal / lever) for this function.",
-        }
     }
 }
 
@@ -859,7 +713,7 @@ pub struct WheelState {
     pub live_pad: Option<[f64; 3]>,
     /// The keyboard's keys (the drawer's Keyboard tab); saved in the player's keyboard file, not
     /// here (`controls::settings::save_keys`).
-    pub keys: crate::keymap::KeyMap,
+    pub keys: crate::controls::keymap::KeyMap,
     /// The D-pad as last read (`poll`), for what reads the devices itself.
     pub dpad: Dpad,
     prev_held: [bool; NFUNC],
@@ -920,7 +774,7 @@ impl WheelState {
     }
 
     /// What a run starts on: the controllers' bindings of `path`, and `keys` as the ones played.
-    fn at_start(path: PathBuf, keys: crate::keymap::KeyMap) -> WheelState {
+    fn at_start(path: PathBuf, keys: crate::controls::keymap::KeyMap) -> WheelState {
         WheelState {
             keys,
             ..WheelState::load(path)
@@ -1137,7 +991,7 @@ impl WheelState {
         }
         if !self.profiles.contains_key(name) {
             if let Some(p) = built_in {
-                let tab = crate::keymap::fixed_label(crate::controls::Function::ControllerTab);
+                let tab = crate::controls::keymap::fixed_label(crate::controls::Function::ControllerTab);
                 info!("controller \"{name}\": using the built-in bindings (rebind in the drawer's Controller tab, {tab})");
                 self.profiles.insert(name.to_string(), p);
             }
@@ -2004,7 +1858,7 @@ mod tests {
     #[test]
     fn the_keys_are_not_in_controls_file() {
         use crate::controls::Function;
-        use crate::keymap::KeyMap;
+        use crate::controls::keymap::KeyMap;
         let path =
             std::env::temp_dir().join(format!("m7-controls-keys-{}.json", std::process::id()));
         let old = r#"{"version": 1, "settings": {"wheel_range_deg": 1080.0}, "devices": {}, "other_tool": [1, 2]}"#;

@@ -339,7 +339,7 @@ fn card(ui: &mut egui::Ui, code: &Qr, urls: &[String], lan: bool, keep: &mut Vec
         egui::RichText::new(format!(
             "{} Click elsewhere on the card to hide it: the addresses stay in the setup drawer ({}).",
             advice(url, lan, true),
-            crate::keymap::fixed_label(crate::controls::Function::Drawer)
+            crate::controls::keymap::fixed_label(crate::controls::Function::Drawer)
         ))
         .size(12.0)
         .color(DIM_TEXT),
@@ -347,7 +347,7 @@ fn card(ui: &mut egui::Ui, code: &Qr, urls: &[String], lan: bool, keep: &mut Vec
 }
 
 /// The copy button's hover text, naming the copy key of the platform the game runs on.
-pub fn copy_hint(p: crate::keymap::Platform) -> String {
+pub fn copy_hint(p: crate::controls::keymap::Platform) -> String {
     format!("Copy the address (or select it and press {})", p.copy_key())
 }
 
@@ -367,7 +367,7 @@ pub fn address_rows(ui: &mut egui::Ui, urls: &[String], code_shown: bool) -> Vec
             );
             let b = ui
                 .small_button("copy")
-                .on_hover_text(copy_hint(crate::keymap::Platform::here()));
+                .on_hover_text(copy_hint(crate::controls::keymap::Platform::here()));
             if b.clicked() {
                 ui.ctx().copy_text(u.to_string());
             }
@@ -392,7 +392,7 @@ pub fn address_rows(ui: &mut egui::Ui, urls: &[String], code_shown: bool) -> Vec
 mod tests {
     #[test]
     fn copy_hint_names_this_platforms_key() {
-        use crate::keymap::Platform::*;
+        use crate::controls::keymap::Platform::*;
         assert!(super::copy_hint(Apple).ends_with("press Cmd+C)"));
         assert!(super::copy_hint(Windows).ends_with("press Ctrl+C)"));
         assert!(super::copy_hint(Linux).ends_with("press Ctrl+C)"));

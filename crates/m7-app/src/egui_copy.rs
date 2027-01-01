@@ -68,7 +68,7 @@ fn copy_key_to_egui(
     if globe.is_some_and(|g| g.open) && !notes.is_some_and(|n| n.holds()) {
         return Ok(());
     }
-    let pressed = crate::keymap::Platform::here().copy_pressed(&keys);
+    let pressed = crate::controls::keymap::Platform::here().copy_pressed(&keys);
     let ctx = contexts.ctx_mut()?;
     if ctx.input(|i| wants_copy(pressed, &i.events)) {
         ctx.input_mut(|i| i.events.push(egui::Event::Copy));

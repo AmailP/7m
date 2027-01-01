@@ -45,11 +45,11 @@
 
 use crate::camera::HudCamera;
 use crate::controls::driver::read_keyboard;
+use crate::controls::keymap::fixed_first;
 use crate::controls::players::players;
 use crate::controls::{bindings, Function};
 use crate::globe_shot::{DIVE_RATE, DIVE_TO, SLIDE_RATE};
 use crate::globe_world::{Area, Listing, Place, Reader};
-use crate::keymap::fixed_first;
 use crate::views::{hud_camera, HudCams, ViewId};
 use crate::world_fetch::Side;
 use bevy::asset::RenderAssetUsages;
@@ -1667,7 +1667,7 @@ impl Hands {
 
     pub(crate) fn read(pad: Option<&Gamepad>, wheel: &crate::wheel::WheelInput) -> Hands {
         use crate::gamepad::PAD_GLOBE;
-        use crate::wheel::Func;
+        use crate::controls::wheel_functions::Func;
         let on_wheel = |f: Function| Func::ALL.into_iter().find(|w| Function::from(*w) == f);
         let on_pad = |f: Function| PAD_GLOBE.iter().filter(move |r| r.1 == f).map(|r| r.0);
         // (The wheel's D-pad, as a gamepad's.)
@@ -2641,7 +2641,7 @@ fn copy_place(
 ) {
     let now = time.elapsed_secs_f64();
     globe.copied.take_if(|c| now >= c.1);
-    if !globe.open || notes.holds() || !crate::keymap::Platform::here().copy_pressed(&keys) {
+    if !globe.open || notes.holds() || !crate::controls::keymap::Platform::here().copy_pressed(&keys) {
         return;
     }
     let Some((text, which)) = to_copy(&globe) else {
@@ -2929,7 +2929,8 @@ mod tests {
     /// The rows of the gamepad's map past their rest, and a bound wheel's buttons.
     #[test]
     fn a_controller_works_the_globe_by_its_functions() {
-        use crate::wheel::{Func, WheelInput};
+        use crate::controls::wheel_functions::Func;
+        use crate::wheel::WheelInput;
         let still = WheelInput::default();
         let read = |pad: &Gamepad| Hands::read(Some(pad), &still);
         let mut pad = Gamepad::default();
@@ -3495,7 +3496,7 @@ mod tests {
         w.run_system_once(toggle).unwrap();
         assert!(w.resource::<Globe>().open, "G alone");
         w.resource_mut::<ButtonInput<KeyCode>>().reset_all();
-        w.resource_mut::<ButtonInput<KeyCode>>().press(crate::keymap::cmd_keys()[0]);
+        w.resource_mut::<ButtonInput<KeyCode>>().press(crate::controls::keymap::cmd_keys()[0]);
         w.resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::KeyG);
         w.run_system_once(toggle).unwrap();
         assert!(!w.resource::<Globe>().open);
@@ -3555,7 +3556,7 @@ mod tests {
             w.run_system_once(copy_place).unwrap();
             w.resource::<Globe>().copied.clone().map(|c| c.0)
         };
-        let chord = [crate::keymap::cmd_keys()[0], KeyCode::KeyC];
+        let chord = [crate::controls::keymap::cmd_keys()[0], KeyCode::KeyC];
         assert_eq!(copied(&mut w, &chord[1..]), None);
         let said = copied(&mut w, &chord).unwrap();
         let (text, which) = to_copy(w.resource::<Globe>()).unwrap();

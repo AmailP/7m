@@ -21,7 +21,7 @@ use super::device_file::DeviceFile;
 use super::figures;
 use super::function::{Function, Kind, KEYBOARD_GROUPS, NFUNCTION};
 use crate::data_file::{field_name, join, key, path, FileError, Reader, Seg};
-use crate::keymap::{bind_name, cmd_held, parse_bind, parse_key, Bind};
+use crate::controls::keymap::{bind_name, cmd_held, parse_bind, parse_key, Bind};
 use bevy::prelude::{ButtonInput, KeyCode};
 use serde_json::{json, Map, Value};
 use std::sync::OnceLock;
@@ -934,7 +934,7 @@ mod tests {
         let b = read(&text, None).unwrap();
         assert_eq!(b.fixed(Function::Quit), [Bind::key(K::Escape)]);
         assert!(b.fixed(Function::Drawer).is_empty());
-        let cmd = crate::keymap::cmd_keys()[0];
+        let cmd = crate::controls::keymap::cmd_keys()[0];
         let mut input = ButtonInput::<K>::default();
         input.press(cmd);
         input.press(K::F1);

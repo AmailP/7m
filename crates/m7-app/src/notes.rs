@@ -27,8 +27,9 @@
 
 use crate::controls::driver::read_keyboard;
 use crate::controls::Function;
+use crate::controls::keymap::fixed_first;
 use crate::controls::players::players;
-use crate::keymap::{fixed_first, fixed_typed};
+use crate::panel_keys::fixed_typed;
 use crate::snapshot::Record;
 use crate::UiCapture;
 use bevy::math::{DQuat, DVec3};

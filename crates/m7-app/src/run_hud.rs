@@ -795,7 +795,7 @@ fn over_replay(replaying: bool, prompt_open: bool) -> bool {
 }
 
 /// The start's first key for the readout's hint ("Y"; `None` when it has none).
-fn start_key(keys: &crate::keymap::KeyMap) -> Option<String> {
+fn start_key(keys: &crate::controls::keymap::KeyMap) -> Option<String> {
     keys.first(crate::controls::Function::StartRun)
 }
 
@@ -1076,7 +1076,7 @@ mod tests {
     #[test]
     fn the_hint_names_the_start_key() {
         use crate::controls::Function;
-        use crate::keymap::KeyMap;
+        use crate::controls::keymap::KeyMap;
         let mut m = KeyMap::default();
         assert_eq!(start_key(&m).as_deref(), Some("Y"));
         m.clear(Function::StartRun, 0).unwrap();
