@@ -1066,6 +1066,17 @@ What a tick of the 4x4 costs by the clock is printed by three ignored tests, whi
 scripts/slot.py alone cargo test --release -p m7-app -- step_cost_ --ignored --nocapture --test-threads=1
 ```
 
+How far every car climbs from rest on sand and sandy loam, and how far she gets on the flat of the other soils, are two tables
+in `docs/design.md`. `climb_tables` (ignored) prints their figures and checks nothing; about 20 minutes of processor time:
+
+```sh
+scripts/slot.py small cargo test --release -p m7-physics --test soil climb_tables -- --ignored --nocapture
+```
+
+The tests `climb_on_dry_sand`, `climb_on_wet_sand` and `climb_on_sandy_loam` drive each car on at most two slopes of
+their soil: one that her own figures say she climbs, with 6 points or more to spare, and the first one more than 5 points over them,
+where she only makes a start. Where there is no such slope between 5 and 30 %, that run is left out.
+
 To follow one car round the lap, `one_car_traced` (ignored) drives the row `M7_LAP_CAR`
 of `loop_tests::LAPS` at the careful pace: a car by the name it is shown by, with ", lever out" or ", lever in" where
 it has a lever, and la Peperina with ", slicks" or ", road tyres" (default: la Piera). And `M7_LAP_TRACE=FROM,TO` prints it every

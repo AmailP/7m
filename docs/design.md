@@ -1565,7 +1565,7 @@ metres in ten seconds on the flat, the car's own figures agreeing (−2 to +5 %)
 Climbing from rest: the steepest grade on which the best of a driver feathering the throttle against wheelspin and
 three fixed throttles, 1st gear, gets 3 m up in 10 s. In brackets what the car's figures say: the best steady balance over slip of its driven
 wheels' traction against every wheel's motion resistance at its static loads (the same
-model's steady state, not a published figure). 30 % is the steepest tried.
+model's steady state, not a published figure). 30 % is the steepest tried. `climb_tables` prints this table and the next one.
 
 | car | dry sand | wet sand | sandy loam |
 |---|---|---|---|
