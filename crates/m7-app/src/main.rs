@@ -174,10 +174,8 @@ mod minimap;
 mod model_car;
 #[cfg(test)]
 mod model_cards_tests;
-#[cfg_attr(target_arch = "wasm32", allow(dead_code))] // (the names the export writes)
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))] // (the web build may not use all its names)
 mod model_contract;
-#[cfg(test)]
-mod model_export;
 mod model_extras;
 mod model_files;
 mod model_outline;

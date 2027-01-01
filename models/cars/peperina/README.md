@@ -16,3 +16,7 @@ She has the five-door body, whose kerb mass the physics has. The front doors' li
 The faces it is known to leave open are listed as `KNOWN` in the script. The game reads the finished file as `cars/peperina.glb`, with `peperina` on its root.
 
 `build/002-people.py` adds the driver's seat, foot and hand markers (`models/README.md`, "The driver's place") and writes what the car says to the game (the same, "What a car says to the game"); `models/build.sh peperina` runs it before the game's file is written. It also gives the mirrors nodes of their own, which touch nothing. She has no number plates.
+
+## Known misses
+
+Her body is 1.664 m wide over the arches, against the 1.634 m of her figures. Parked, her body stands 35 mm behind the middle of the place she is given. `the_cars_files_have_their_kinds_size` (`crates/m7-app/src/models.rs`) holds the two by name: take each out of its list when the model has it right.

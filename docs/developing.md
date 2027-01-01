@@ -129,7 +129,7 @@ Packages:
     a tolerance, or one of them nothing, and pass: `the_self_test_prints_the_saved_lines`,
     `the_cypress_is_drawn_as_before`, `what_each_car_draws`, `todays_shaping_is_reproduced`,
     `one_cars_marks_are_the_same_to_the_bit`, `the_lot_is_the_lot_of_today_to_the_bit`,
-    `the_files_are_the_export`, `the_controls_are_calibrated_on_la_scheggias_lock`,
+    `the_controls_are_calibrated_on_la_scheggias_lock`,
     `without_a_look_the_ground_is_as_it_was`, `a_changed_colour_is_drawn_without_a_new_start` and, of
     `m7-scene`, `without_rules_the_trees_are_those_of_before`; and
     `old_jobs_are_forgotten`, which needs a Mac's graphics unit and is not compiled there. A new
@@ -1475,20 +1475,18 @@ it without them:
   driven car's contact box is as wide as its mirrors ([the contact outline](#the-contact-outline)).
   The start line gives the box's size, and names a wing without a mark, which touches nothing.
 
-The builders make them in one mesh with the body, so the export takes them out by a rule:
-each connected piece of the body that lies wholly in a box given for that part is the
-part's. The boxes are in `model_export::attachments`, and a test holds the triangles that
-each must find. What the models have:
+What the models have:
 
 | Model | Attachments |
 |---|---|
-| la Piera parked, built in code | `mirror_l`, two wipers (from her file: `mirror_l`, `plate_rear`) |
-| la Paciosa parked | two mirrors (from her file, which has the one she has: `mirror_l`, `plate_front`, `plate_rear`) |
-| la Codamozza, il Camoscio | two mirrors, two wipers, `wiper_rear`, `tailpipe` (il Camoscio's file: two mirrors, two plates, four mudflaps; la Codamozza's: two mirrors) |
-| la Peperina parked | two mirrors, `wiper_front`, `wiper_rear`, `tailpipe` (from her file: the two mirrors) |
-| minibus | two mirrors, two plates (il Bus parked, built in code, has none) |
+| la Piera | `mirror_l`, `plate_rear` |
+| la Paciosa | `mirror_l`, `plate_front`, `plate_rear` |
+| il Camoscio | two mirrors, two plates, four mudflaps |
+| la Codamozza | two mirrors |
+| la Peperina | two mirrors |
+| minibus | two mirrors, two plates (il Bus has none) |
 | la Scheggia | `tailpipe`, its exhaust along the side (its hoop is in the `body`) |
-| la Lepre | none (from her file: `mirror_l`) |
+| la Lepre | `mirror_l` |
 | la Scatoletta, la Zeppa | two mirrors, from their files |
 
 | Material | What it is |
@@ -1612,8 +1610,7 @@ a tried model with the same `--models`. `--selftest` reads the game's own model 
 start does (its `models:` line, near the end), and drives with their outlines, whatever `--models`
 or `M7_MODELS` says; a package whose files are refused fails it. The
 colliders and the wheels' places come from the kind's figures (`vehicle_kinds::spec`), not from the file.
-The code is `crates/m7-app/src/models.rs`; the names are `model_contract.rs`'s, which the export
-uses too.
+The code is `crates/m7-app/src/models.rs`; the names are `model_contract.rs`'s.
 
 The files are read once at the start, a line each with the triangles and the time taken. A
 `.glb` in `DIR/parked` that is not a kind's name (`salon.glb`, `Paciosa.glb`) or in
@@ -1638,10 +1635,10 @@ These are the checks of a parked kind's own file, one with the six parts and its
 | wheel origins within 5 mm of the kind's wheel centres | `wheel_fl at x 1.360, the kind's is 1.375` |
 | length, height and width within 2 cm of the kind's (without the attachments that give way, with what lies on its surface, a trim part or a number plate; for a file of il Camoscio or la Peperina with its mirrors in the `body`, the width below them) | `length 4.358, the kind's is 4.270` |
 | on the ground within 1 cm; its middle within 2.5 cm along and 5 mm across of the origin | `stands 0.030 m from the ground` |
-| triangles within the kind's budget: 3000 for la Piera, 1500 for the others, and la Peperina's wheels on top of its 1500 | `1602 triangles, the kind's budget is 1500` |
+| triangles within the kind's budget: 3000 for la Piera, 1500 for the others, and la Peperina's wheels on top of its 1500 | `1596 triangles, the kind's budget is 1500` |
 
 Places in the messages are in the game's axes (x forward, y up, z right). The limits of size
-and place on the ground are the regression bands of the models built in code
+and place on the ground are regression bands set round the first models
 (`vehicles::size_faults`), not tolerances from a source; the 5 mm of the wheels is an
 assumption (`models::WHEEL_OFF`).
 
@@ -1683,16 +1680,15 @@ cabin**: that, the steering wheel, needles, lever, lamps, wings, rear axle, came
 underside of la Piera's roof are the driven car's. That is for the triangles: the lot
 parks some 56 cars, and `low` draws each with its real body.
 
-The wheels keep their places and are stood upright and straight, as those of the kinds
-built in code are, though the file's nodes carry the driven car's camber and toe: a choice,
+The wheels keep their places and are stood upright and straight, as those of the first
+parked models were, though the file's nodes carry the driven car's camber and toe: a choice,
 as is its limit of 5 degrees (`models::UPRIGHT`; the cars have 3 at most), past which a node
 counts as turned on purpose and stays as it is.
 
 The colour and the opacity of `glass` in a file are the driven car's see-through glass, as it is
 drawn with the body solid. In the see-through body modes it is fainter, by a share the game has or
 as `m7_see_through` on the material says. All the glass of a file is of one kind. Parked, glass is
-drawn solid in the game's one parked glass colour (`vehicles::GLASS`; `LOW_GLASS` on `low`), the
-same for a kind from code or from a file.
+drawn solid in the game's one parked glass colour (`vehicles::GLASS`; `LOW_GLASS` on `low`).
 
 Driven, glass is drawn from the front of its faces only (la Scheggia's from both), so the
 game's own panes, single sheets facing out, are clear from inside. A pane in a file may be
@@ -1707,8 +1703,8 @@ faces are drawn: solid glass hides its own inner ones.
 A sheet of glass that stands off the body over its opening (il Camoscio's, 8 to 20 mm) lets the sun
 through the step when the car is parked: lines of light in its shadow. So a parked car taken from a
 full file gets a rim on such a sheet, 20 mm inwards from each edge that the glass does not share
-with the body (`models::rim`; the depth is an assumption, twice the largest step of the models built
-in code). It is 48 triangles on il Camoscio and none on the others. Closed panes need none, and of
+with the body (`models::rim`; the depth is an assumption, twice the largest step of the first
+models). It is 48 triangles on il Camoscio and none on the others. Closed panes need none, and of
 two sheets back to back the one that faces out gets it. With it the lines are closed; one faint
 speck of a few pixels remains in la Piera's shadow, its cause not found.
 
@@ -1733,7 +1729,7 @@ than 1,500 triangles as `paciosa`, `bus`, `lepre`, `codamozza` or `camoscio`,
 
 With a car over its budget one more line gives the bill of the lot: the triangles of its
 parked cars with these models and with the game's own, beside the room the lot had on `low`
-(18,575 of 400,000 on 25 December 2026, `models::LOT_ROOM`; `WARNING` when they pass it). A run without
+(18,079 of 400,000 on 31 December 2026, `models::LOT_ROOM`; `WARNING` when they pass it). A run without
 `--models` does not print it.
 
 A `piera` file put in `parked/piera.glb` without its `roof_fabric` is drawn with an open
@@ -1933,8 +1929,8 @@ The models are built from their sources in `models/`: one file for each car the 
 its folder (`assets/cars/CAR/CAR.glb`), from which its kind is parked too, and one for each vehicle
 that is only parked, in its folder too (`assets/cars/bus/bus.glb`). All are in git and read with their
 folders at the start; only the figures in the seats are compiled into the game
-(`crates/m7-app/src/model_files.rs`). The van's file is still the model once built in code
-(`vehicles/in_code.rs`, of the tests), and a test holds it to that.
+(`crates/m7-app/src/model_files.rs`). The van's file was once written from code
+that is gone: the file is its only source.
 
 Every run draws every vehicle from them, on the desktop and in the browser, read and
 checked at the start by the same code as a folder's (`--models DIR`, above); a run's lines

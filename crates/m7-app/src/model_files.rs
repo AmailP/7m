@@ -6,7 +6,7 @@
 //! (`models::install`), read by the code that reads a folder's.
 //!
 //! They are the cars as modelled, built from their sources in `models/` (`models/README.md`).
-//! The van's is still the model once built in code, and a test holds it to that.
+//! The van's was once built in code: its file is its only source.
 //! `packaging/models.txt` lists the checksums.
 
 use crate::cars::CarKind;
@@ -81,242 +81,33 @@ pub fn from_args(args: &[String]) -> Option<Result<(), String>> {
     Some(run())
 }
 
+/// A driven car's file as a scene that a test may edit.
+#[cfg(test)]
+pub(crate) fn driven_scene(kind: CarKind) -> crate::glb::Scene {
+    crate::glb::read(car(kind))
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
     use crate::glb;
-    use crate::model_contract as contract;
-    use crate::model_export::{driven_scene, parked_scene};
-    use crate::models::{built_in, read};
-    use crate::vehicle_kinds::PALETTE;
+    use crate::models::built_in;
     use crate::vehicles;
     use serde_json::Value;
-    use std::collections::HashSet;
 
     /// The file of a kind that is only parked.
     fn parked(kind: VehicleKind) -> Option<&'static [u8]> {
         Some(&kind.folder().model.as_ref()?.1)
     }
 
-    /// Every model as the export writes it: its name under a models folder
-    /// and its scene.
-    fn all() -> Vec<(String, glb::Scene)> {
-        let cars = CarKind::ALL.into_iter().map(|k| (format!("cars/{}.glb", k.key()), driven_scene(k)));
-        let kinds =
-            VehicleKind::ALL.map(|k| (format!("parked/{}.glb", k.name()), parked_scene(k, 0)));
+    /// The models of the cars and of what is only parked: each one's key and its scene.
+    fn all() -> Vec<(&'static str, glb::Scene)> {
+        let cars = CarKind::ALL.into_iter().map(|k| (k.key(), driven_scene(k)));
+        let kinds = VehicleKind::ALL.into_iter().filter_map(|k| Some((k.name(), glb::read(parked(k)?))));
         cars.chain(kinds).collect()
     }
 
-    /// The files here that are still the model built in code: the van's.
-    const FROM_CODE: [VehicleKind; 1] = [VehicleKind::Bus];
-
-    /// The files of `FROM_CODE` are the models built in code, as the export writes them now: the same to the
-    /// bit where they were made (macOS on ARM), but for what the card writes into the kept file (`model_cards_tests`). Elsewhere the system's maths library may round
-    /// the last digit of a sine another way, so there the same model, a rounding apart, is asked
-    /// for (`alike`).
-    #[test]
-    fn the_files_are_the_export() {
-        let _lock = crate::cars::SUNROOF_TEST_LOCK
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        let made_here = cfg!(all(target_os = "macos", target_arch = "aarch64"));
-        let mut old = Vec::new();
-        for kind in FROM_CODE {
-            let name = format!("parked/{}.glb", kind.name());
-            let here = parked(kind).expect("a kind built in code has its own file");
-            let fresh = glb::write(&parked_scene(kind, 0));
-            if apart(here) != apart(&fresh) && (made_here || !alike(&name, here, &fresh)) {
-                old.push(name);
-            }
-        }
-        assert!(
-            old.is_empty(),
-            "not what the export writes now: {old:?} (the van's body in \
-             vehicles/in_code.rs is held by its hash: it is not edited)"
-        );
-    }
-
-    /// A file's text without what the card writes into it, and its numbers.
-    fn apart(file: &[u8]) -> (Value, &[u8]) {
-        let length = u32::from_le_bytes(file[12..16].try_into().unwrap()) as usize;
-        let (text, numbers) = file[20..].split_at(length);
-        let mut text: Value = serde_json::from_slice(text).unwrap();
-        let asset = text["asset"].as_object_mut().unwrap();
-        asset.remove("copyright");
-        asset.remove("extras");
-        (text, numbers)
-    }
-
-    /// The same model, a rounding apart. Compared, in the files' order:
-    /// - the root's custom properties, and of each node its name, place (0.01 mm), turn
-    ///   (0.001 rad), custom properties and camera (field of view, aspect, near plane);
-    /// - of each triangle its corners (0.01 mm), normals, colours (the corner's own, and with
-    ///   the material's) and material: its name, its kind (which share of the paint, glass or
-    ///   fixed), colour, roughness, and whether it is blended and two-sided.
-    ///
-    /// Numbers without a figure here are within 0.00001, normals within 0.001. Not compared:
-    /// materials that no triangle has, and names of meshes and cameras, which nothing reads.
-    fn alike(name: &str, a: &[u8], b: &[u8]) -> bool {
-        let contract = (CarKind::ALL.iter())
-            .find(|k| name == format!("cars/{}.glb", k.key()))
-            .map(|k| contract::driven(*k))
-            .or_else(|| {
-                let mut kinds = VehicleKind::ALL.iter();
-                let kind = kinds.find(|k| name == format!("parked/{}.glb", k.name()))?;
-                Some(contract::parked(*kind))
-            })
-            .unwrap();
-        let of = |bytes: &[u8]| {
-            let f = read(name, bytes, &contract).unwrap_or_else(|e| panic!("{e}"));
-            (f, gltf::Gltf::from_slice(bytes).unwrap())
-        };
-        let ((a, a_doc), (b, b_doc)) = (of(a), of(b));
-        let near = |a: &[f32], b: &[f32], off: f32| {
-            a.len() == b.len() && a.iter().zip(b).all(|(x, y)| (x - y).abs() <= off)
-        };
-        let material = |i: usize, j: usize| {
-            let (x, y) = (&a.materials[i], &b.materials[j]);
-            let file = |d: &gltf::Gltf, i: usize| {
-                let m = d.materials().nth(i).unwrap();
-                let name = m.name().unwrap_or_default().to_string();
-                (name, m.alpha_mode(), m.double_sided())
-            };
-            x.is == y.is
-                && near(&x.colour, &y.colour, 1e-5)
-                && near(&[x.roughness], &[y.roughness], 1e-5)
-                && file(&a_doc, i) == file(&b_doc, j)
-                && same_data(&x.extras, &y.extras)
-        };
-        let camera = |d: &gltf::Gltf, node: &str| -> Option<Vec<f32>> {
-            let n = d.nodes().find(|n| n.name() == Some(node))?;
-            Some(match n.camera()?.projection() {
-                gltf::camera::Projection::Perspective(p) => {
-                    vec![p.yfov(), p.aspect_ratio().unwrap_or(0.0), p.znear()]
-                }
-                gltf::camera::Projection::Orthographic(_) => Vec::new(),
-            })
-        };
-        let same_camera = |node: &str| match (camera(&a_doc, node), camera(&b_doc, node)) {
-            (Some(x), Some(y)) => near(&x, &y, 1e-5),
-            (x, y) => x == y,
-        };
-        a.nodes.len() == b.nodes.len()
-            && same_data(&a.extras, &b.extras)
-            && a.nodes.iter().zip(&b.nodes).all(|(x, y)| {
-                let (p, q) = (&x.mesh, &y.mesh);
-                // (Few pairs of materials, many triangles.)
-                let pairs: HashSet<_> = p.material.iter().zip(&q.material).collect();
-                x.name == y.name
-                    && x.at.translation.distance(y.at.translation) <= 1e-5
-                    && x.at.rotation.angle_between(y.at.rotation) <= 1e-3
-                    && same_data(&x.extras, &y.extras)
-                    && same_camera(&x.name)
-                    && near(p.pos.as_flattened(), q.pos.as_flattened(), 1e-5)
-                    && near(p.nor.as_flattened(), q.nor.as_flattened(), 1e-3)
-                    && near(p.col.as_flattened(), q.col.as_flattened(), 1e-5)
-                    && near(p.own.as_flattened(), q.own.as_flattened(), 1e-5)
-                    && p.material.len() == q.material.len()
-                    && pairs.into_iter().all(|(i, j)| material(*i, *j))
-            })
-    }
-
-    /// The same custom properties, their numbers within 0.00001.
-    fn same_data(a: &Option<Value>, b: &Option<Value>) -> bool {
-        fn same(a: &Value, b: &Value) -> bool {
-            match (a, b) {
-                (Value::Number(x), Value::Number(y)) => {
-                    let of = |n: &serde_json::Number| n.as_f64().unwrap();
-                    (of(x) - of(y)).abs() <= 1e-5
-                }
-                (Value::Array(x), Value::Array(y)) => {
-                    x.len() == y.len() && x.iter().zip(y).all(|(x, y)| same(x, y))
-                }
-                (Value::Object(x), Value::Object(y)) => {
-                    let has = |k: &String, x: &Value| y.get(k).is_some_and(|y| same(x, y));
-                    x.len() == y.len() && x.iter().all(|(k, x)| has(k, x))
-                }
-                _ => a == b,
-            }
-        }
-        match (a, b) {
-            (Some(a), Some(b)) => same(a, b),
-            _ => a == b,
-        }
-    }
-
-    /// The looser comparison takes a rounding and nothing more.
-    #[test]
-    fn alike_is_a_rounding() {
-        let _lock = crate::cars::SUNROOF_TEST_LOCK
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        type Edit = fn(&mut glb::Scene);
-        let bus = |edit: Edit| {
-            let mut s = parked_scene(VehicleKind::Bus, 0);
-            edit(&mut s);
-            glb::write(&s)
-        };
-        let here = bus(|_| ());
-        let rounded = bus(|s| s.meshes[0].primitives[0].pos[0][1] += 2e-6);
-        assert!(alike("parked/bus.glb", &here, &rounded));
-        /// The first material of the van's body that is a colour of its own.
-        fn fixed(s: &glb::Scene) -> usize {
-            let is = |p: &glb::Primitive| contract::material(&s.materials[p.material].name);
-            let mut all = s.meshes[0].primitives.iter();
-            let one = all.find(|p| is(p) == Ok(contract::MaterialIs::Fixed));
-            one.unwrap().material
-        }
-        let edits: [(&str, Edit); 5] = [
-            ("a corner 1 mm off", |s| {
-                s.meshes[0].primitives[0].pos[0][1] += 1e-3
-            }),
-            ("a fixed colour made paint, the same colour", |s| {
-                let from = fixed(s);
-                let m = &s.materials[from];
-                let paint = glb::Material {
-                    name: "paint_099".into(),
-                    ..m.clone()
-                };
-                s.materials.push(paint);
-                let new = s.materials.len() - 1;
-                let mut all = s.meshes[0].primitives.iter_mut();
-                all.find(|p| p.material == from).unwrap().material = new;
-            }),
-            ("another roughness", |s| {
-                let i = fixed(s);
-                s.materials[i].roughness += 0.01;
-            }),
-            ("a renamed material", |s| {
-                let i = fixed(s);
-                s.materials[i].name = "c_123456".into();
-            }),
-            ("a node with data of its own", |s| {
-                let i = s.nodes.iter().position(|n| n.name == "body").unwrap();
-                s.nodes[i].extras = Some(serde_json::json!({ "a": 1 }));
-            }),
-        ];
-        for (what, edit) in edits {
-            assert!(!alike("parked/bus.glb", &here, &bus(edit)), "{what}");
-        }
-
-        let paciosa = |edit: Edit| {
-            let mut s = driven_scene(CarKind::Paciosa);
-            edit(&mut s);
-            glb::write(&s)
-        };
-        let (name, here) = ("cars/paciosa.glb", paciosa(|_| ()));
-        assert!(alike(name, &here, &here));
-        let wider = paciosa(|s| s.cameras[0].yfov += 0.01);
-        assert!(!alike(name, &here, &wider), "another field of view");
-        let data = paciosa(|s| {
-            let root = s.nodes.iter_mut().find(|n| n.parent.is_none()).unwrap();
-            let map = root.extras.as_mut().unwrap().as_object_mut().unwrap();
-            map.insert("more".into(), true.into());
-        });
-        assert!(!alike(name, &here, &data), "the root's data");
-    }
-
-    /// Every number of the 13 models, written and read as the game reads it,
+    /// Every number of the models, written and read as the game reads it,
     /// has the bits of the f32 it was written from: the places, turns, colours, cameras and
     /// properties, which are text in the file (`glb`'s shortest), and the corners, which are
     /// not. So nothing moves by being written.
@@ -399,7 +190,7 @@ pub(crate) mod tests {
             files += 1;
         }
         println!("{files} files, {count} numbers");
-        assert_eq!(files, 24);
+        assert_eq!(files, CarKind::ALL.len() + 1, "every car, and the van");
     }
 
     /// `packaging/models.txt` lists every built-in file with its checksum.
@@ -448,8 +239,7 @@ pub(crate) mod tests {
         );
     }
 
-    /// Read as a run reads them, they are every kind and every car; a kind still built in
-    /// code draws what the code builds.
+    /// Read as a run reads them, they are every kind and every car.
     #[test]
     fn built_in_files_are_every_model() {
         let _lock = crate::cars::SUNROOF_TEST_LOCK
@@ -462,10 +252,6 @@ pub(crate) mod tests {
         let mut over = Vec::new();
         for k in VehicleKind::ALL {
             let a = files.vehicle(k, 0, true).unwrap_or_else(|| panic!("{k:?}"));
-            if FROM_CODE.contains(&k) {
-                let b = vehicles::assemble_with(None, k, 0, true);
-                assert_eq!(a.triangles(), b.triangles(), "{k:?} {}", PALETTE[0].0);
-            }
             if a.triangles() > vehicles::budget(k) {
                 over.push((k, a.triangles()));
             }
@@ -475,17 +261,6 @@ pub(crate) mod tests {
         // held here so that it does not grow and no other joins it.
         let kinds: Vec<VehicleKind> = over.iter().map(|o| o.0).collect();
         assert_eq!(kinds, [VehicleKind::Piera], "over their budget: {over:?}");
-        // The lot on `low` draws its parked cars with these models: what they cost over the
-        // ones built in code fits the room the lot had with those, on 19 December 2026 (the tests of
-        // the lot's budget count the cars built in code).
-        let (_, now) = crate::models::lot_triangles(&files);
-        let lot = crate::layout::Layout::parking_lot().parked;
-        let in_code = lot.iter().map(|p| vehicles::assemble_with(None, p.kind, p.colour, true).triangles());
-        let more = now.saturating_sub(in_code.sum());
-        assert!(
-            more <= 23_175,
-            "the lot's parked cars: {more} more"
-        );
         for (_, tris) in over {
             assert!(tris <= 3486, "{tris}");
         }
@@ -535,10 +310,10 @@ pub(crate) mod tests {
             let key = k.key();
             (format!("models/cars/{key}"), format!("assets/cars/{key}/{key}.glb"))
         });
+        // (The van's file is its own source.)
         let kinds = VehicleKind::ALL
             .into_iter()
-            .filter(|k| !FROM_CODE.contains(k));
-        let kinds = kinds.filter(|k| parked(*k).is_some());
+            .filter(|k| *k != VehicleKind::Bus && parked(*k).is_some());
         let kinds = kinds.map(|k| {
             let name = k.name();
             (format!("models/cars/{name}"), format!("assets/cars/{name}/{name}.glb"))

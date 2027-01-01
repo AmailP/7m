@@ -26,3 +26,16 @@ blender -b --python-exit-code 1 $T/roof.blend --python $K/build/005-game-export.
 `build/006-people.py` adds the driver's seat, foot and hand markers (`models/README.md`, "The driver's place") and writes what the car says to the game (the same, "What a car says to the game"); `models/build.sh piera` runs it before the game's file is written. It also gives the mirror and the rear number plate nodes of their own, which touch nothing; the front bumper's blade is of the body.
 
 `build/007-roof.py` makes the cloth roof as it opens, from the closed cloth of `001`: `roof_cloth`, the panel with a stiff bar along its front edge and three folds, with a shape key at each of the four places where the front edge takes a row of the panel with it, one where the bar has its full thickness and one at the end, and `roof_lining`, its underside on the way. The folds right back are three pillows 69 mm high, by eye; `roof_folded`, the poster's pleats and rolls of `002`, stays out of the game's file. It says when each part is there and how the daylight falls in (`say_shown`, `say_opens`).
+
+## Known misses
+
+Measured on 31 December 2026 on the body without lamps, bumpers and mirror. Length, wheelbase and height are right to 2 mm, the width to 4 mm. The outline differs from the figures read off two dimension drawings at these places. Both drawings bear it out, except at the rear window, where they are 65 mm apart and her file lies between them:
+
+| Place | Her file |
+|---|---|
+| front lid | up to 19 mm high |
+| windscreen, rear window | 21 and 24 mm low |
+| engine lid, and its lower edge | 33 and 38 mm high |
+| corners of the nose, seen from above | 30 mm wide a side |
+| behind the front lamps, seen from above | 20 mm narrow a side |
+| corners of the tail, seen from above | 80 to 110 mm wide a side against the body's line in the first drawing (the older figures are too wide there themselves), and the tail 20 mm long |

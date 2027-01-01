@@ -54,13 +54,14 @@ those cars' tests, first and follow them; "A car's folder" in `docs/developing.m
      links, the strain-coloured frame and the contact shadow, from the physics. How the links look
      where they are not all alike (`m7_links`) is in the model file, and so is a roof that opens:
      its parts, when each is there (`m7_shown`), the cloth's shapes on its way (shape keys) and the
-     opening the daylight falls through (`m7_opens`); `opening_roof.rs` moves what is there. For the
-     tests alone, `vehicles/in_code.rs` holds the builders of the bodies once made in code, whose
-     meshes are asserted bit-identical by hash tests: their rows are not edited.
+     opening the daylight falls through (`m7_opens`); `opening_roof.rs` moves what is there. The tests
+     read the same files: what they ask of a car's shape is asked of her file (`vehicles/shape_tests.rs`).
    - A car that is parked too says so in `parked:` of its `car.ron`: its size, how often it stands at
      the roadside and in the lot, in which colours, and which stands there instead where it does not
      fit. A vehicle that is only parked is a folder whose `car.ron` has no `physics:`
      (`assets/cars/bus/car.ron`), with what it weighs and how it stands in `standing`; a car's comes from its physics.
+     The van's file, `assets/cars/bus/bus.glb`, is its only source: a change to it is made in the file itself
+     (`models/cars/bus/README.md`).
 5. **Game side**: `game:` in the same `car.ron` (`crates/m7-app/src/cars/game.rs`): name and place among the cars, engine
    names, cameras, speedometer, engine voice, drawer rows it adds, hides or gives another range, its options
    (with their flags, help lines and keys in `car.json`), paints of its own (`own_colours`), its built-in setups, the self-test's drives and what

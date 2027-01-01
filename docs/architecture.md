@@ -266,7 +266,7 @@ flowchart TB
         v1["world · road_view · scenery_view<br/>rails_view (guard rails as bent)<br/>pushed_view (parked cars moved)<br/>structures_view · junction_view<br/>training/circuit/yard/course views · sky<br/>dusk (the night over the day's light)<br/>engine_fixes (three faults of the engine's<br/>drawing, mended from outside)"]
         v3["stream: 256 m chunks on<br/>worker threads, far field<br/>place (a chunk cut in bricks,<br/>near and mid detail)<br/>brick_pictures (a region's pictures,<br/>near and from far)<br/>choice · sight (what each view shows<br/>and what casts in it)<br/>origin · view_place · meshes"]
         v4["car_view · vehicles · parking_view<br/>lamps (the cars' lights, said by the<br/>model files; assets/beams, lamps.json)<br/>lamp_supply (what feeds them: the engine<br/>is read, nothing goes back to it)<br/>opening_roof (moves the roof that a model<br/>file has, and its daylight)"]
-        v6["model_export · glb · models<br/>model_contract · model_car<br/>model_extras (what a file says<br/>beside its shapes)<br/>(car models as GLB files, written<br/>by --export-models, read by --models)<br/>model_files (the cars' from their<br/>folders; people, compiled in)<br/>overrides · tree_models (the trees' models<br/>of a set of bricks)<br/>area_look (the ground's colours by<br/>area, of the same files)<br/>region_trees (which trees grow where,<br/>of the same files, for the join)<br/>region_ground (which ground is of what<br/>kind, of the same files, for the join)<br/>figure · figure_contract<br/>(the people in the cars: read,<br/>checked and seated)<br/>landmark_models · placed (a landmark's<br/>parts at their places)"]
+        v6["glb · models<br/>model_contract · model_car<br/>model_extras (what a file says<br/>beside its shapes)<br/>(car models as GLB files, written<br/>by --export-models, read by --models)<br/>model_files (the cars' from their<br/>folders; people, compiled in)<br/>overrides · tree_models (the trees' models<br/>of a set of bricks)<br/>area_look (the ground's colours by<br/>area, of the same files)<br/>region_trees (which trees grow where,<br/>of the same files, for the join)<br/>region_ground (which ground is of what<br/>kind, of the same files, for the join)<br/>figure · figure_contract<br/>(the people in the cars: read,<br/>checked and seated)<br/>landmark_models · placed (a landmark's<br/>parts at their places)"]
         v5["course_map (its camera, course and notes)<br/>hud · instruments · dash · minimap · help<br/>drawer (gamepad_page) · effects<br/>camera · views<br/>course_run · run_hud · name_prompt<br/>ghost (the best run, recorded and raced)<br/>start_arrow (the run HUD, its start<br/>and the way to it)<br/>try_card (the Try this card,<br/>on qr::card_frame)<br/>records_pane · road_board<br/>(the challenges and their halls of fame)<br/>esc (one Esc stack, the quit card,<br/>a card's own pause)"]
     end
 
@@ -435,8 +435,7 @@ Points that hold the design together:
   are set for the driver alone.
 - **Car models leave the game as files.** `7m --export-models` (and `--export-car`)
   writes the game's own files, byte for byte, for Blender (`model_files`). `glb` holds the one
-  step between the game's axes and glTF's (`glb::axes`); `model_export` writes the bodies once
-  built in code, for the tests. The names are a contract with whoever edits the files, listed in
+  step between the game's axes and glTF's (`glb::axes`). The names are a contract with whoever edits the files, listed in
   [developing.md](developing.md#car-models-as-glb-files); `model_contract` is the one table of
   them.
 - **Every run draws the cars from their files.** `models` reads the game's own files once
@@ -454,8 +453,8 @@ Points that hold the design together:
   in the browser too, where there are no folders and no threads and they are read one after
   another. They are built from the cars' sources in `models/` by `models/build.sh`, and each
   car's `built.txt` ties the file to the scripts it came from; a parked kind that is a car of
-  the game's has no file of its own and is taken from its car's. Only the van's file is still
-  written from its builder.
+  the game's has no file of its own and is taken from its car's. The van's file is
+  its own source.
 - **The Blender cars' sources stand beside the game.** `models/` holds the scripts that build the
   cars in Blender, their starting files and the steps they share; what they make goes to
   `target/models/`, each file and its root node named by the car's key, as the reader asks. The
@@ -535,7 +534,7 @@ Points that hold the design together:
   (`car_view::hide_heads`), view by view.
 - **What stands on a body is apart from it.** Mirrors, wipers, aerials, tailpipes, racks, a
   roll-over hoop and what a trim adds (`trim_`) are nodes of their own
-  (`model_contract::ATTACHMENTS`), split from the builders' one mesh by the export. The
+  (`model_contract::ATTACHMENTS`), each apart in the file. The
   readers join them to the body to draw it and leave what gives way out of its size; a
   trim's parts are measured with it.
 - **So can a driven car.** `DIR/cars/CAR.glb` is read and checked at the same time, against
@@ -923,8 +922,8 @@ the same flag. Builds without the real sky (web, iPad, hole checks) see `sky::su
 7. **A few very large files.** Over 3 500 lines: `road_view.rs`, `scenery_view.rs`, `course_run.rs`,
    `model_car.rs`, `globe.rs`, `world.rs` (the lot's picture), `terrain.rs` and `ground.rs` in
    `m7-scene`, and `car.rs` in the physics.
-   (`vehicles.rs`, once about 7 500 lines, is small since the bodies come from files; its old
-   builders are `vehicles/in_code.rs`, built for the tests alone.)
+   (`vehicles.rs`, once about 7 500 lines, is small since the bodies come from files, for the
+   game and for the tests.)
 
 ### How the review was made
 

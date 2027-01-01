@@ -2995,7 +2995,7 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   (`circuit_mesh_size` prints the current figures; the lap before drew 389 000 and
   46 000); on `low` the ground as the physics has it and no bushes. The lot's whole
   world as spawned (every mesh entity once) is about 950 000 triangles on `medium` and
-  `high` and 376 825 on `low` with the parked cars' real bodies (`lot_scene_triangles`, an upper
+  `high` and 381 921 on `low` (31 December 2026) with the parked cars' real bodies (`lot_scene_triangles`, an upper
   bound on one view's main pass, every mesh once, where the bench counts what one frame
   draws, 379.6 k at its worst; `low`, the budget's preset, is held under its 400 000
   target).
@@ -3037,8 +3037,8 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   polyline; `ground_is_continuous`): the ground itself has no step, a facet lies a
   centimetre off. No test drives the lap on a full throttle as a player might. The
   scripted drivers' paces are choices, and their times are regression
-  bands, not what a car can do. The `low` preset's lot draws 376 825 triangles with
-  the parked cars' real bodies, 23 175 under its 400 000 target.
+  bands, not what a car can do. The `low` preset's lot draws 381 921 triangles with
+  the parked cars' real bodies, 18 079 under its 400 000 target.
 
 ### La Paciosa as drawn
 
@@ -3433,7 +3433,7 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   file's material `glass` (about a fifth opaque, by eye).
 - The contact outline (`contact::CarShape`) is measured from the minibus's file. The physics'
   `skin` points (the outer skin's points for the body's own contact) are measured from the
-  minibus's body in code (`vehicles::build_driven_berta`), not from the file, by the method of the
+  minibus's first body, which was built in code, not from the file, by the method of the
   other cars' (see the body contact notes): eight pairs, three of them on the centreline; the
   skin stands at most 3.9 cm past the contact points and tyres (it was 18.2 cm). If the mesh
   changes they are to be measured again (`skin_points_at_their_measured_places` holds the
@@ -6171,8 +6171,8 @@ does in the bakes for scene pack 6, which a test counts.)
   `car.ron` (`vehicle_kinds::spec`), from which the collider, `axles` and slot length are derived, and to which
   its model is held; `--show-vehicle
   KIND[,COLOUR[,body]]` stands one beside the car in the lot. Il Camoscio
-  (`camoscio`) has the size of his dimension sheet; his body built in code, which the tests
-  keep (`hatch_loft`, `hatch_face_lamps`), was fitted by measurement to a four-view drawing
+  (`camoscio`) has the size of his dimension sheet; his first body
+  was fitted by measurement to a four-view drawing
   of the later series (wheelbase and tracks from the sheet): 2.17 m wheelbase, 1.254 / 1.258 m tracks,
   145/80 R13 tyres, 0.18 m under the body. La Peperina (`peperina`) is a
   five-door supermini of about 2000 in club racing trim, on the road car's published
@@ -6182,9 +6182,8 @@ does in the bakes for scene pack 6, which a test counts.)
   database gives 3.823 m, 1.397 m and 1.434 / 1.378 m (the physics uses those); length and
   tracks are within 6 mm, and the 77 mm lower roof is the race stance, 40 mm lowered on
   wheels about 30 mm smaller. The view gives white 13-inch wheels in slicks (0.50 m) close
-  under the arches, the lamps round the nose's corners as bands of the loft. Its
-  windscreen and door windows are left open on a bare cabin with a roll cage and one
-  seat, and each paint is a two-tone livery (`peperina_livery`) with plain white panels. It is
+  under the arches. Her file, the driven car's, has a cabin of its own and one livery; its body is 1.664 m
+  wide over the arches, 3 cm more than her figure (`models/cars/peperina/README.md`). It is
   a racing car: `--show-vehicle` shows it, but its file gives it no share of
   the roadside.
 - *Never.* Within 12 m of a junction node (a road's end on another road's formation);
@@ -6206,7 +6205,7 @@ does in the bakes for scene pack 6, which a test counts.)
   range 350 m like the props (x0.7 on `medium`). On `low` each vehicle is its body with its
   glass, opaque and dark (`vehicles::LOW_GLASS`), in the buildings' group instead
   (`parking_view::append_low`), drawn to that group's range: no draw call of its own, about
-  1 400 triangles a car (the lot's 56: 78 363, an average over its kinds) (two boxes, 24 triangles, until 2026-12-19; flat lighting on `low`
+  1 490 triangles a car (the lot's 56: 83 499, an average over its kinds) (two boxes, 24 triangles, until 2026-12-19; flat lighting on `low`
   makes the paint's and the glass's own materials add nothing there).
 - *Contact.* `Layout::road_scene` adds a `vehicle_kinds::obstacle` per vehicle (the box of its
   footprint at its heading, `Shape::Turned`, `ObstacleKind::ParkedCar`) to the scene's obstacle set, which like the

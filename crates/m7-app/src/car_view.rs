@@ -1866,7 +1866,7 @@ mod tests {
                 .lock()
                 .unwrap_or_else(|e| e.into_inner());
             let was = crate::cars::piera_colour();
-            crate::cars::set_piera_paint((was + 1) % crate::vehicles::CLASSIC_COLOURS);
+            crate::cars::set_piera_paint((was + 1) % crate::vehicle_kinds::CLASSIC_COLOURS);
             app.update();
             app.update();
             assert_eq!(count(&mut app), (4, 0, 1, 1, 1));

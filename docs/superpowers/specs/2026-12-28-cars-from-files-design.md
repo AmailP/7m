@@ -182,8 +182,9 @@ About 1 figure in 8 (466) is long, as `0.6668850000000001` is: the last digit is
   each is for with `list_setups`.
 - **The names' test knows words.** It splits `CarKind::BigTruck` and `big_truck` into words and compares each with the folders' names
   and labels, outside comments and tests.
-- **The bodies once built in code stay as code of the tests** (`vehicles/in_code.rs`), for the hash tests hold the van's file and
-  the outlines to them.
+- **The bodies once built in code are gone, from the tests too** (31 December 2026; until then the tests kept them, to hold the
+  van's file and the outlines to them). The outlines are measured on the files, and what a test asks of a car's shape is asked of
+  her file. The van's file, `assets/cars/bus/bus.glb`, is its only source.
 
 ## The stages
 

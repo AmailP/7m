@@ -1,6 +1,6 @@
 //! Writing models as GLB (glTF 2.0 binary): nodes, triangle meshes with a normal per
 //! corner, plain materials and perspective cameras; no images, textures or extensions.
-//! For the tests, which write models to read them back; `model_export` describes the cars with it.
+//! For the tests, which write models to read them back.
 //! A [`Scene`] is in glTF's frame already (`axes`).
 
 use super::axes;

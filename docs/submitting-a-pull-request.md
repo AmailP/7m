@@ -92,7 +92,7 @@ cargo test --release --config profile.release.package.m7-app.codegen-units=16 -p
     road_setup_beats_default_on_the_road the_self_test_prints_the_saved_lines \
     the_cypress_is_drawn_as_before what_each_car_draws todays_shaping_is_reproduced \
     one_cars_marks_are_the_same_to_the_bit the_lot_is_the_lot_of_today_to_the_bit \
-    the_files_are_the_export the_controls_are_calibrated_on_la_scheggias_lock old_jobs_are_forgotten \
+    the_controls_are_calibrated_on_la_scheggias_lock old_jobs_are_forgotten \
     without_a_look_the_ground_is_as_it_was a_changed_colour_is_drawn_without_a_new_start \
     controls::rules:: browser_tests:: no_place_is_named_in_the_running_code \
     every_option_read_in_the_code_is_in_the_table no_picture_is_saved_past_this the_figure_code_ \

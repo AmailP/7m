@@ -236,6 +236,10 @@ pub fn own_or_palette(own: &'static [Colour]) -> &'static [Colour] {
     if own.is_empty() { palette() } else { own }
 }
 
+/// How many of `PALETTE`'s first colours suit the 1950s/60s city car and van.
+#[cfg(test)]
+pub const CLASSIC_COLOURS: usize = 6;
+
 /// A palette index from a number or a colour name.
 #[cfg(test)]
 pub fn palette_index(s: &str) -> Option<usize> {
