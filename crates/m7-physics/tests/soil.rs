@@ -761,18 +761,21 @@ fn locked_wheels_on_loose_loam() {
 
 #[test]
 fn rough_driving_on_loose_ground_stays_finite() {
-    // 20 s of abusive inputs across sand, mud and wet loam on undulating ground, lever in
-    // and out: no fault, no NaN.
-    struct Mixed;
+    // 20 s of abusive inputs for each car, lever in and out: 5 s from each of sand, mud, wet loam and clay, at 10 m/s (from
+    // rest she digs herself in where she stands). The ground undulates and changes to the next soil every 5 m. No fault, no NaN.
+    struct Mixed(usize);
     impl Terrain for Mixed {
         fn height(&self, x: f64, z: f64) -> f64 {
             0.05 * (0.3 * x).sin() + 0.03 * (0.5 * z).sin()
         }
         fn ground_near(&self, x: f64, _z: f64, _y: f64) -> Ground {
-            match (x.rem_euclid(30.0) / 10.0) as i32 {
+            // (Strip 0 is the one under all four wheels at the start.)
+            let strip = ((x + 2.5) / 5.0).floor() as i64;
+            match (strip + self.0 as i64).rem_euclid(4) {
                 0 => Ground::loose(1.0, SoilKind::DrySand.soil()),
                 1 => Ground::loose(1.0, SoilKind::Mud.soil().with_depth(0.12)),
-                _ => Ground::loose(1.0, SoilKind::WetLoam.soil()),
+                2 => Ground::loose(1.0, SoilKind::WetLoam.soil()),
+                _ => Ground::loose(1.0, SoilKind::Clay.soil()),
             }
         }
     }
@@ -780,28 +783,37 @@ fn rough_driving_on_loose_ground_stays_finite() {
     let all = cars();
     let ends = par_map(&all, |e| {
         let mut car = Car::new(e.params.clone());
-        car.set_terrain(Arc::new(Mixed));
-        car.set_transfer(e.lever);
-        for i in 0..20_000 {
-            let t = i as f64 * DT;
-            let c = Controls {
-                steer: (t * 1.3).sin(),
-                throttle: if (t * 0.7).sin() > -0.3 { 1.0 } else { 0.0 },
-                brake: if (t * 0.7).sin() < -0.6 { 1.0 } else { 0.0 },
-                handbrake: if (t * 0.31).sin() > 0.95 { 1.0 } else { 0.0 },
-                shift_up: i % 5000 == 2000 && car.gear() < 2,
-                shift_down: i % 5000 == 4500,
-                ..Default::default()
-            };
-            car.step(DT, &c);
-        }
-        (car.fault(), car.state().iter().all(|v| v.is_finite()), car.cg_position().x)
+        [0, 1, 2, 3].map(|first| {
+            as_built(&mut car);
+            car.set_terrain(Arc::new(Mixed(first)));
+            car.set_transfer(e.lever);
+            car.set_motion(Vector3::new(10.0, 0.0, 0.0), Vector3::zeros());
+            for i in 0..5_000 {
+                let t = (5_000 * first + i) as f64 * DT;
+                let c = Controls {
+                    steer: (t * 1.3).sin(),
+                    throttle: if (t * 0.7).sin() > -0.3 { 1.0 } else { 0.0 },
+                    brake: if (t * 0.7).sin() < -0.6 { 1.0 } else { 0.0 },
+                    handbrake: if (t * 0.31).sin() > 0.95 { 1.0 } else { 0.0 },
+                    shift_up: i == 2000 && car.gear() < 2,
+                    shift_down: i == 4500,
+                    ..Default::default()
+                };
+                car.step(DT, &c);
+            }
+            (car.fault(), car.state().iter().all(|v| v.is_finite()), car.cg_position().x)
+        })
     });
-    for (e, (fault, finite, x)) in all.iter().zip(ends) {
-        assert_eq!(fault, None, "{}", e.name);
-        assert!(finite, "{}", e.name);
-        println!("{}: 20 s of rough driving on loose ground, ended at x {:.1} m", e.name, x);
+    let mut wrong = Vec::new();
+    for (e, ends) in all.iter().zip(ends) {
+        println!("{}: 5 s of rough driving from each of four soils, {:.1?} m", e.name, ends.map(|(_, _, x)| x));
+        for (from, (fault, finite, _)) in ["sand", "mud", "wet loam", "clay"].iter().zip(ends) {
+            if fault.is_some() || !finite {
+                wrong.push(format!("{} from the {from}: {fault:?}, finite {finite}", e.name));
+            }
+        }
     }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
 /// A step of every car costs what it did: on flat ground (the lot, where the tyres take the flat-ground shortcut), on uneven hard
