@@ -6060,9 +6060,9 @@ A place's file in a set's `overrides/` may give the ground its colours in an are
 
 ### The beds of steep rock
 
-Ground steeper than 60 degrees is drawn in beds, all of the look from 68 (`rock_faces.rs`; the settings an area may give are in
+Ground steeper than 60 degrees, measured over 6 m, is drawn in beds, all of the look from 68 (`rock_faces.rs`; the settings an area may give are in
 [developing.md](developing.md#the-beds-of-steep-rock), the reasons in [the note](superpowers/specs/2026-12-31-rock-faces-design.md)). Drawing alone: what a car
-drives on, where trees and landmarks stand and what the join does are as they were.
+drives on, where trees and landmarks stand and what the join does are as they were. A crag too low to keep that slope over 6 m stays smooth.
 
 - *Rows.* A steep triangle is cut where the beds' lines cross it. A bed is a face and the ledge over it. A line's height is worked out at each node from the
   node's place alone and runs straight between two, so every triangle, chunk and brick that shares an edge cuts it at the same points.
@@ -6073,9 +6073,10 @@ drives on, where trees and landmarks stand and what the join does are as they we
   road's formation there is no rock, from 5 m on all of it.
 - *Tones*: pale, ochre and grey laid over the ground's own colour, darker ledges, streaks down the face. Each is a share of the steep ground's colour there (`steep` of an area, else
   the code's), so brown rock has brown beds; over the Busa's they are the photographs' own.
-- *Skirts.* Under a pushed edge a skirt hangs 1.5 m inside the rock, farther than from the outmost row to the inmost, and is joined to the edge. Hung from the edge it stood before the beds
+- *Skirts.* Under a pushed edge a skirt hangs 1.5 m inside the rock, farther than from the outmost row to the inmost, and is joined to the edge. It sinks as the ground behind the edge does, so
+  that it stays under a cliff's top that falls away (`no_skirt_stands_over_a_top_that_falls_away`; `how_far_a_skirt_stands_over_real_ground` measures a set's bricks). Hung from the edge it stood before the beds
   pushed in below it, a dark slit up the face at the chunks' borders. Between two pieces of one resolution there is none: both end on the same points.
-- *The Busa* (`assets/overrides/ours/busa-rock.ron`): the cliff over Linfano has the settings of everywhere, lying 3 degrees aslant; the castle rock has no massive beds, a slant of 33
+- *The Busa* (`assets/overrides/open/busa-rock.ron`, in `open/` as its outlines were led by the measured heights): the cliff over Linfano has the settings of everywhere, lying 3 degrees aslant; the castle rock has no massive beds, a slant of 33
   degrees and stronger jitter. The first outline is a box on the valley's floor. The second has to cross the ridge to the next cliff, where a short seam shows and the log says so.
 - *Between two areas* the lines break off along an upright seam, as beds do not fade from one setting to another. An outline is best drawn over ground that is not steep.
 - *Where*: in the full ground of `medium` and `high`. On `low` nothing, round the car neither (above, "Near and mid bricks"). From far the ground is as it was.

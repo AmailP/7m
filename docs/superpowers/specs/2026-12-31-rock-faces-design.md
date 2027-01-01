@@ -34,7 +34,7 @@ first note has them, are left for the place that needs them.
 | `ledges` | how much the ledges' share of a bed varies, 0 to 1 | 1 | 1 | 0 |
 | `pinch` | how far thin beds give way to a thick one along the face, 0 to 1 | 1 | 1 | 1 |
 | `slant_deg` | how far the beds lie aslant | 0 | 3 | 33 |
-| `falls_to_deg` | the bearing they fall towards | | 261 | 261 |
+| `falls_to_deg` | the bearing they fall towards, from the region's north | | 261 | 261 |
 | `jagged_m`, `blocks_m` | how far an edge goes up or down, in teeth and in blocks | 1, 2 | 1, 2 | 1.5, 3 |
 | `stack` | which order of beds the place has, a number | 0 | 0 | 0 |
 | `lift_m` | how far the beds are moved up the face (the builder's addition) | 0 | -152.4 | -77.3 |
@@ -63,7 +63,8 @@ A new part of a `look` entry of a place's file:
   setting or the other: that of the smallest area that holds it and gives beds.
 - **An outline should run over ground that is not steep.** Where it crosses steep rock an upright seam shows. The game says
   so in the log, once for an area.
-- **In `ours/`**, since it is by eye. **In a file of its own** (`busa-rock.ron`): a game older than this change refuses a
+- **The Busa's in `open/`**: its beds are by eye, but its outlines were led by the measured heights, and the survey is credited. An entry by eye
+  alone lies in `ours/`. **In a file of its own** (`busa-rock.ron`): a game older than this change refuses a
   file with a field it does not know, all of it, and would lose the Busa's colours with it.
 - **Read again while the game runs**, as the colours are.
 - **A survey of one cliff** has room later: the section `faces` stays read and unused.

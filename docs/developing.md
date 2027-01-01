@@ -2186,7 +2186,7 @@ drawn as a colour's is. What is left out is as everywhere:
 | `massive_m` | 18 | the height of a massive bed, now and then among thin ones: 0 for none, else one row to six |
 | `ledges` | 1 | how much the ledges' share of a bed varies, 0 to 1 |
 | `pinch` | 1 | how far thin beds give way to a thick one along the face, 0 to 1 |
-| `slant_deg`, `falls_to_deg` | 0, 0 | how far the beds lie aslant, 0 to 60, and the bearing from true north that they fall towards. The slant is measured from the outline's first corner: another first corner moves the beds up or down |
+| `slant_deg`, `falls_to_deg` | 0, 0 | how far the beds lie aslant, 0 to 60, and the bearing they fall towards, from the north of the region's metres, which is within about a degree of true north (0.9 at Arco). The slant is measured from the outline's first corner: another first corner moves the beds up or down |
 | `jagged_m`, `blocks_m` | 1, 2 | how far an edge goes up or down, in small teeth and in blocks, 0 to 10 m |
 | `stack` | 0 | which order of beds the place has, 0 to 999 |
 | `lift_m` | 0 | how far the beds are moved up the face, −500 to 500 m: to have a ledge where a photograph shows it |

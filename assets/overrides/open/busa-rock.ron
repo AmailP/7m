@@ -1,12 +1,13 @@
 // How the rock of the Busa's two best-known cliffs is bedded (docs/superpowers/specs/2026-12-31-rock-faces-design.md). A file of its
 // own: a game older than `beds` refuses it whole, and keeps the colours of busa.ron.
+// Credit: Provincia Autonoma di Trento, LiDAR PAT 2014 / 2018, CC BY 4.0. Modified: lines of our own, led by it.
 (
-    drawn_from: "By eye from our own photographs of December 2026: the cliff over Linfano from the road, the castle rock from the river. The bearing the beds fall towards is a guess: a photograph shows a slant only across the view. The outlines are our choice, over ground that is not steep.",
+    drawn_from: "The outlines: the Province of Trento's lidar, as the ground of the bricks has it (2 m): lines over ground that is not steep, the castle rock's north side found by a search for the way with the least steep ground. The beds: our own choice, by eye from our own photographs of December 2026, the cliff over Linfano from the road, the castle rock from the river; the bearing they fall towards is a guess, as a photograph shows a slant only across the view.",
     look: [
         (
             label: "the cliff over Linfano",
             beds: (slant_deg: 3.0, falls_to_deg: 261.0, lift_m: -152.4),
-            // (a box round the hill, on the floor of the valley)
+            // (a box round the hill, held against the heights: none of it crosses steep ground)
             outline: [(45.8963317, 10.8546155), (45.8960494, 10.8797325), (45.8744621, 10.8792277), (45.8747441, 10.8541205)],
         ),
         (

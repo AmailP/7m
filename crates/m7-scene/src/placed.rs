@@ -191,7 +191,8 @@ pub struct Beds {
     pub ledges: f64,
     /// How far thin beds give way to a thick one along the face, 0 to 1.
     pub pinch: f64,
-    /// How far the beds lie aslant, and the bearing from true north that they fall towards [deg].
+    /// How far the beds lie aslant, and the bearing they fall towards [deg], from the north of the region's metres, which is
+    /// within about a degree of true north.
     pub slant_deg: f64,
     pub falls_to_deg: f64,
     /// How far an edge goes up or down [m]: in small teeth, and in blocks.

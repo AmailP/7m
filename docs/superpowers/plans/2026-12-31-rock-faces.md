@@ -32,7 +32,7 @@
 
 ## Review Focus
 
-- **Two bricks or two regions share an edge of a cliff.** The points on it are the same from both. (Task 2, Task 4)
+- **Two bricks share an edge of a cliff.** The points on it are the same from both. (Not from two regions: the beds go by each region's own metres.) (Task 2, Task 4)
 - **A line far moved by jitter**: every row a triangle needs is looked up; no index out of range for any height, also under the sea and at 9,000 m. (Task 2)
 - **An outline across steep rock**: no hole along the seam, and one line in the log for the area. (Task 5)
 - **A settings file saved while the game runs**, and one saved with a typo. (Task 1)
