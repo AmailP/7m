@@ -326,12 +326,16 @@ mod tests {
     }
 
     /// Every parked car of a village's brick is found whole, body and glass, once in its chunk drawn whole
-    /// and once in every detail and size of place the chunk is cut in, on every level.
+    /// and once in every detail and size of place the chunk is cut in, on every level. The village lies high up, where a
+    /// chunk's meshes are measured from a height of its own.
     #[test]
     fn a_places_meshes_say_which_cars_they_hold() {
         use crate::quality::Preset;
         use m7_scene::picture::Kind;
-        let (map, ground) = crate::parking::tests::village();
+        let (map, mut ground) = crate::parking::tests::village();
+        for n in [&mut ground.nodes, &mut ground.posts, &mut ground.flat] {
+            n.v.iter_mut().filter(|v| **v != m7_open_format::NONE).for_each(|v| *v += 160_000);
+        }
         let root = crate::world_folders::set_of("parked-held", map, ground);
         let bricks = crate::brick_pictures::Pictures::open_uncached(&root).unwrap();
         let f = bricks.frame;

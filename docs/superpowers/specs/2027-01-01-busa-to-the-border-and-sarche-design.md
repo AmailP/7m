@@ -64,7 +64,8 @@ another way of reading regions that touch. A bake of the area took 13 GB of memo
   own rules: block walls where there is bare rock, guard rails where there is a stone parapet, no cypresses at the tunnel.
 - **Frame rate.** 26 to 176 frames a second on `high` in eight places, and up to 3.5 times apart in one place on one day: the machine had much other work. To be measured again on a quiet
   one before anything is said about the floor of 60.
-- **A fault of the game that the new ground shows**, to be mended in a change of its own: high up no houses and trees are drawn.
+- **A fault of the game that the new ground shows**, to be mended in a change of its own: high up no houses and trees are drawn. (Mended the same day:
+  [design.md](../../design.md), "Render origin".)
 
 ## Not in this change
 

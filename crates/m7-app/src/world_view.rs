@@ -6,8 +6,8 @@
 //!   geometry (`low` or full); let go beyond its unload radius. A chunk's records (its grid
 //!   ground, trees, shrubs, masonry) are drawn on the reading thread by the game's own
 //!   functions (`world_bake::expand`). Their triangles are
-//!   positioned relative to a reference point on the 256 m grid, placed by the floating
-//!   origin.
+//!   positioned relative to a reference point near their middle, in height too (`centre`), placed by
+//!   the floating origin.
 //! - **Mid objects** (level 11) within `MID_SHOW` of the car: their ground patches (one per
 //!   chunk cell) except those under a chunk shown.
 //! - **Far objects** (level 9): their patches (one per mid cell) except those under a mid
@@ -121,28 +121,33 @@ fn mesh_of(o: &MeshObject, part: usize, keep: &dyn Fn(u64) -> bool, lower: Optio
     Some((m, n, Aabb::from_min_max(lo, hi)))
 }
 
-/// Move a chunk's reference point to the 64 m point nearest the middle of its triangles,
-/// its positions by the same amount (exact: a multiple of 64 m off numbers under a few
-/// hundred metres). The visibility ranges are measured from where an entity stands
-/// (`stream::style_chunk_entity` allows for a square chunk's diagonal from its corner); a
+/// The 64 m step nearest the middle of `lo` and `hi`: where a chunk's reference point stands.
+fn step_at(lo: f64, hi: f64) -> f64 {
+    (0.5 * (lo + hi) / 64.0).round() * 64.0
+}
+
+/// Move a chunk's reference point to the 64 m point nearest the middle of its triangles, in
+/// height too, its positions by the same amount (to some hundredths of a millimetre: a multiple of 64 m off
+/// numbers under a few kilometres). The engine culls a mesh by how far its box is, but fades
+/// it by how far the place is where its entity stands
+/// (`stream::style_chunk_entity` allows for half a square chunk's diagonal from its middle). A
 /// baked chunk's reference is its cell's bounding box's corner snapped to 256 m, up to
-/// 450 m from parts of the chunk, which put the verge's grass out of its range.
+/// 450 m from parts of the chunk, which put the verge's grass out of its range, and at sea
+/// level, which put the houses of a village 1,400 m up out of theirs.
 fn centre(o: &mut MeshObject) {
-    let (mut lo, mut hi) = ([f32::INFINITY; 2], [f32::NEG_INFINITY; 2]);
+    let (mut lo, mut hi) = ([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]);
     for p in o.parts.iter().flat_map(|p| p.pos.iter()) {
-        lo = [lo[0].min(p[0]), lo[1].min(p[2])];
-        hi = [hi[0].max(p[0]), hi[1].max(p[2])];
+        lo = std::array::from_fn(|a| lo[a].min(p[a]));
+        hi = std::array::from_fn(|a| hi[a].max(p[a]));
     }
     if !lo[0].is_finite() {
         return;
     }
-    let off = [(0.5 * (lo[0] + hi[0]) / 64.0).round() * 64.0, (0.5 * (lo[1] + hi[1]) / 64.0).round() * 64.0];
+    let off: [f64; 3] = std::array::from_fn(|a| step_at(lo[a] as f64, hi[a] as f64));
     for p in o.parts.iter_mut().flat_map(|p| p.pos.iter_mut()) {
-        p[0] -= off[0];
-        p[2] -= off[1];
+        (0..3).for_each(|a| p[a] -= off[a] as f32);
     }
-    o.reference[0] += off[0] as f64;
-    o.reference[2] += off[1] as f64;
+    (0..3).for_each(|a| o.reference[a] += off[a]);
 }
 
 struct Mats {
@@ -209,22 +214,24 @@ pub(crate) type CutRead = (Cell, u32, [f64; 3], Result<Vec<(Place, u8, Mesh, usi
 /// The bricks of chunk `c` (`Pictures::cut`) as meshes round one reference point.
 pub(crate) fn cut_read(b: &Pictures, c: Cell, origin: [f64; 2], (preset, gen): CutFor) -> CutRead {
     let mut at = [0.0; 3];
-    let parts = b.cut(c).map(|places| {
+    let parts = b.cut(c).map(|mut places| {
+        places.iter_mut().flat_map(|p| &mut p.1).for_each(|o| _ = drawn_out(b, o, origin));
         if let Some(o) = places.iter().flat_map(|p| &p.1).next() {
-            // (stood at the chunk's middle, as a whole one: `centre`)
+            // (stood at the chunk's middle, in height too, as a whole one: `centre`)
             let bb = b.frame.bbox(c);
-            let mid = |r: f64, lo: f64, hi: f64| r + ((0.5 * (lo + hi) - r) / 64.0).round() * 64.0;
-            at = [mid(o.reference[0], bb[0], bb[1]), o.reference[1], mid(o.reference[2], bb[2], bb[3])];
+            let heights = places.iter().flat_map(|p| &p.1).flat_map(|o| o.parts.iter().flat_map(|p| &p.pos).map(|v| o.reference[1] + v[1] as f64));
+            let (lo, hi) = heights.fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), y| (lo.min(y), hi.max(y)));
+            let mid = |r: f64, lo: f64, hi: f64| r + step_at(lo - r, hi - r);
+            at = [mid(o.reference[0], bb[0], bb[1]), if lo <= hi { step_at(lo, hi) } else { 0.0 }, mid(o.reference[2], bb[2], bb[3])];
         }
         let mut out = Vec::new();
         for (place, pictures) in places {
             let mut one: BTreeMap<u8, m7_scene::picture::Part> = BTreeMap::new();
-            for mut o in pictures {
-                drawn_out(b, &mut o, origin);
-                let off = [0, 2].map(|a| (o.reference[a] - at[a]) as f32);
+            for o in pictures {
+                let off = [0, 1, 2].map(|a| (o.reference[a] - at[a]) as f32);
                 for p in o.parts {
                     let to = one.entry(p.group).or_default();
-                    to.pos.extend(p.pos.into_iter().map(|v| [v[0] + off[0], v[1], v[2] + off[1]]));
+                    to.pos.extend(p.pos.into_iter().map(|v| [v[0] + off[0], v[1] + off[1], v[2] + off[2]]));
                     to.nor.extend(p.nor);
                     to.col.extend(p.col);
                     to.uv.extend(p.uv);
@@ -576,7 +583,7 @@ impl Plugin for WorldViewPlugin {
 
 fn at(reference: [f64; 3]) -> Transform {
     let o = crate::origin::get();
-    Transform::from_translation(Vec3::new((reference[0] - o[0]) as f32, 0.0, (reference[2] - o[1]) as f32))
+    Transform::from_translation(Vec3::new((reference[0] - o[0]) as f32, reference[1] as f32, (reference[2] - o[1]) as f32))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -996,6 +1003,97 @@ mod tests {
                 assert!(x > bb[0] - 20.0 && x < bb[1] + 20.0 && z > bb[2] - 20.0 && z < bb[3] + 20.0, "{x} {z} in {bb:?}");
             }
         }
+    }
+
+    /// Houses and trees high above the sea are drawn as far as those by the shore: the engine fades a mesh by how far the
+    /// camera is from where its entity stands, so a chunk stands near its own ground. Stood at sea level, the houses of a
+    /// village 1,400 m up were all gone and only their shadows were left. Whole and in bricks, and what is drawn is where
+    /// it was, its guard rails also when they are made again (`rails_view`).
+    #[test]
+    fn a_high_chunk_fades_from_its_own_ground() {
+        use crate::quality::Preset;
+        use m7_open_format::{Nodes, Top, NODE, NONE};
+        use m7_osm_format::Line;
+        const UP: i32 = 1600;
+        let m = crate::made::middle(crate::made::cell());
+        let set = |name: &str, up: i32| {
+            let (mut map, mut ground) = crate::made::country_records();
+            let raise = |n: &mut Nodes| n.v.iter_mut().filter(|v| **v != NONE).for_each(|v| *v += 100 * up);
+            [&mut ground.nodes, &mut ground.posts, &mut ground.flat].into_iter().for_each(raise);
+            let node = m.map(|v| (v / NODE) as i64);
+            ground.tops = (-3..=3).map(|i| Top { k: node[1] + 15, i: node[0] + 12 * i, dm: 60, low: false }).collect();
+            map.houses = vec![Line { id: 7, pts: [[20.0, -34.0], [20.0, -24.0], [32.0, -24.0], [32.0, -34.0]].map(|d| [0, 1].map(|k| ((m[k] + d[k]) * 100.0).round() as i32)).to_vec(), ..Default::default() }];
+            crate::world_folders::set_of(name, map, ground)
+        };
+        let corners = |m: &Mesh| match m.attribute(Mesh::ATTRIBUTE_POSITION) {
+            Some(bevy::mesh::VertexAttributeValues::Float32x3(p)) => p.clone(),
+            _ => panic!("a mesh without corners"),
+        };
+        let mut groups = BTreeSet::new();
+        let mut rails = 0;
+        for (name, up) in [("low-chunks", 0), ("high-chunks", UP)] {
+            let root = set(name, up);
+            let b = Pictures::open_uncached(&root).unwrap();
+            let f = b.frame;
+            let full = b.full(crate::made::cell()).unwrap();
+            let layout = crate::layout::Layout::road(&full.scene);
+            for dx in [-700.0, 0.0, 340.0, 700.0] {
+                let c = f.cell(m[0] + dx, m[1], crate::world_bricks::CHUNK_LEVEL);
+                let origin = crate::world_bake::build_origin(&f, c);
+                // (no farther from its entity than the fade allows for, by a camera 60 m over it)
+                let mut fades = |at: [f64; 3], group: u8, p: &[[f32; 3]]| {
+                    let (lo, hi) = p.iter().fold((Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY)), |(lo, hi), v| (lo.min(Vec3::from(*v)), hi.max(Vec3::from(*v))));
+                    let far = (0.5 * (lo + hi) + Vec3::Y * 60.0).length();
+                    for r in [Preset::Low, Preset::Medium, Preset::High].iter().filter_map(|q| q.range(group)) {
+                        groups.insert(group);
+                        assert!(far < r + 180.0, "{name}: group {group}, drawn to {r} m, is {far:.0} m from {at:?}");
+                    }
+                };
+                for kind in [Kind::ChunkFull, Kind::ChunkLow] {
+                    let mut was = b.chunk(c, kind).unwrap();
+                    drawn_out(&b, &mut was, origin);
+                    let (at, whole) = whole_read(&b, b.chunk(c, kind).unwrap(), origin, "");
+                    assert_eq!(whole.len(), was.parts.len());
+                    for ((group, mesh, ..), old) in whole.iter().zip(&was.parts) {
+                        let p = corners(mesh);
+                        fades(at, *group, &p);
+                        assert_eq!(p.len(), old.pos.len());
+                        for (p, q) in p.iter().zip(&old.pos) {
+                            let y = was.reference[1] + q[1] as f64;
+                            assert!((at[1] + p[1] as f64 - y).abs() < 1e-4, "{name}: drawn at {}, not {y}", at[1] + p[1] as f64);
+                        }
+                        if *group == crate::road_view::LAYER_RAILS {
+                            let of = crate::rails_view::Ground::cell(&f, c, at);
+                            let changes = crate::changes::Changes::default();
+                            let again = of.mesh(&of.linked_from(&full.scene.rails, &layout), (&changes, crate::changes::At::Now)).0;
+                            let most = |p: &[[f32; 3]]| p.iter().map(|v| v[1]).fold(f32::NEG_INFINITY, f32::max);
+                            assert!((most(&corners(&again)) - most(&p)).abs() < 1e-3, "{name}: the rails made again are as high");
+                            rails += 1;
+                        }
+                    }
+                }
+                let (_, _, at, parts) = cut_read(&b, c, origin, (Preset::Low, 0));
+                assert_eq!(super::at(at).translation.y as f64, at[1], "its entity stands there");
+                // (the heights of all its corners but the rails', which it leaves out, in order: its meshes are merged)
+                let mut cut: Vec<f64> = Vec::new();
+                for (_, group, mesh, _) in &parts.unwrap() {
+                    let p = corners(mesh);
+                    fades(at, *group, &p);
+                    cut.extend(p.iter().map(|v| at[1] + v[1] as f64));
+                }
+                let mut was: Vec<f64> = Vec::new();
+                for mut o in b.cut(c).unwrap().into_iter().flat_map(|p| p.1) {
+                    drawn_out(&b, &mut o, origin);
+                    let others = o.parts.iter().filter(|p| p.group != crate::road_view::LAYER_RAILS);
+                    was.extend(others.flat_map(|p| &p.pos).map(|v| o.reference[1] + v[1] as f64));
+                }
+                [&mut cut, &mut was].into_iter().for_each(|v| v.sort_by(f64::total_cmp));
+                assert!(cut.len() == was.len() && cut.iter().zip(&was).all(|(a, b)| (a - b).abs() < 1e-4), "{name}: in bricks as high as its pictures");
+            }
+            std::fs::remove_dir_all(root).unwrap();
+        }
+        let of = [3, crate::scenery_view::LAYER_BUILDINGS];
+        assert!(of.iter().all(|g| groups.contains(g)) && rails > 0, "trees and houses in {groups:?}, {rails} meshes of rails");
     }
 
     /// The trees of a brick are drawn from the models its set has, in a whole chunk and in one cut in

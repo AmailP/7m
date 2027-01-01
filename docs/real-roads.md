@@ -443,8 +443,6 @@ Known:
 - On the lake's west shore the Province's ground ends at 45.837° N, before the Galleria delle Naiadi. The map goes further: 3.1 km more of the SS45bis and 1.2 km of the
   road past the border on the east shore lie on the coarse 30 m model. The east one is driven to its end, the west one to 45.8245° N, 1.1 km short of it; the ground beside the road is coarse.
 - Between 45.938 and 45.946° N, 10.930 and 10.951° E (1.3 km² of slope north-east of Arco) no extract holds the map: 5 tracks, 5 paths and 6 houses are missing.
-- High up the game draws no trees and no houses, only their shadows. Seen on `high`: no trees at 986 m, no houses at 1,408 m, both there some 200 m lower (Candriai,
-  Vason, the Viote). The lower levels have shorter reaches, so it should start lower there; not looked at closely. The bricks have the houses and trees.
 
 **Getting the data.** A clone has `data/busa/window.json`, the lake outlines
 (`osm_water.json`) and the Overpass queries, `data/busa/*.overpassql`. `tools/fetch-data.sh` fetches the old square, with the two queries `osm.overpassql` and

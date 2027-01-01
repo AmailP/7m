@@ -157,8 +157,8 @@ pub(crate) struct Ground {
     cell: Option<(S2Frame, Cell)>,
     /// Where its meshes are built from (`meshes::with_origin`).
     pub origin: [f64; 2],
-    /// The corner its vertices are measured from.
-    corner: [f64; 2],
+    /// The point its vertices are measured from.
+    from: [f64; 3],
 }
 
 impl Ground {
@@ -166,12 +166,12 @@ impl Ground {
     #[cfg(test)]
     pub(crate) fn chunk(road: &RoadScene, key: (i32, i32)) -> Ground {
         let (x, z) = (key.0 as f64 * CHUNK, key.1 as f64 * CHUNK);
-        Ground { area: [x, x + CHUNK, z, z + CHUNK], cell: None, origin: road_view::scene_origin(road), corner: [x, z] }
+        Ground { area: [x, x + CHUNK, z, z + CHUNK], cell: None, origin: road_view::scene_origin(road), from: [x, 0.0, z] }
     }
 
     /// Chunk cell `c` of the world scene, its picture measured from `reference`.
     pub(crate) fn cell(f: &S2Frame, c: Cell, reference: [f64; 3]) -> Ground {
-        Ground { area: f.bbox(c), cell: Some((*f, c)), origin: crate::world_bake::build_origin(f, c), corner: [reference[0], reference[2]] }
+        Ground { area: f.bbox(c), cell: Some((*f, c)), origin: crate::world_bake::build_origin(f, c), from: reference }
     }
 
     /// The pieces it draws with their obstacles (`chunk_rails`, `link`), from the rail lines
@@ -197,9 +197,10 @@ impl Ground {
     pub(crate) fn mesh(&self, pieces: &[Piece], bends: Bends) -> (Mesh, usize, usize) {
         crate::meshes::with_origin(self.origin, || {
             let (mut b, bent) = rail_mesh(pieces, bends);
-            let off = crate::meshes::to_f32(self.corner[0], self.corner[1]);
+            let off = crate::meshes::to_f32(self.from[0], self.from[2]);
             for p in &mut b.pos {
                 p[0] -= off[0];
+                p[1] -= self.from[1] as f32;
                 p[2] -= off[1];
             }
             let n = b.pos.len() / 3;

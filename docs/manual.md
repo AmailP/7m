@@ -1491,7 +1491,7 @@ centres of Riva and Arco are drivable, every lane of Arco's old town included (a
 tight to get through yet). Where the scene bricks carry them, the shore roads go on south along both sides of the
 lake to the province's border and a little past it, and the valley road goes on north by `--at Dro` and
 `--at Pietramurata` to `--at Sarche` and Lago di Toblino. East of it lie the villages of the Cavedine valley (`--at Cavedine`,
-`--at Lasino`) and Monte Bondone: its mountain road climbs from the edge of Trento (`--at Sardagna`) over the top and down to the valley. (High on the mountain the game does not draw houses and trees yet.) Where the scene bricks carry its model, Arco's castle stands on its rock
+`--at Lasino`) and Monte Bondone: its mountain road climbs from the edge of Trento (`--at Sardagna`) over the top and down to the valley. Where the scene bricks carry its model, Arco's castle stands on its rock
 with its towers and walls, which are solid, and shows from 5 km away. Its vineyards stand in rows of
 pergola, two-armed on the valley floor and one-armed on the slopes; a car drives
 through them, as it does through every tree along the real roads.
