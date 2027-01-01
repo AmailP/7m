@@ -31,15 +31,13 @@ The figures in open/ were read in these sources:
 - For the houses of club-block: Regione Siciliana - SITR, Carta Tecnica 1:2000, CC BY 4.0.
   https://www.sitr.regione.sicilia.it
   Modified: outlines and heights read from it and rounded.
-- For Arco's castle (arco-castle): Provincia Autonoma di Trento, LiDAR PAT 2014 / 2018 (terrain
-  model and first-return surface model; Servizio Geologico), CC BY 4.0.
+- For Arco's castle (arco-castle) and the outlines of the cliffs round it (busa-rock): Provincia
+  Autonoma di Trento, LiDAR PAT 2014 / 2018 (terrain model and first-return surface model;
+  Servizio Geologico), CC BY 4.0.
   https://siat.provincia.tn.it/geonetwork/
   Modified: places, sizes and heights read from it and rounded to plain shapes; the trees' and
-  the cliff's points found in it; a coarser sheet of heights made from it.
-- For the outlines of the Busa's cliffs (busa-rock): Provincia Autonoma di Trento, LiDAR PAT 2014 /
-  2018 (terrain model; Servizio Geologico), CC BY 4.0.
-  https://siat.provincia.tn.it/geonetwork/
-  Modified: lines of our own, led over ground that is not steep in it.
+  the cliff's points found in it; a coarser sheet of heights made from it; lines of our own led
+  over ground that is not steep in it.
 
 CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
 
