@@ -1,6 +1,6 @@
 //! The hatchback 4x4 (`assets/cars/camoscio/car.ron`): rest state, engine against the factory
 //! chart, performance against period figures, handling, suspension kinematics, energy,
-//! the part-time transfer (wind-up, low-grip climb) and step cost. Every test prints its
+//! the part-time transfer (wind-up, low-grip climb). Every test prints its
 //! numbers (`-- --nocapture`); the tolerances are stated at each check.
 //!
 //! Period figures (see the head of the car's file for their sources): top speed 134-135
@@ -1005,32 +1005,6 @@ fn mud_and_snow_tyres_differ_from_road_tyres_as_stated() {
     assert!(sigma(&m).0 > sigma(&r).0 && sigma(&m).1 > sigma(&r).1);
     assert!(m.rolling_resistance > r.rolling_resistance);
     assert_eq!(m.k_radial, r.k_radial);
-}
-
-#[test]
-fn step_cost_against_scheggia() {
-    let run = |mut car: Car| {
-        let c = Controls { throttle: 0.6, steer: 0.2, ..Default::default() };
-        // (20 s timed, and checked for faults, when the cost is asserted; 2 s otherwise.)
-        let n = if std::env::var_os("M7_PERF_ASSERT").is_some() { 20_000 } else { 2_000 };
-        let t0 = std::time::Instant::now();
-        for _ in 0..n {
-            car.step(DT, &c);
-        }
-        assert_eq!(car.fault(), None);
-        t0.elapsed().as_secs_f64() / n as f64 * 1e6
-    };
-    let road = run(Car::new(CarFile::of_the_repository("scheggia").params()));
-    let out = run(car());
-    let mut c = car();
-    c.set_transfer(true);
-    let lever_in = run(c);
-    let mut p = params();
-    p.n_flex = 0;
-    let rigid = run(Car::new(p));
-    println!("step cost: la Scheggia {road:.1} µs, il Camoscio {out:.1} µs (lever in {lever_in:.1} µs, rigid body {rigid:.1} µs); 1 kHz real time needs < 1000 µs");
-    // (A timing: asserted only with M7_PERF_ASSERT set, on an idle machine.)
-    assert!(std::env::var_os("M7_PERF_ASSERT").is_none() || out < 200.0);
 }
 
 #[test]

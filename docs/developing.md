@@ -997,10 +997,17 @@ copied into another. Cargo names what it builds by the crate's place in the work
 not by the checkout's path, and tells old from new by the files' times: a checkout whose
 files are older than the other's build is given the other's program, with no message.
 
-The tests do not depend on the machine's speed or load: the throughput checks (physics
-steps per second, nearest-section lookups) only print their figures unless
-`M7_PERF_ASSERT=1` is set (the physics tests' step costs then time 20 s of driving
+The tests do not depend on the machine's speed or load: the throughput checks (the time of a
+physics step, nearest-section lookups) only print their figures unless
+`M7_PERF_ASSERT=1` is set (the physics' step is then timed over 20 s of driving
 instead of 2 s), and the chunk-streaming tests use modelled build times.
+
+What a step of the physics costs is held by a count instead of a time: `step_cost_on_and_off_the_road` (`m7-physics`, `tests/soil.rs`)
+counts the instructions the processor takes for a step of every car on flat ground, on uneven hard ground and on sand, and allows 3 % over the
+recorded counts. A count hardly moves with the machine's load (at most 0.85 % over five runs beside other jobs). It does not see a step that waits longer for
+memory or takes slower instructions, nor what the two seconds of its drive leave out (braking, crashes, other soils, the look-up of the
+ground in scene bricks). The first shows in a time alone, with `M7_PERF_ASSERT=1` in an `alone` slot. Only a Mac with Apple silicon counts, and the record
+is of one compiler and one processor; elsewhere the test says in its output that it did not count, or what the record is of.
 
 The game's tests drive on made-up places, written as a set of bricks into a scratch folder by the tests themselves
 (`world_folders`, `made_run`, `m7-scene/tests/made/`), so a clone tests what CI tests. With `M7_WORLD` set, the tests of

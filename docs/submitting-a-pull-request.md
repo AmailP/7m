@@ -86,6 +86,7 @@ comes on top.
 export CARGO_BUILD_WARNINGS=deny
 cargo test --release -p m7-cells
 cargo test --release -p m7-physics --test regression
+cargo test --release -p m7-physics --test soil step_cost_on_and_off_the_road
 cargo test --release -p m7-scene --test join without_rules_the_trees_are_those_of_before
 cargo test --release --config profile.release.package.m7-app.codegen-units=16 -p m7-app -- \
     cutting_across_the_land the_trial_beside_the_carousel the_bowls_berm_gives_a_car_back \
@@ -103,12 +104,33 @@ cargo test --release --config profile.release.package.m7-app.codegen-units=16 -p
 ```
 
 The list holds the long tests that GitHub skips, and those GitHub compares only roughly, because their
-exact values are of a Mac with Apple silicon. `m7-cells` and the game's tests from `controls::rules::` on are
+exact values are of a Mac with Apple silicon. One counts what GitHub cannot count at all: the work of a physics step (below). `m7-cells` and the game's tests from `controls::rules::` on are
 there because they are quick, about two seconds on a fast Mac, and most of them only read the code and the
 files: what may be named where, which files belong together. Any change can break them. A new test of this
 kind joins the list.
 
-- **No Mac with Apple silicon?** Run the list all the same; it compares a little less exactly there. (On Windows
+### When the physics takes more work a step
+
+`step_cost_on_and_off_the_road` counts the instructions a step of each car takes, and fails when a count is more than 3 % over the
+recorded one. Look first for the cause, and whether it can be cheaper. Record the counts anew only
+
+- when a change of the physics is worth what it costs: the pull request names the change, and by how much the counts rose;
+- when a car comes in or goes, or a change makes the step cheaper.
+
+```sh
+M7_RECORD_COUNTS=1 cargo test --release -p m7-physics --test soil step_cost_on_and_off_the_road
+```
+
+It writes `crates/m7-physics/tests/data/step-counts.ron`, which goes into the same commit, and says by how much the counts changed.
+
+The record is of one compiler and one processor, the maintainers'. With others the test passes and says `recorded for ..., not compared`, and on
+a machine that cannot count, GitHub's among them, `not counted`. It records nothing there either: say so in the pull request, and a
+maintainer runs the test, or records, before the merge. When the maintainers' own compiler or Mac changes, they record with
+`M7_RECORD_COUNTS=setup`, on main as it is and in a change of its own, so that no change of the physics hides in it.
+
+### Other computers, and other kinds of change
+
+- **No Mac with Apple silicon?** Run the list all the same; it compares a little less exactly there, and the work of a physics step not at all. (On Windows
   nobody has tried it yet: if it does not run, leave it out.) Say in the pull request which computer it ran
   on. A maintainer repeats it on such a Mac before the merge.
 - **A change to docs alone** needs no tests before the push, and GitHub runs none for it. `docs/manual.md`,

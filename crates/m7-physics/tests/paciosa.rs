@@ -1,7 +1,7 @@
 //! The saloon (`assets/cars/paciosa/car.ron`): the file's worked-out figures, rest state,
 //! masses, the engine, the front geometry, the four-link rear axle's kinematics, springs,
 //! dampers and brakes at the wheel, performance against the published figures, braking,
-//! handling, power out of a slow corner, squat and axle wind-up, energy and the step cost.
+//! handling, power out of a slow corner, squat, axle wind-up and energy.
 //! Every test prints its numbers (`-- --nocapture`); the bands are stated at each check,
 //! with the period figure beside them where one was found.
 //!
@@ -2247,37 +2247,6 @@ fn energy_is_conserved_with_the_four_link_axle() {
             );
         }
     }
-}
-
-#[test]
-fn step_cost_against_the_other_cars() {
-    let run = |mut car: Car| {
-        let c = Controls {
-            throttle: 0.6,
-            steer: 0.2,
-            ..Default::default()
-        };
-        // (20 s timed, and checked for faults, when the cost is asserted; 2 s otherwise.)
-        let n = if std::env::var_os("M7_PERF_ASSERT").is_some() {
-            20_000
-        } else {
-            2_000
-        };
-        let t0 = std::time::Instant::now();
-        for _ in 0..n {
-            car.step(DT, &c);
-        }
-        assert_eq!(car.fault(), None);
-        t0.elapsed().as_secs_f64() / n as f64 * 1e6
-    };
-    let other = |key: &str| Car::new(CarFile::of_the_repository(key).params());
-    let scheggia = run(other("scheggia"));
-    let camoscio = run(other("camoscio"));
-    let piera = run(other("piera"));
-    let peperina = run(other("peperina"));
-    let this = run(car());
-    println!("step cost: la Scheggia {scheggia:.1} µs, il Camoscio {camoscio:.1} µs, la Piera {piera:.1} µs, la Peperina {peperina:.1} µs, la Paciosa {this:.1} µs; 1 kHz real time needs < 1000 µs");
-    assert!(std::env::var_os("M7_PERF_ASSERT").is_none() || this < 200.0);
 }
 
 #[test]

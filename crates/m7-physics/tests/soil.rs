@@ -2,7 +2,7 @@
 //! Single wheels against the published rolling-resistance figures, coast-down and energy
 //! on loose ground, the climb table (who climbs a soft-sand slope, who gets through mud),
 //! a low car beaching on its floor, an open differential spinning the wheel that has the
-//! least to push against, rigid ground left unchanged, and the step cost off the road.
+//! least to push against, rigid ground left unchanged, and what a step costs on the road and off it.
 //! Every test prints its numbers (`-- --nocapture`).
 //!
 //! Published figures used as bands (not fits): coefficient of rolling resistance of car
@@ -14,13 +14,14 @@
 use m7_physics::nalgebra::{UnitQuaternion, Vector3};
 use m7_physics::soil::{wheel_on_soil, SoilTyre, SoilWheel};
 use m7_physics::tyre::TyreParams;
-use m7_physics::{Car, CarFile, CarParams, Controls, Ground, Soil, SoilKind, Terrain};
+use m7_physics::{Car, CarFile, CarParams, Controls, Flat, Ground, Soil, SoilKind, Terrain};
 use std::sync::Arc;
 
 mod built;
 #[path = "common/folders.rs"]
 mod folders;
 mod par;
+mod step_count;
 use built::as_built;
 use par::par_map;
 
@@ -803,10 +804,16 @@ fn rough_driving_on_loose_ground_stays_finite() {
     }
 }
 
+/// A step of every car costs what it did: on flat ground (the lot, where the tyres take the flat-ground shortcut), on uneven hard
+/// ground (the scenes' roads) and on the same ground as dry sand, the instructions it takes are at most 3 % over the recorded ones
+/// (`step_count`). It would catch a change that gives the physics more work for every car, for one, or on one ground. It sees two
+/// seconds of a steady bend under power: no braking, no crash, no other soil, and not the look-up of the ground in a scene's bricks.
+///
+/// With `M7_PERF_ASSERT=1`, on a machine that does nothing else, the time is held too: a step takes at most 200 µs on hard ground, a
+/// fifth of what the game's 1,000 steps a second leave it, and on sand at most 1.5 times the one on uneven hard ground.
 #[test]
 fn step_cost_on_and_off_the_road() {
-    // The same uneven ground (no flat-region shortcut, as on the scenes), rigid and as
-    // dry sand. Off the road the target is at most 1.5 times the on-road cost.
+    // The same uneven ground, rigid and as dry sand.
     struct Wavy(Ground);
     impl Terrain for Wavy {
         fn height(&self, x: f64, z: f64) -> f64 {
@@ -816,33 +823,57 @@ fn step_cost_on_and_off_the_road() {
             self.0
         }
     }
-    let run = |car: &mut Car, e: &Entry, ground: Ground| {
-        as_built(car);
-        car.set_terrain(Arc::new(Wavy(ground)));
-        car.set_transfer(e.lever);
-        let c = Controls { throttle: 0.6, steer: 0.2, ..Default::default() };
-        for _ in 0..1000 {
-            car.step(DT, &c);
-        }
-        // (20 s timed, and checked for faults, when the cost is asserted; 2 s otherwise.)
-        let n = if std::env::var_os("M7_PERF_ASSERT").is_some() { 20_000 } else { 2_000 };
-        let t0 = std::time::Instant::now();
-        for _ in 0..n {
-            car.step(DT, &c);
-        }
-        assert_eq!(car.fault(), None);
-        t0.elapsed().as_secs_f64() / n as f64 * 1e6
-    };
-    let mut worst: f64 = 0.0;
+    let timed = std::env::var_os("M7_PERF_ASSERT").is_some();
+    if step_count::instructions().is_none() && !timed {
+        return step_count::not_counted();
+    }
+    if !step_count::alone("step_cost_on_and_off_the_road") {
+        return;
+    }
+    let grounds: [(&str, Arc<dyn Terrain>); 3] = [
+        ("flat", Arc::new(Flat::default())),
+        ("uneven", Arc::new(Wavy(Ground::rigid(1.0)))),
+        ("sand", Arc::new(Wavy(Ground::loose(1.0, SoilKind::DrySand.soil())))),
+    ];
+    let mut counts = std::collections::BTreeMap::new();
+    let mut slow = Vec::new();
     for e in cars() {
         let mut car = Car::new(e.params.clone());
-        let on = run(&mut car, &e, Ground::rigid(1.0));
-        let off = run(&mut car, &e, Ground::loose(1.0, SoilKind::DrySand.soil()));
-        worst = worst.max(off / on);
-        println!("step cost {:26}: rigid uneven ground {:.1} µs, dry sand {:.1} µs ({:.2}x)", e.name, on, off, off / on);
+        let [flat, uneven, sand] = grounds.each_ref().map(|(ground, terrain)| {
+            as_built(&mut car);
+            car.set_terrain(terrain.clone());
+            car.set_transfer(e.lever);
+            let c = Controls { throttle: 0.6, steer: 0.2, ..Default::default() };
+            for _ in 0..1000 {
+                car.step(DT, &c);
+            }
+            // (2 s counted; 20 s timed, when the time is held.)
+            let (from, t0) = (step_count::instructions(), std::time::Instant::now());
+            for _ in 0..2_000 {
+                car.step(DT, &c);
+            }
+            if let (Some(from), Some(to)) = (from, step_count::instructions()) {
+                counts.insert(format!("{}, {ground}", e.name), (to - from) / 2_000);
+            }
+            let n = if timed { 20_000 } else { 2_000 };
+            for _ in 2_000..n {
+                car.step(DT, &c);
+            }
+            assert_eq!(car.fault(), None, "{} on {ground} ground", e.name);
+            t0.elapsed().as_secs_f64() / n as f64 * 1e6
+        });
+        let line = format!("step cost {:26}: flat {flat:.1} µs, uneven {uneven:.1} µs, dry sand {sand:.1} µs ({:.2}x)", e.name, sand / uneven);
+        println!("{line}");
+        if flat.max(uneven) > 200.0 || sand > 1.5 * uneven {
+            slow.push(line);
+        }
     }
-    // (A timing: asserted only with M7_PERF_ASSERT set, on an idle machine.)
-    assert!(std::env::var_os("M7_PERF_ASSERT").is_none() || worst <= 1.5);
+    assert!(!timed || slow.is_empty(), "{slow:#?}");
+    if counts.is_empty() {
+        step_count::not_counted();
+    } else {
+        step_count::compare(counts);
+    }
 }
 
 #[test]

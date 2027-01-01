@@ -31,7 +31,9 @@ those cars' tests, first and follow them; "A car's folder" in `docs/developing.m
    frequencies, top speed (limited by power or gearing, or by the rev limit where the
    period figures show that), acceleration, braking, constant-radius limit and understeer
    gradient, roll per g, lift-off and trail-braking behaviour, kinematic curves of any new
-   suspension kind, an energy check, step cost beside the other cars. Bands are regression
+   suspension kind, an energy check. What a step of it costs is counted with all the other cars
+   (`tests/soil.rs`): [record the counts anew](submitting-a-pull-request.md#when-the-physics-takes-more-work-a-step).
+   Bands are regression
    bands with their period figure beside them, not fits. Runs flat out are driven by the driver all cars
    share (`tests/sprint/mod.rs`), whose changes of gear take 0.84 s.
 3. **A second reader.** A physics patch is read by a separate reviewer who checks the

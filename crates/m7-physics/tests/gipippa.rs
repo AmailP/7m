@@ -1,6 +1,6 @@
 //! The open 4x4 with two live axles (`assets/cars/gipippa/car.ron`): rest state and moments of inertia against a published
 //! measurement of a real car, its hardware's figures, steering lock and turning circle, performance beside a period test,
-//! braking, handling, side slope, low range, suspension kinematics, energy and step cost. Every test prints its numbers
+//! braking, handling, side slope, low range, suspension kinematics and energy. Every test prints its numbers
 //! (`-- --nocapture`); the tolerances are stated at each check.
 //!
 //! The figures it is held to, and their sources, are at the head of the car's file. The steered axle's own mechanics and
@@ -616,24 +616,6 @@ fn lift_off_in_a_bend() {
     for (v, brake) in [(20.0, 0.15), (21.0, 0.15), (25.0, 0.0)] {
         run(v, 3, brake);
     }
-}
-
-#[test]
-fn step_cost_against_scheggia() {
-    let run = |mut car: Car| {
-        let n = if std::env::var_os("M7_PERF_ASSERT").is_some() { 20_000 } else { 2_000 };
-        let t0 = std::time::Instant::now();
-        for _ in 0..n {
-            car.step(DT, &Controls { throttle: 0.6, steer: 0.2, ..Default::default() });
-        }
-        assert_eq!(car.fault(), None);
-        t0.elapsed().as_secs_f64() / n as f64 * 1e6
-    };
-    let roadster = run(Car::new(CarFile::of_the_repository("scheggia").params()));
-    let out = run(car());
-    println!("step cost: la Scheggia {roadster:.1} us, la Gipippa {out:.1} us; 1 kHz real time needs < 1000 us");
-    // (A timing: asserted only with M7_PERF_ASSERT set, on an idle machine.)
-    assert!(std::env::var_os("M7_PERF_ASSERT").is_none() || out < 200.0);
 }
 
 #[test]

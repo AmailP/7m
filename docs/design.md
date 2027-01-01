@@ -1649,10 +1649,10 @@ on sandy loam a driven wheel pulls up to 0.42 of its load, 0.11-0.33 measured on
 dry beach in 8 s, where every other car gets 8 m and more.
 A held car creeps (no static stick in the rut; the static hold is taken equal to the
 rolling compaction resistance). The floor rests on the undisturbed surface: it neither
-sinks into the soil nor ploughs it. Cost: the off-road step costs 1.0-1.25 times the
-on-road step on the same uneven ground (`step_cost_on_and_off_the_road`; measured on a
-loaded machine, see the test's printout), down from up to 1.5-1.7 times before the
-tyre's deflection on soil was searched from its last value.
+sinks into the soil nor ploughs it. Cost: the off-road step takes 1.28-1.55 times the
+instructions of the on-road step on the same uneven ground (counted,
+`crates/m7-physics/tests/data/step-counts.ron`). In time, measured on a loaded machine, it came down from up to 1.5-1.7
+times to 1.0-1.25 when the tyre's deflection on soil was first searched from its last value.
 
 Vertical contact is an enveloping model: radial elements across the tread and around the
 contact patch sample the terrain height field, so kerbs, bumps and drop-offs load the tyre
@@ -1936,7 +1936,7 @@ it), energy (no gain over closed travel cycles without damping, rigid body; stru
 leaf friction only dissipate; the flexing body's energy only printed, see Chassis
 dynamics), the transfer (lever in on a tight dry circle winds up and
 needs more tractive effort; on a 20 % low-grip slope the car climbs lever in and slides
-back lever out) and the step cost against la Scheggia. These run on the fitted M+S
+back lever out). These run on the fitted M+S
 tyres; the same performance, braking, cornering and climb runs on the road set have their
 own regression bands; one tyre test checks where both sets' curves peak across the car's
 loads, another that the M+S set differs from the road set in
@@ -1975,7 +1975,7 @@ upshift, a matched clutchless change from the lever held in neutral, assisted ch
 and down without grinding, the assist's refusals of reverse while rolling forwards,
 first while rolling backwards and over-revving downshifts at the start and during the
 change, cancelling by the lever, the time limit), both tyre sets' curves and load
-sensitivity, the step cost against the other cars and abusive driving. The unit test
+sensitivity and abusive driving. The unit test
 `driveline_reaction_torques_close` includes it (transaxle on the body, crank along +X).
 
 `tests/peperina.rs` checks la Peperina in both trims: rest state (mass against
@@ -2003,7 +2003,7 @@ both axles in heave and roll (the twist beam: no camber or toe change in heave, 
 camber's fraction of a rigid axle's, roll steer, roll centre; the beam's torsion rates
 printed), energy over the free-falling, spinning car's closed suspension cycles with the
 beam twisting (no damping; strut friction only dissipates), the tyres' curves and the
-slick's pressure dependence, the step cost against the other cars and abusive driving.
+slick's pressure dependence and abusive driving.
 
 `tests/panhard_axle.rs` checks the Panhard-rod axle by itself, on la Paciosa's car with
 such an axle in place of her own: its side travel in heave against the rod's arc, with
@@ -2032,7 +2032,7 @@ start and a stop (the squat against the load transfer and anti-squat, the rear w
 load difference against the shaft torque and the roll stiffness split), steering sign and
 turning circle, energy over closed travel cycles of the free-falling, spinning car (no
 damping; rigid body bounded against the energy stored in the springs, the flexing body
-printed), the tyre curves, the step cost against the other cars and abusive driving.
+printed), the tyre curves and abusive driving.
 
 `tests/handbrake.rs` pulls the handbrake on every car (la Peperina in both trims)
 for two seconds at 30, 60, 100 and 140 km/h (il Camoscio and la Gipippa to 130, la Piera to 80, la Lepre, la

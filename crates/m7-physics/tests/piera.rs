@@ -1,6 +1,6 @@
 //! The city car (`assets/cars/piera/car.ron`): rest state, hardware, engine, performance against
 //! period figures, the gearbox without synchromesh, handling, suspension kinematics,
-//! energy and step cost. Every test prints its numbers (`-- --nocapture`); the
+//! energy. Every test prints its numbers (`-- --nocapture`); the
 //! tolerances are stated at each check.
 //!
 //! Period figures (see the car's file for their sources and how reliable they are): kerb
@@ -1137,29 +1137,6 @@ fn crash_box_assisted_changes_complete() {
         // A competent double declutch: 0.6-2.5 s from the lever to the dogs in mesh.
         assert!((0.6..2.5).contains(&l.2), "{l:?}");
     }
-}
-
-#[test]
-fn step_cost_against_the_other_cars() {
-    let run = |mut car: Car| {
-        let c = Controls { throttle: 0.6, steer: 0.2, ..Default::default() };
-        // (20 s timed, and checked for faults, when the cost is asserted; 2 s otherwise.)
-        let n = if std::env::var_os("M7_PERF_ASSERT").is_some() { 20_000 } else { 2_000 };
-        let t0 = std::time::Instant::now();
-        for _ in 0..n {
-            car.step(DT, &c);
-        }
-        assert_eq!(car.fault(), None);
-        t0.elapsed().as_secs_f64() / n as f64 * 1e6
-    };
-    let road = run(Car::new(CarFile::of_the_repository("scheggia").params()));
-    let camoscio = run(Car::new(CarFile::of_the_repository("camoscio").params()));
-    let piera = run(car());
-    let mut p = params();
-    p.n_flex = 0;
-    let rigid = run(Car::new(p));
-    println!("step cost: la Scheggia {road:.1} µs, il Camoscio {camoscio:.1} µs, la Piera {piera:.1} µs (rigid body {rigid:.1} µs); 1 kHz real time needs < 1000 µs");
-    assert!(std::env::var_os("M7_PERF_ASSERT").is_none() || piera < 200.0);
 }
 
 #[test]
