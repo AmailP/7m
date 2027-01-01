@@ -210,14 +210,16 @@ TAIL = {"U": [(0, 1.100, .876), (.12, 1.099, .872), (.332, 1.089, .853), (.400, 
         "N": [(0, 1.352, .600), (.12, 1.350, .600), (.332, 1.331, .592), (.400, 1.312, .582), (.418, 1.299, .574), (.520, 1.262, .565), (.594, 1.165, .560)],
         "F": [(0, 1.410, .360), (.12, 1.408, .360), (.332, 1.389, .360), (.400, 1.370, .360), (.418, 1.353, .360), (.502, 1.300, .360), (.580, 1.190, .360)],
         "S": [(0, 1.405, .250), (.12, 1.403, .250), (.332, 1.384, .250), (.400, 1.364, .250), (.418, 1.347, .250), (.485, 1.300, .250), (.555, 1.190, .250)]}
-# The nose the same way (drawing 1, from ahead, from above and from the side). The bonnet's top, slightly crowned, ends at a crease (K) from
-# the screen's lower corner to the front corner (CN), where it meets the joint (J), which runs level at 0.705; under the joint the wings step
-# out in a shoulder (S) and stand upright (Q, W). Between the lamps a pressed line (P, its inner edge PI) in a flat arch, the panel in it one plane.
-#            top's middle       top                   crease               joint                shoulder             wing                 widest               belly's edge         belly
-NOSE = [[(0, -.92, .882), (.28, -.92, .873), (.509, -.92, .806), (.559, -.92, .713), (.608, -.92, .688), (.624, -.92, .60), (.628, -.92, .49), (.585, -.92, .185), (0, -.92, .185)],
-        [(0, -1.10, .845), (.28, -1.10, .834), (.476, -1.10, .775), (.510, -1.10, .709), (.576, -1.10, .682), (.594, -1.10, .60), (.598, -1.10, .50), (.560, -1.10, .185), (0, -1.10, .185)],
-        [(0, -1.22, .801), (.265, -1.21, .791), (.453, -1.22, .731), (.468, -1.22, .707), (.540, -1.22, .674), (.558, -1.22, .59), (.563, -1.22, .49), (.530, -1.22, .20), (0, -1.22, .20)]]
-FACE = dict(T=(0, -1.297, .753), T2=(.25, -1.277, .743), J0=(0, -1.343, .704), J1=(.24, -1.322, .704), CN=(.416, -1.266, .704),
+# The nose the same way (drawing 1, from ahead, from above and from the side). The bonnet is one pressed panel, crowned both ways: four lines
+# along it round its top over into its side, which meets the joint (J) almost upright. It has no edge: the steepest fold is 25 degrees. Its
+# outline and height are the drawing's; how round it is between them is by eye, from photographs. The joint runs level at 0.705; under it the
+# wings step out in a shoulder (S) and stand upright (Q, W). Between the lamps a pressed line (P, its inner edge PI) in a flat arch, the panel
+# in it one plane.
+#            top's middle       top                 top's side (T3)     the round, upper    the round, lower    joint               shoulder            wing                widest              belly's edge        belly
+NOSE = [[(0, -.92, .884), (.25, -.92, .878), (.415, -.92, .856), (.505, -.92, .815), (.547, -.92, .766), (.559, -.92, .713), (.608, -.92, .688), (.624, -.92, .60), (.628, -.92, .49), (.585, -.92, .185), (0, -.92, .185)],
+        [(0, -1.10, .847), (.25, -1.10, .841), (.393, -1.10, .819), (.469, -1.10, .783), (.500, -1.10, .745), (.508, -1.10, .709), (.576, -1.10, .682), (.594, -1.10, .60), (.598, -1.10, .50), (.560, -1.10, .185), (0, -1.10, .185)],
+        [(0, -1.22, .804), (.25, -1.21, .799), (.368, -1.215, .778), (.434, -1.22, .749), (.460, -1.22, .727), (.468, -1.22, .707), (.540, -1.22, .674), (.558, -1.22, .59), (.563, -1.22, .49), (.530, -1.22, .20), (0, -1.22, .20)]]
+FACE = dict(T=(0, -1.297, .756), T2=(.25, -1.278, .751), T3=(.358, -1.262, .740), J0=(0, -1.345, .704), J1=(.20, -1.333, .704), J2=(.335, -1.308, .704), CN=(.424, -1.272, .704),
             R0=(0, -1.388, .676), R1=(.24, -1.372, .676), R2=(.345, -1.350, .675), R3=(.455, -1.312, .672), S=(.500, -1.290, .668), Q=(.520, -1.302, .585), W=(.526, -1.304, .48),
             P0=(0, -1.408, .660), P1=(.205, -1.396, .654), P2=(.285, -1.388, .618), P3=(.312, -1.387, .556), P4=(.345, -1.388, .502), P5=(.392, -1.384, .484),
             PI0=(0, -1.393, .640), PI1=(.193, -1.382, .634), PI2=(.262, -1.375, .602), PI3=(.290, -1.374, .546), PI4=(.322, -1.376, .480), PI5=(.380, -1.374, .462),
@@ -235,11 +237,13 @@ def deck_ring(W, waist, zlo, zu, zs, zt):
     return r + [(x5 - .035, z5 + .62 * h), (x5 - .075, z5 + .88 * h), (x8, zt - .07 * h), (.65 * x8, zt - .03 * h), (0, zt)]
 HALF = sorted([(y, deck_ring(*d)) for y, *d in DECK] + [(y, lower(W, ZU.get(y, .185), zs, tuck, zlo) + up) for y, W, tuck, zlo, zs, up in GREEN])
 # the waist line along the doors into the lower arc, and the arcs' run over the wing: round folds, never a hard edge
-SOFT = [[n[4] for n in NOSE[::-1]] + [(h[3][0], y, h[3][1]) for y, h in HALF if -.8 < y < .9] + [FOOT[4]],
+SOFT = [[n[6] for n in NOSE[::-1]] + [(h[3][0], y, h[3][1]) for y, h in HALF if -.8 < y < .9] + [FOOT[4]],
         TAIL["U"][4:] + [FOOT[5]], TAIL["L"][4:] + [FOOT[4]], [FACE[k] for k in "SQW"]]          # the last: the nose's corner beside the lamp, a round one
+# the bonnet's own lines, along it from the scuttle and across it: all round (their ends on the scuttle are GREEN's first row)
+SOFT += [[h_] + [n[c] for n in NOSE] + [FACE[k] for k in ends.split()] for c, h_, ends in ((1, (.28, YS, .905), "T2 J1"), (2, (.43, YS, .893), "T3 J2"), (3, (.515, YS, .862), "CN"), (4, (.537, YS, .822), "CN"))]
+SOFT += [[FACE[k] for k in ("T", "T2", "T3", "CN")]] + [n[:6] for n in NOSE]
 FOLDS = [TAIL["U"][:4], TAIL["L"][:4],          # the two arcs; beside the rear window, where the panel turns into the car's side
          [(.386, .81, 1.177), FOOT[7], TAIL["U"][3]],
-         [(h[4][0], y, h[4][1]) for y, h in HALF if y == YS] + [n[2] for n in NOSE] + [FACE["CN"]],                  # the bonnet's crease
          [FACE[k] for k in ("P0", "P1", "P2", "P3", "P4", "P5", "X")], [FACE[k] for k in ("PI0", "PI1", "PI2", "PI3", "PI4", "PI5", "X")]]          # the pressed line
 def full(h, y): return [V((x, y, z)) for x, z in h] + [V((-x, y, z)) for x, z in h[-2:0:-1]]
 R = [full(h, y) for y, h in HALF]
@@ -280,17 +284,22 @@ def shell(m=PAINT):
     for q in ((f[5], U[6], f[6]), (U[6], U[5], f[6]), (U[5], U[4], f[6]), (U[4], U[3], f[7], f[6]), (f[7], U[3], f[8]), (U[3], U[2], f[8]), (U[2], U[1], f[8]), (U[1], U[0], f[9], f[8])): face(*q)       # to the window's foot
     face(*S_, f[1], f[0])       # the belly
     h = [(x, YS, z) for x, z in swell(YS, dict(HALF)[YS])]; n = NOSE; e = FACE
-    for q in ((h[9], h[8], n[0][1], n[0][0]), (h[8], h[7], n[0][1]), (h[7], h[6], n[0][2], n[0][1]), (h[6], h[5], n[0][2]), (h[5], h[4], n[0][3], n[0][2]), (h[4], h[3], n[0][4], n[0][3]),
-              (h[3], n[0][5], n[0][4]), (h[3], h[2], n[0][6], n[0][5]), (h[2], h[1], n[0][7], n[0][6]), (h[1], h[0], n[0][8], n[0][7])): face(*q)
+    def round_(*q):                                     # a field of the lid, split along the line that makes it bulge outwards
+        a, b, c, d = map(V, q); u = (c - a).cross(d - b); u = -u if u.dot((a + b + c + d) / 4 - V((0, -.9, .5))) < 0 else u
+        if (a + c - b - d).dot(u) > 0: face(a, b, c); face(a, c, d)
+        else: face(b, c, d); face(b, d, a)
+    for i in range(5): round_(h[9 - i], h[8 - i], n[0][i + 1], n[0][i])
+    for q in ((h[4], h[3], n[0][6], n[0][5]), (h[3], n[0][7], n[0][6]), (h[3], h[2], n[0][8], n[0][7]), (h[2], h[1], n[0][9], n[0][8]), (h[1], h[0], n[0][10], n[0][9])): face(*q)
     for a, b in zip(n, n[1:]):
-        for i in range(8): face(a[i], a[i + 1], b[i + 1], b[i])
-    for k in ("n0 n1 T2 T", "T T2 J1 J0", "n1 n2 CN T2", "T2 CN J1", "n2 n3 CN", "n3 n4 S CN", "n4 n5 Q S", "n5 n6 W Q", "n6 n7 F W", "n7 B F",                  # bonnet and side
-              "J0 J1 R1 R0", "J1 CN R2 R1", "CN R3 R2", "CN S R3", "R0 R1 P1 P0", "R1 R2 P2 P1",                                                       # under the joint
+        for i in range(10): (round_ if i < 5 else face)(a[i], a[i + 1], b[i + 1], b[i])
+    for k in ("n0 n1 T2 T", "n1 n2 T3 T2", "n2 n3 T3", "n3 CN T3", "n3 n4 CN", "n4 n5 CN", "T T2 J1 J0", "T2 T3 J2 J1", "T3 CN J2",                  # the lid
+              "n5 n6 S CN", "n6 n7 Q S", "n7 n8 W Q", "n8 n9 F W", "n9 B F",                  # the side
+              "J0 J1 R1 R0", "J1 J2 R2 R1", "J2 CN R3 R2", "CN S R3", "R0 R1 P1 P0", "R1 R2 P2 P1",                                                       # under the joint
               "L R2 R3", "L R3 S", "L S Q", "L Q W", "L W X", "L X P5", "L P5 P4", "L P4 P3", "L P3 P2", "L P2 R2",                                               # round the lamp
               "P0 P1 PI1 PI0", "P1 P2 PI2 PI1", "P2 P3 PI3 PI2", "P3 P4 PI4 PI3", "P4 P5 PI5 PI4", "P5 X PI5", "PI0 PI1 PI2 PI3 PI4 G1 G0", "PI4 PI5 G1",                                               # the pressed line, the panel
               "PI5 X GX G1", "X W F GX", "G0 G1 H1 H0", "G1 GX HX H1", "GX F B HX"):
-        face(*[n[2][int(q[1])] if q[0] == "n" else e[q] for q in k.split()])
-    t.add([e[k] for k in ("H0", "H1", "HX", "B")] + [n[2][7], n[2][8]], [list(range(6))], HOUSING)          # the nose's underside
+        face(*[n[2][int(q[1:])] if q[0] == "n" else e[q] for q in k.split()])
+    t.add([e[k] for k in ("H0", "H1", "HX", "B")] + [n[2][9], n[2][10]], [list(range(6))], HOUSING)          # the nose's underside
     t.join(t.mirrored()); return p.join(t)
 hull = to_obj("hull", shell(), True)
 print("OUT hull: %d stations of %d points, %d triangles" % (len(R), len(R[0]), len(hull.data.polygons)))
@@ -473,9 +482,11 @@ ZLO = .300         # where the flank turns under
 # door: on the flat flank; the front edge bends once, on the waist line (the left half only: finish() mirrors it)
 joint(on_side([(-.722, .858), (-.722, ZF), (-.675, .616), (-.657, ZW_), (-.645, ZLO), (-.642, .245)]), (1, 0, 0))
 joint(on_side([(.280, .858), (.280, zs_at(.280)), (.280, .610), (.280, ZW_), (.280, ZLO), (.280, .245)]), (1, 0, 0))
-# the bonnet's joint: level along the side and round the front, then up behind and across the car (two strips, for two directions)
-joint([V((-.02, *FACE["J0"][1:])), V(FACE["J1"]), V(FACE["CN"]).lerp(V(FACE["J1"]), .18), V(FACE["CN"]).lerp(V(NOSE[2][3]), .4)] + [V(n[3]) for n in NOSE[::-1]] + on_side([(-.800, .714)]), (.62, -.72, .32))
-joint(on_side([(-.800, .714), (-.772, .728), (-.760, .760), (-.762, .80)]) + [top(x, y)[0] for x, y in ((.515, -.768), (.43, -.780), (.28, -.790), (-.02, -.797))], (.5, 0, .87))
+# the bonnet's joint: level along the side and round the front, then up behind and across the car (two strips, for two directions).
+# The bonnet is round under it: with fewer pieces (`off`) the strip comes as near as 0.4 mm to the skin in places.
+# It shows whole from 5 m and as a dotted line from 15 m, where every joint is thinner than a pixel; lifted to 4 mm it looked the same there
+joint([V((-.02, *FACE["J0"][1:]))] + [V(FACE[k]) for k in ("J1", "J2", "CN")] + [V(n[5]) for n in NOSE[::-1]] + on_side([(-.825, .7135)]), (.62, -.72, .32), off=.0018)
+joint(on_side([(-.825, .7135), (-.793, .719), (-.772, .736), (-.760, .765), (-.754, .800)]) + [top(x, y)[0] for x, y in ((.515, -.752), (.465, -.757), (.36, -.772), (.19, -.789), (-.02, -.795))], (.5, 0, .87), off=.0018)
 # engine lid (drawing 1, from behind): its sides run straight down, 0.405 from the middle, to a level lower edge at 0.406 just over
 # the bumper; its upper edge, under the row of slits, follows the round of the tail. A point where a side crosses each
 # station, so the line keeps its width. Laid from one direction, square to the middle of the lid.
@@ -599,7 +610,7 @@ shell_only = finish(hull.data.copy(), mirror=True); print("OUT shell alone, fini
 body_me = finish(hull.data, Part().join(sym).join(sym.mirrored()).join(once), mirror=True, folds=FOLDS, soft=SOFT)
 steel_me = finish(steel_o.data, mirror=True); bpy.data.objects.remove(steel_o)
 def light(me):
-    """Two lines by their normals alone, no triangle more. The lamp's fairing ends in the skin: its outer corners take the skin's normals there, or
+    """Shading by the corners' normals, no triangle more: two lines, and the bonnet as one sheet. The lamp's fairing ends in the skin: its outer corners take the skin's normals there, or
     its edge shows beside the lamp. And the waist line from the front wing to the tail catches light from above: the corners on it
     lean up by LEAN in the faces over it."""
     LEAN = .40; names = [m.name for m in me.materials]; ns = [c.vector.copy() for c in me.corner_normals]; foot = {}; a = b = 0
@@ -621,6 +632,17 @@ def light(me):
             part = min(1, (p.y + .95) / .20, (1.02 - p.y) / .50)          # fading out at both ends
             line = zs_at(p.y)
             if part > 0 and line and abs(p.z - line) < .006 and f.center.z > (zs_at(f.center.y) or line): ns[li] = (ns[li] + V((0, 0, LEAN * part))).normalized(); b += 1
+    # the bonnet is pressed from one sheet: each of its corners takes the mean of the lid's faces round it, by their angles there
+    lid_ = [f for f in me.polygons if names[f.material_index] == PAINT and f.center.y < YS and f.center.z > .7085 and f.normal.z > .05 and abs(f.center.x) < .60]; at = {}
+    for f in lid_:
+        for k, i in enumerate(f.vertices):
+            p = me.vertices[i].co; u, w = (me.vertices[f.vertices[(k + d) % 3]].co - p for d in (1, 2))
+            at[i] = at.get(i, V()) + f.normal * u.angle(w)
+    for f in lid_:
+        for li in f.loop_indices:
+            i = me.loops[li].vertex_index
+            if me.vertices[i].co.y < YS - .005: ns[li] = at[i].normalized()
+    print("OUT lid: %d triangles, lowest normal z %.2f" % (len(lid_), min(f.normal.z for f in lid_)))
     me.normals_split_custom_set([tuple(n) for n in ns]); print("OUT light: %d corners of the lamps' fairing, %d on the waist line" % (a, b))
 light(body_me)
 def match_normals(me, ref):
