@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **The Busa goes on: south along the lake, north to Sarche, and over Monte Bondone** (online since 1 January 2027). Both shore roads of Lake Garda reach the
+  province's border, past Tempesta on the east side. The valley road goes by Dro and Pietramurata to Sarche and Lago di Toblino. East of it
+  come the Cavedine valley and the whole of Monte Bondone, with its mountain road from the edge of Trento over the top; high up, houses and trees are not drawn yet.
 - The gamepad steers and brakes by what the car can do, each car by its own. With the driving aids on the whole stick is the car's best
   cornering at its speed, and the brake lets one wheel lock, not two; the stop is longer in most cars, most of all on loose ground.
   With the aids off the stick's reach falls from full lock at a standstill to 35 % at the car's top speed, and the triggers are the
