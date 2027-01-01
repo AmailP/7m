@@ -4,7 +4,7 @@
 //!
 //! **Pictures.** A level-9 cell and a brick (level 11) each have a picture of relief, water and cover, laid on the sphere.
 //! Only those in view are drawn, those nearest the middle first, a few at a time beside the game ([`stream`]), as large as
-//! the screen can show ([`side_for`]); the squares stand until a cell's picture is there. Those out of view go when all
+//! the screen can show ([`side_for`]); a cell's squares go as its picture comes in. Those out of view go when all
 //! take more than [`KEPT`] bytes, and none is left when the globe is closed. Nothing is written to a file: a picture holds what the two folders'
 //! licences keep apart.
 //!
@@ -133,8 +133,26 @@ pub fn coming() -> bool {
     COMING.load(Ordering::Relaxed)
 }
 
+/// One opening of the map, to its end: when the globe is closed or shows another folder. Its jobs look at it, so as not to go
+/// on for a map that is gone, and what they send is known by it.
+#[derive(Clone, Default)]
+struct Turn(Arc<AtomicBool>);
+
+impl Turn {
+    fn end(&self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+
+    /// An error once it has ended.
+    fn lasts(&self) -> Result<(), String> {
+        if self.0.load(Ordering::Relaxed) { Err("the map is gone".into()) } else { Ok(()) }
+    }
+}
+
 /// The bricks the map is drawn from.
 struct Set {
+    /// Looked at before each cell is read: a cell of an address may take long.
+    turn: Turn,
     regions: Arc<[Arc<crate::world_bricks::Bricks>]>,
     /// The level-9 cells with ground, each with the region that lists it.
     far: BTreeMap<Cell, usize>,
@@ -161,7 +179,7 @@ fn round(c: Cell) -> impl Iterator<Item = Cell> {
 }
 
 impl Set {
-    fn open(home: &std::path::Path) -> Result<Set, String> {
+    fn open(home: &std::path::Path, turn: Turn) -> Result<Set, String> {
         let regions = crate::world_bricks::regions(home)?;
         let mut far = BTreeMap::new();
         for (n, b) in regions.iter().enumerate() {
@@ -171,7 +189,7 @@ impl Set {
         }
         let bricks: BTreeSet<Cell> = regions.iter().flat_map(|b| b.brick_cells()).filter_map(Cell::from_id).collect();
         let streets = bricks.iter().flat_map(|c| round(*c)).collect();
-        Ok(Set { regions, far, bricks, streets, fars: default(), maps: default() })
+        Ok(Set { turn, regions, far, bricks, streets, fars: default(), maps: default() })
     }
 
     fn own(&self, c: Cell) -> Option<&crate::world_bricks::Bricks> {
@@ -203,7 +221,7 @@ impl Set {
             9 => self.far.get(&n).map(|r| &*self.regions[*r]),
             _ => (self.bricks.contains(&n) && n.parent(5) == c.parent(5)).then(|| self.own(n)).flatten(),
         };
-        round(c).filter_map(|n| Some((n, one(n)?))).map(|(n, b)| held(&self.fars, HELD, n, || b.two.read_far(n))).collect()
+        round(c).filter_map(|n| Some((n, one(n)?))).map(|(n, b)| self.turn.lasts().and_then(|_| held(&self.fars, HELD, n, || b.two.read_far(n)))).collect()
     }
 
     /// The maps of `c` and of the cells round it in its frame.
@@ -214,7 +232,7 @@ impl Set {
     /// The map of a cell: seen from far of a level-9 one. None outside the regions.
     fn map(&self, c: Cell) -> Option<Result<Arc<Map>, String>> {
         let two = &self.own(c)?.two;
-        Some(held(&self.maps, HELD, c, || if c.level == 9 { two.read_far_map(c) } else { two.read_map(c) }))
+        Some(self.turn.lasts().and_then(|_| held(&self.maps, HELD, c, || if c.level == 9 { two.read_far_map(c) } else { two.read_map(c) })))
     }
 
     /// The picture of a cell, `side` pixels wide, and what it is laid on.
@@ -344,12 +362,12 @@ fn bytes(side: usize) -> usize {
 pub(super) struct Drawn {
     /// The folder it is of; what comes of an earlier one is dropped (`turn`).
     home: Option<PathBuf>,
-    turn: u64,
+    turn: Turn,
     set: Option<Arc<Set>>,
     /// The folder's lists could not be read: there is no map.
     refused: bool,
-    give: Sender<(u64, Done)>,
-    take: Mutex<Receiver<(u64, Done)>>,
+    give: Sender<(Turn, Done)>,
+    take: Mutex<Receiver<(Turn, Done)>>,
     pieces: BTreeMap<Cell, Piece>,
     asked: BTreeSet<Cell>,
     lines: BTreeMap<Cell, Arc<Lines>>,
@@ -364,15 +382,15 @@ pub(super) struct Drawn {
 impl Default for Drawn {
     fn default() -> Drawn {
         let (give, take) = channel();
-        Drawn { home: None, turn: 0, set: None, refused: false, give, take: Mutex::new(take), pieces: default(), asked: default(), lines: default(), lines_asked: default(), failed: default(), mesh: None, mesh_asked: false, ways: None }
+        Drawn { home: None, turn: default(), set: None, refused: false, give, take: Mutex::new(take), pieces: default(), asked: default(), lines: default(), lines_asked: default(), failed: default(), mesh: None, mesh_asked: false, ways: None }
     }
 }
 
 impl Drawn {
-    /// How much of a lit square is seen: none where the map is drawn.
-    pub fn square(&self, c: Cell, up: f64) -> f32 {
-        let there = c.level >= 9 && self.pieces.contains_key(&c.parent(9));
-        1.0 - if there { seen_from(up) } else { 0.0 }
+    /// How much of a lit square is seen: what its cell's picture leaves, so that one goes as the other comes in.
+    pub fn square(&self, c: Cell) -> f32 {
+        let picture = if c.level >= 9 { self.pieces.get(&c.parent(9)) } else { None };
+        1.0 - picture.map_or(0.0, |p| p.alpha)
     }
 
     /// It could not be read: asked for again after the store's pauses, longer each time (an address may have no answer for
@@ -388,7 +406,7 @@ impl Drawn {
     }
 
     fn clear(&mut self, commands: &mut Commands) {
-        self.turn += 1;
+        std::mem::take(&mut self.turn).end();
         for p in std::mem::take(&mut self.pieces).into_values() {
             commands.entity(p.entity).despawn();
         }
@@ -404,11 +422,19 @@ impl Drawn {
 
     /// `work` beside the game, and what comes of it as `done`: a failure too when it broke off, so that nobody waits for it.
     fn job<T>(&self, work: impl FnOnce() -> Result<T, String> + Send + 'static, done: impl FnOnce(Result<T, String>) -> Done + Send + 'static) {
-        let (give, turn) = (self.give.clone(), self.turn);
-        crate::aside::spawn(move || {
+        crate::aside::spawn(self.task(work, done));
+    }
+
+    /// The job itself: nothing, when its map is gone before it begins.
+    fn task<T>(&self, work: impl FnOnce() -> Result<T, String> + Send + 'static, done: impl FnOnce(Result<T, String>) -> Done + Send + 'static) -> impl FnOnce() + Send + 'static {
+        let (give, turn) = (self.give.clone(), self.turn.clone());
+        move || {
+            if turn.lasts().is_err() {
+                return;
+            }
             let made = std::panic::catch_unwind(std::panic::AssertUnwindSafe(work));
             let _ = give.send((turn, done(made.unwrap_or_else(|_| Err("the drawing broke off".into())))));
-        });
+        }
     }
 }
 
@@ -459,10 +485,15 @@ pub(super) fn stream(
         map.home = home.clone();
         globe.drawn = None;
         if let Some(home) = home {
-            map.job(move || Set::open(&home), Done::Open);
+            let turn = map.turn.clone();
+            map.job(move || Set::open(&home, turn), Done::Open);
         }
     }
     COMING.store(globe.open && !globe.loaded, Ordering::Relaxed);
+    if map.home.is_none() {
+        // (what still comes of the map before, pictures of some megabytes, would wait here until the globe is opened again)
+        while map.take.lock().unwrap().try_recv().is_ok() {}
+    }
     let (true, Some((size, pixels))) = (map.home.is_some(), *size) else { return };
     let now = time.elapsed_secs_f64();
     let laid = || (Transform::default(), RenderLayers::layer(LAYER), bevy::light::NotShadowCaster, bevy::light::NotShadowReceiver);
@@ -471,7 +502,7 @@ pub(super) fn stream(
     let mut taken = 0;
     while taken < A_FRAME {
         let Ok((turn, done)) = map.take.lock().unwrap().try_recv() else { break };
-        if turn != map.turn {
+        if turn.lasts().is_err() {
             continue;
         }
         match done {
@@ -613,6 +644,10 @@ pub(super) fn stream(
         let a = all * grown * if c.level == 9 { 1.0 } else { between(BRICKS_FROM, up) };
         if (a - p.alpha).abs() > 0.004 || (a != p.alpha && (a == 0.0 || a == 1.0)) {
             p.alpha = a;
+            if c.level == 9 {
+                // (the squares go by it)
+                globe.drawn = None;
+            }
             if let Some(mut m) = materials.get_mut(&p.look) {
                 m.base_color = Color::WHITE.with_alpha(a);
             }
@@ -692,7 +727,7 @@ mod tests {
     fn town(name: &str) -> (PathBuf, Set) {
         let root = crate::world_bricks::tests::scratch(name);
         write_areas([town_at(AT, "South Town", 10_000)], &root);
-        let set = Set::open(&root).unwrap();
+        let set = Set::open(&root, Turn::default()).unwrap();
         (root, set)
     }
 
@@ -833,15 +868,11 @@ mod tests {
         }
     }
 
-    /// The globe over the made-up town: its pictures come, change their look, and are gone when it is closed; on the way
-    /// down to a place nothing is asked for.
-    #[test]
-    fn the_map_comes_changes_and_goes() {
-        use bevy::ecs::system::RunSystemOnce;
-        let (root, _) = town("map-stream");
+    /// The globe open 10 km over the made-up town of a folder.
+    fn globe_over(root: &std::path::Path) -> World {
         let mut w = World::new();
         w.insert_resource(Globe::new(Some(over(10.0)), false, Side::Local));
-        w.insert_resource(Source { reader: Some(Arc::new(crate::globe_world::Folder(root.clone()))), ..default() });
+        w.insert_resource(Source { reader: Some(Arc::new(crate::globe_world::Folder(root.into()))), ..default() });
         w.init_resource::<Drawn>();
         w.init_resource::<crate::globe_jump::Jump>();
         w.init_resource::<Time<Real>>();
@@ -849,30 +880,54 @@ mod tests {
         w.init_resource::<Assets<Image>>();
         w.init_resource::<Assets<StandardMaterial>>();
         w.resource_mut::<Globe>().loaded = true;
-        let step = |w: &mut World| {
-            w.resource_mut::<Time<Real>>().update();
-            w.run_system_once_with(stream, Some((Vec2::new(1600.0, 900.0), 900.0))).unwrap();
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        };
+        w
+    }
+
+    const SIZE: Vec2 = Vec2::new(1600.0, 900.0);
+
+    /// A frame, 5 ms after the one before by the game's clock, however long it took.
+    fn frame(w: &mut World, size: Option<Vec2>) {
+        use bevy::ecs::system::RunSystemOnce;
+        let ms = std::time::Duration::from_millis(5);
+        w.resource_mut::<Time<Real>>().update_with_duration(ms);
+        w.run_system_once_with(stream, size.map(|s| (s, s.y as f64))).unwrap();
+        std::thread::sleep(ms);
+    }
+
+    fn step(w: &mut World) {
+        frame(w, Some(SIZE));
+    }
+
+    fn until(w: &mut World, what: &str, ok: &dyn Fn(&Drawn) -> bool) {
+        for _ in 0..4000 {
+            step(w);
+            if ok(w.resource::<Drawn>()) {
+                return;
+            }
+        }
+        panic!("{what}: waited for in vain");
+    }
+
+    /// Over the town with its folder open and nothing on its way: on the way down to a place nothing is asked for.
+    fn at_rest(root: &std::path::Path) -> World {
+        let mut w = globe_over(root);
+        w.resource_mut::<Globe>().shot = Some(Shot::Dive { still: 0.0 });
+        until(&mut w, "the folder", &|d| d.set.is_some() && d.mesh.is_some());
+        w
+    }
+
+    /// The globe over the made-up town: its pictures come, change their look, and are gone when it is closed; on the way
+    /// down to a place nothing is asked for.
+    #[test]
+    fn the_map_comes_changes_and_goes() {
+        let (root, _) = town("map-stream");
+        let mut w = at_rest(&root);
         let drawn = |w: &mut World| w.query::<&Mesh3d>().iter(w).count();
         let brick = Cell::of_latlon(AT[0], AT[1], 11);
-        let until = |w: &mut World, what: &str, ok: &dyn Fn(&Drawn) -> bool| {
-            for _ in 0..4000 {
-                step(w);
-                if ok(w.resource::<Drawn>()) {
-                    return;
-                }
-            }
-            panic!("{what}: waited for in vain");
-        };
-        // On the way down to a place: the folder is opened, and nothing asked for.
-        w.resource_mut::<Globe>().shot = Some(Shot::Dive { still: 0.0 });
-        until(&mut w, "the folder", &|d| d.set.is_some());
         (0..5).for_each(|_| step(&mut w));
         assert!(w.resource::<Drawn>().asked.is_empty() && drawn(&mut w) == 0);
         w.resource_mut::<Globe>().shot = None;
         until(&mut w, "the pictures", &|d| d.mesh.is_some() && [brick, brick.parent(9)].iter().all(|c| d.pieces.contains_key(c)));
-        assert_eq!((w.resource::<Drawn>().square(brick.child(0, 0, 2), 10.0), w.resource::<Drawn>().square(brick, 1000.0)), (0.0, 1.0));
         let n = drawn(&mut w);
         w.resource_mut::<Globe>().dark = true;
         until(&mut w, "the dark look", &|d| d.pieces.values().all(|p| p.dark) && d.mesh.as_ref().is_some_and(|m| m.1.dark));
@@ -886,6 +941,102 @@ mod tests {
         }
         assert_eq!(drawn(&mut w), 0);
         assert!(w.resource::<Drawn>().pieces.is_empty() && w.resource::<Drawn>().set.is_none());
+        std::fs::remove_dir_all(root).ok();
+    }
+
+    /// A job whose map is gone before it begins does nothing and sends nothing; one whose map is there does both.
+    #[test]
+    fn a_job_of_a_map_that_is_gone_is_not_begun() {
+        let mut w = World::new();
+        for gone in [false, true] {
+            let mut d = Drawn::default();
+            let begun = Arc::new(AtomicBool::new(false));
+            let mark = begun.clone();
+            let c = Cell::of_latlon(AT[0], AT[1], 11);
+            let task = d.task(move || Ok(mark.store(true, Ordering::Relaxed)), move |_| Done::Lines(c, Ok(Lines::default())));
+            if gone {
+                d.clear(&mut w.commands());
+            }
+            task();
+            assert_eq!(begun.load(Ordering::Relaxed), !gone);
+            assert_eq!(d.take.lock().unwrap().try_recv().is_ok(), !gone);
+        }
+    }
+
+    /// A job under way when the globe is closed reads no further cell: of the heights, of the maps.
+    #[test]
+    fn nothing_more_is_read_once_the_globe_is_closed() {
+        let (root, _) = town("map-closed");
+        let mut w = at_rest(&root);
+        let set = w.resource::<Drawn>().set.clone().unwrap();
+        let brick = Cell::of_latlon(AT[0], AT[1], 11);
+        w.resource_mut::<Globe>().open = false;
+        step(&mut w);
+        assert!(set.heights(brick).is_err(), "heights");
+        assert!(set.maps(brick).is_err(), "maps");
+        assert!(set.lines(brick).is_err(), "lines");
+        assert!(set.draw(brick, 256, false).is_err(), "a picture");
+        assert!(set.fars.lock().unwrap().is_empty() && set.maps.lock().unwrap().is_empty());
+        std::fs::remove_dir_all(root).ok();
+    }
+
+    /// What a job sends after the globe is closed is let go of at once; what it sends to an open one that has no view for a
+    /// frame waits for the next.
+    #[test]
+    fn what_comes_to_a_closed_globe_is_not_kept() {
+        let (root, _) = town("map-late");
+        let mut w = at_rest(&root);
+        let c = Cell::of_latlon(AT[0], AT[1], 11);
+        let (give, turn) = (w.resource::<Drawn>().give.clone(), w.resource::<Drawn>().turn.clone());
+        let send = || give.send((turn.clone(), Done::Lines(c, Ok(Lines::default())))).unwrap();
+        send();
+        frame(&mut w, None);
+        assert!(!w.resource::<Drawn>().lines.contains_key(&c));
+        step(&mut w);
+        assert!(w.resource::<Drawn>().lines.contains_key(&c), "lost while there was no view");
+        w.resource_mut::<Globe>().open = false;
+        step(&mut w);
+        send();
+        step(&mut w);
+        assert!(w.resource::<Drawn>().take.lock().unwrap().try_recv().is_err(), "kept while the globe is closed");
+        std::fs::remove_dir_all(root).ok();
+    }
+
+    /// A square goes as its cell's picture comes in, so that no bare land shows between the two, and the squares are drawn
+    /// anew for as long as that takes, no longer.
+    #[test]
+    fn a_square_goes_as_its_picture_comes_in() {
+        let (root, _) = town("map-fade");
+        let mut w = globe_over(&root);
+        let brick = Cell::of_latlon(AT[0], AT[1], 11);
+        let (tile, nine) = (brick.child(0, 0, 2), brick.parent(9));
+        let square = |w: &World| w.resource::<Drawn>().square(tile);
+        // (as if the squares had been drawn for this view; whether they are to be drawn again)
+        let anew = |w: &mut World| {
+            let v = w.resource::<Globe>().view;
+            w.resource_mut::<Globe>().drawn = Some((v, [1600, 900]));
+            step(w);
+            w.resource::<Globe>().drawn.is_none()
+        };
+        until(&mut w, "the cell's picture", &|d| d.pieces.contains_key(&nine));
+        let mut last = square(&w);
+        assert_eq!(last, 1.0, "the picture is not seen yet");
+        let mut between = 0;
+        for _ in 0..70 {
+            let again = anew(&mut w);
+            let (now, seen) = (square(&w), w.resource::<Drawn>().pieces[&nine].alpha);
+            assert!((now + seen - 1.0).abs() < 1e-6, "{now} of the square with {seen} of the picture");
+            assert!(again || now == last, "the squares stay as they were drawn");
+            between += (now > 0.0 && now < 1.0) as usize;
+            last = now;
+        }
+        assert_eq!(last, 0.0);
+        assert!(between > 40, "{between} frames of 5 ms in 0.3 s");
+        until(&mut w, "all of it", &|d| d.asked.is_empty() && d.pieces.contains_key(&brick));
+        assert!(!anew(&mut w), "drawn anew with nothing changed");
+        w.resource_mut::<Globe>().view = over(1000.0);
+        step(&mut w);
+        assert_eq!(square(&w), 1.0, "from far up the squares alone");
         std::fs::remove_dir_all(root).ok();
     }
 }
