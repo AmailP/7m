@@ -41,10 +41,11 @@
 - Beaches are 5 cm of loose sand over firm, damp sand, no longer loose sand without a bottom. Every car pulls away
   on them, and gets going again after spinning its wheels; before, hardly any did. The off-road area's sand is as deep as it was.
 - The land beside the Scrub Loop is 3 cm of loose earth over a firm bed, 5 cm before.
-- **La Piera has the shape she has in two dimension drawings**: a rounder nose and tail, the engine lid up to 40 mm lower with its slits
-  over it, front arches that flare out over the wheels, lamps sunk into the wings with the pressed line between them, a taller windscreen
-  with round corners and a dark seal, a larger rear window with a bright frame, and bumpers 13 cm narrower in front and 11 cm behind. From
-  the driver's seat one sees more sky. The edge of the shade behind her side windows runs smooth, where it ran in teeth.
+- **La Piera has the shape she has in two dimension drawings**: a rounder nose and tail, the engine lid 3 cm lower at the middle and up to
+  9 cm at its side edges, its slits over it, front arches that flare out over the wheels, lamps sunk into the wings with the pressed line
+  between them, a taller windscreen with round corners and a dark seal, a larger rear window with a bright frame, and bumpers 13 cm
+  narrower in front and 11 cm behind. From the driver's seat one sees more sky. The edge of the shade behind her side windows runs smooth,
+  where it ran in teeth.
 - **Four more cars**, eleven in all: **la Lepre**, a small sports saloon of 1972, and **la Codamozza**, a small hatchback of 1989 with a
   cut-off tail, which so far stood parked at the roadside; **la Scatoletta**, a plain box-shaped hatchback of 1980; and **la Zeppa**, a
   wedge-shaped V6 saloon of 1987 with her gearbox at the rear axle. Each has two or three engines (L), two sizes of tyre and

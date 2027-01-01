@@ -28,7 +28,7 @@ exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "
 open_start(SRC)
 
 # ---------------------------------------------------------------- materials
-NEW_MATS = {"paint_055": ((.55, .03, .02), 0, .5), "room": ((.1, .1, .1), 0, .8), "c_E4DCC6": ((.77, .71, .56), 0, .5), "c_2A2A2C": ((.023, .023, .025), 0, .5), "c_9C9A92": ((0.332, 0.323, 0.287), 0, .55), "c_A9B6BC": ((0.397, 0.468, 0.503), 0, .5)}
+NEW_MATS = {"paint_055": ((.55, .03, .02), 0, .5), "room": ((.1, .1, .1), 0, .8), "c_9C9A92": ((0.332, 0.323, 0.287), 0, .55), "c_A9B6BC": ((0.397, 0.468, 0.503), 0, .5)}
 def mat(name):
     m = bpy.data.materials.get(name)
     if m: return m
@@ -391,7 +391,7 @@ DOOR = rounded([(-.615, .874), (.222, .874), (.222, 1.183), (-.392, 1.183)], [0,
 REAR = [(.310, .872), (.795, .860), (.822, .905), (.784, .985), (.703, 1.073), (.54, 1.145), (.310, 1.183)]
 window(side_pts(DOOR), NS_)
 window([V((qx(y, z), y, z)) for y, z in REAR], (1, .0566, .1924))
-# the roof's opening (as 010: front edge 0.420 ahead of the car's middle, rear edge 0.340 behind); the roof parts
+# the roof's opening (in the first model's frame: front edge 0.420 ahead of the car's middle, rear edge 0.340 behind); the roof parts
 # made for the first model's opening move with it, each point keeping its height over the roof
 OPEN_DY = -.080
 OPENING = [(-.409, -.340 + OPEN_DY, 1.0), (.409, -.340 + OPEN_DY, 1.0), (.409, .420 + OPEN_DY, 1.0), (-.409, .420 + OPEN_DY, 1.0)]
@@ -421,13 +421,13 @@ for nm in ("roof_headlining", "roof_open_lining"):     # their front edge showed
     for v in bpy.data.objects[nm].data.vertices:
         if abs(v.co.y + .48) < .002 and abs(v.co.x) < .30:
             v.co.y, v.co.z = -.456 - .026 * abs(v.co.x), 1.214 - .056 * abs(v.co.x); k += 1
-    print("OUT %s: front edge, %d points up behind the screen's edge" % (nm, k))
+    print("OUT %s: front edge, %d points up behind the screen's edge" % (nm, k)); assert k, nm
 k = 0                                                  # the opening's rim stood 1 mm over the first roof: the same here
 for v in bpy.data.objects["roof_open_rim"].data.vertices:
     hit = H.ray_cast(V((v.co.x, v.co.y, 3)), V((0, 0, -1)))[0]
     if hit is not None and v.co.z > hit.z + .001: v.co.z = hit.z + .001; k += 1
     elif hit is not None and v.co.z < hit.z - .019: v.co.z = hit.z - .019; k += 1          # its lower edge goes up with the roof: 2 cm deep at most
-print("OUT roof_open_rim: %d points brought to the roof" % k)
+print("OUT roof_open_rim: %d points brought to the roof" % k); assert k
 
 # ---------------------------------------------------------------- shut lines: flat lines on the skin, in a darker shade of the paint
 G = .005                                             # every joint 5 mm wide
@@ -435,7 +435,8 @@ JOINTS = Part()                                      # (cut as grooves they cost
 def joint(path, dirn, g=G, lift=.002, off=.001):
     """A joint along path as a flat strip on the skin, seen along dirn. A new piece only where the skin bends by more than `off`."""
     path = [V(q) for q in path]; dirn = V(dirn).normalized()
-    if path[0].x < 0 < path[1].x: path[0] = path[0].lerp(path[1], -path[0].x / (path[1].x - path[0].x))          # to the middle: it is mirrored
+    for e, i in ((0, 1), (-1, -2)):                    # an end past the middle goes to the middle: the joint is mirrored
+        if path[e].x < 0 < path[i].x: path[e] = path[e].lerp(path[i], -path[e].x / (path[i].x - path[e].x))
     k = len(path); side_ = []
     def flat(d): d = d - dirn * d.dot(dirn); return d.normalized()
     def on(q):
@@ -444,18 +445,23 @@ def joint(path, dirn, g=G, lift=.002, off=.001):
         vp = dirn.cross(flat(q - path[i - 1])) if i > 0 else None
         vn = dirn.cross(flat(path[i + 1] - q)) if i < k - 1 else None
         side_.append(vn if vp is None else vp if vn is None else (vp + vn) / (1 + vp.dot(vn)))
-    ends = []
+    P = []                                           # its two edges on the skin, a pair of points every 3 mm
     for i in range(k - 1):
-        n = max(2, int((path[i + 1] - path[i]).length / .003)); P = []
-        for t in range(n + 1):
+        n = max(2, int((path[i + 1] - path[i]).length / .003))
+        for t in range(1 if i else 0, n + 1):
             q = path[i].lerp(path[i + 1], t / n); v = side_[i].lerp(side_[i + 1], t / n) * g / 2; P.append((on(q + v), on(q - v)))
-        def far(a, b):                               # the point between a and b furthest off the straight piece
-            return max(((max((P[c][e] - P[a][e].lerp(P[b][e], (c - a) / (b - a))).length for e in (0, 1)), c) for c in range(a + 1, b)), default=(0, a))
-        keep = {0, n}; todo = [(0, n)]
-        while todo:
-            a, b = todo.pop(); d, c = far(a, b)
-            if d > off: keep.add(c); todo += [(a, c), (c, b)]
-        ends += [P[c] for c in sorted(keep)][(1 if i else 0):]
+    def off_by(a, b):                                # how far the skin's line between a and b is from the straight piece
+        far = 0
+        for e in (0, 1):
+            o = P[a][e]; d = P[b][e] - o; l = d.length_squared
+            for c in range(a + 1, b): r = P[c][e] - o; far = max(far, (r - d * (r.dot(d) / l)).length)
+        return far
+    keep = [0]                                       # each piece as long as it can be: the fewest there are
+    while keep[-1] < len(P) - 1:
+        c = keep[-1] + 1
+        while c < len(P) - 1 and off_by(keep[-1], c + 1) <= off: c += 1
+        keep.append(c)
+    ends = [P[c] for c in keep]
     for (a, b), (c, d) in zip(ends, ends[1:]):
         f = [a, b, d, c]
         if (b - a).cross(d - a).dot(dirn) < 0: f.reverse()
@@ -558,7 +564,8 @@ def fine(pts, to, w=.004):
 sym.join(JOINTS); print('OUT joints: %d triangles a side' % (2 * len(JOINTS.f)))
 row = lambda k, i, j: [V(q) for q in TAIL[k][i:j]]
 fine(row("L", 0, 4), row("M", 0, 4))
-j_ = [top(x, y)[0] for x, y in ((0, 1.026), (.18, 1.023), (.345, 1.014), (.400, 1.010))]; fine(j_, [q + V((0, .1, -.1)) for q in j_])
+# (A point at 0.320, where the skin folds: a strip straight across the fold would touch the paint.)
+j_ = [top(x, y)[0] for x, y in ((0, 1.026), (.320, 1.0155), (.345, 1.014), (.400, 1.010))]; fine(j_, [q + V((0, .1, -.1)) for q in j_])
 # bumpers: a blade with a crest, round the corners
 def blade(path, z, m=CHROME):
     full_ = [V((-x, y, z)) for x, y in path[:0:-1]] + [V((x, y, z)) for x, y in path]; k = len(full_); secs = []
@@ -633,7 +640,7 @@ print("OUT roof_steel: %d triangles, %d edge corners given the body's normals" %
 gme = bpy.data.meshes.new("glass_new"); fill_mesh(gme, glass); glass_me = finish(gme, mirror=True)
 bm = bmesh.new(); bm.from_mesh(glass_me)               # the rear side panes' edges, 4 mm high, lie against the holes' walls all round: nobody sees them
 bm.normal_update(); rim = [f for f in bm.faces if min(e.calc_length() for e in f.edges) < .006 and abs(f.calc_center_median().x) > .45 and f.calc_center_median().y > .29]
-bmesh.ops.delete(bm, geom=rim, context="FACES"); bm.to_mesh(glass_me); bm.free(); print("OUT glass: %d triangles of the panes' edges taken out" % len(rim))
+bmesh.ops.delete(bm, geom=rim, context="FACES"); bm.to_mesh(glass_me); bm.free(); print("OUT glass: %d triangles of the panes' edges taken out" % len(rim)); assert rim
 
 # ---------------------------------------------------------------- variant parts that sit on the new shape
 def part_mesh(part):
@@ -685,20 +692,20 @@ def narrow_floor(y_full=-.66, y_in=-.72, x_in=.475):
     vs = {v for f in floor() for v in f.verts if v.co.y < y_in + 1e-4 and abs(v.co.x) > x_in}
     for v in vs: v.co.x = x_in if v.co.x > 0 else -x_in
     bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if len(f.verts) > 3]); bm.to_mesh(me); bm.free()
-    print("OUT cabin_trim: the floor's front corners moved in, %d points" % len(vs))
+    print("OUT cabin_trim: the floor's front corners moved in, %d points" % len(vs)); assert vs
 narrow_floor()
 # The cabin's own wipers lie parked at the screen's foot, fitted to the first model's scuttle; under this one they would lie inside the
 # wall, where nobody sees them: they go.
 me_ = bpy.data.objects["cabin_trim"].data; mi_ = [m.name for m in me_.materials].index("c_0F0F12_matt")
 bm = bmesh.new(); bm.from_mesh(me_)
 gone = [f for f in bm.faces if f.material_index == mi_ and all(-.752 < v.co.y < -.730 and v.co.z > .86 for v in f.verts)]
-print("OUT cabin_trim: parked wipers taken out, %d faces" % len(gone))
+print("OUT cabin_trim: parked wipers taken out, %d faces" % len(gone)); assert gone
 bmesh.ops.delete(bm, geom=gone, context="FACES"); bm.to_mesh(me_); bm.free()
 # the inside mirror's stalk ended on the first model's lower screen: its upper end goes to the header's lower edge, the shortest way
 me_ = bpy.data.objects["cabin_trim"].data; k = 0
 for v in me_.vertices:
     if abs(v.co.x) < .007 and -.49 < v.co.y < -.47 and 1.17 < v.co.z < 1.19: v.co += V((0, .018, .030)); k += 1
-print("OUT cabin_trim: the mirror's stalk, %d corners moved up" % k)
+print("OUT cabin_trim: the mirror's stalk, %d corners moved up" % k); assert k
 # Small cabin parts under the roof (the sun visor) that came through the new, squarer header: each goes down as one
 # piece until its top is 4 mm under the skin. A part is the faces that share corners by place (the cabin's mesh is
 # not welded).

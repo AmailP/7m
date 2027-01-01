@@ -1,12 +1,12 @@
 blender 5.3.1
 in   9395fb68e7d0e2f9e2b83e88932cfe2c80e8bde6c8a3ccbb7c735aa0dbb99fcc  models/build.sh
-in   8a1d52792d9fdc96dc9a84a47c065128bca92d33006716ffc4ce3edb629999ac  models/cars/piera/build/001-rebuild-clean.py
+in   67b54c16ac7bbc4fa996383d905a71b468de3f2d2810aa9e6ba0bcbd9329d479  models/cars/piera/build/001-rebuild-clean.py
 in   743efc5548f661531218d9bf36035b9470f50c9f336bc0fb11fa831dd393ff0e  models/cars/piera/build/002-folded-cloth.py
 in   a50b8b4b9e49b1f169fda31e317353c910fe831647c93eddb124583a018bb83b  models/cars/piera/build/003-trim.py
 in   9bfa27843b2f25a7e379657ab66d5e2c1a918a0894d8cbdaf0dcb840b9a1b251  models/cars/piera/build/004-export.py
-in   81c5b9fc570102da76b02ea239e3be77b56428722b23d70b88df9caff8e88bd3  models/cars/piera/build/005-game-export.py
+in   9857a5ed84c88764c68be042022150341eca8ade4de6174e2fac075327f341af  models/cars/piera/build/005-game-export.py
 in   165bd04f5f7f06f13fec0ad426939bdcbd5f1e8007654ef41a835a94434e5ac9  models/cars/piera/build/006-people.py
-in   37e64bbf0d8b63b361e82cbe78cbf5e68aeaa325de1520c0ec002a2e9ffe307d  models/cars/piera/build/007-roof.py
+in   1a5e6509866aa6d35a23a5c2d2cc730cb5af9e0ba3b5046d347eac715ef7d1ae  models/cars/piera/build/007-roof.py
 in   5e8883f0e533771f0650d0796621322afbd4440fb26153676172ef5ff9bbbecb  models/cars/piera/start.glb
 in   0d71fff8bb24b4d976fe8fe2d18b128f3d706ab53a2fc58d127d8bb59c1d685c  models/shared/check.py
 in   99c65ea13f0c3ca6f5b5b97947ead7fce5843e25744f0967d4becce10f051129  models/shared/clean.py
@@ -17,4 +17,4 @@ in   288477a99d443595915f9e7a68a1fa5e3b3cb1ddd78b5b21e7011565b1029310  models/sh
 in   9e733999d1eea928cf88a716d687987707b9300773ee1fa282095e28d7019232  models/shared/people.py
 in   7acadadc4abb6c64003f29c6b9582972ed014845487b0d048a5ea84b1f9ae8ea  models/shared/start.py
 card 4213e835c20e421224df872c60abe4e267aa9f2cf1c8bf9a3ab173a8b7e80138  models/cars/piera/README.md
-out  8f62f538e8180e86e2d7f2e9bdee8eeb5c43febe6d1f5138f64b3afa738f2229  assets/cars/piera/piera.glb
+out  7216d557516cf31338dac09bde94d561ab4915efab79f0ad0ba7b7e16f634def  assets/cars/piera/piera.glb
