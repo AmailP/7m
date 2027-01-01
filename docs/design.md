@@ -777,6 +777,19 @@ note](superpowers/specs/2026-12-29-tozza-design.md) has the sources and the tabl
 - Less grip on a circle than a test measured (0.88 g beside 0.94), and a smaller turning circle than published (9.7 m beside 10.4).
 - In a bend of 0.65 g at 80 km/h, the steering held, 10 % of the brake pedal brings her tail round; 5 % does not up to 0.7 g.
 
+## Vehicle data (la Grintosa)
+
+A wide-arched five-door hatchback of 1992 with four driven wheels, an original design inspired by the cars of her time: [her design
+note](superpowers/specs/2026-12-29-grintosa-design.md) has the sources and the tables of what comes out beside the published figures.
+
+- Engine and gearbox across the front, an epicyclic centre differential with a viscous coupling, a torque-sensing rear differential; struts
+  and a bar at either end. The sizes, weights, gears, springs, bars, brakes and the engine's curves are her workshop manual's; the
+  viscous coupling's torque is another car's, measured by an owner; the turbocharger, the dampers and the tyres' grip are estimates.
+- She is slower from rest than the tests (7.1 s to 60 mph beside 6.0 and less) with the driver all cars share, and faster at the top (227 km/h
+  beside 212 and 215).
+- Below full boost she has more torque in steady running than the manual's curve, by half at 2000 rpm, where the boost takes nine seconds to come.
+- A wider turning circle than published (11.7 m beside 10.4).
+
 ## Car description (`params`, `axle`, `driveline`, `car_file`)
 
 A car is data: `CarParams`, read from its file `assets/cars/<key>/car.ron` (`car_file::CarFile`).
@@ -826,22 +839,23 @@ rubber is a law of its file too (`params::Rubber`, below). The parts:
   its own anti-roll coupling between two points of its left and right assemblies (the
   transverse leaf's), which then replaces the bar.
 - **Drive layout** (`DriveLayout`): crank axis and engine mount nodes; the axle the
-  gearbox drives and its final drive (`DiffKind::Open` or `ClutchLsd`, using the
-  driveline's `lsd_*` settings; `DiffMount::Body(nodes)` for a chassis-mounted final drive,
+  gearbox drives and its final drive (`DiffKind::Open`; `ClutchLsd`, using the
+  driveline's `lsd_*` settings; or `TorqueSensing`, with its own bias; `DiffMount::Body(nodes)` for a chassis-mounted final drive,
   `DiffMount::Axle` for a live axle, whose reaction then acts on the axle assembly); and an
   optional lever-selected `Transfer` that couples the other axle's final drive rigidly
   (ratio of the two carriers' speeds, input-shaft axis, its own final drive and the
   ratio of that final drive, the propeller shaft's inertia, whether the other axle has
   free-wheeling hubs, and a low range if the case has one; the lever's places are
-  `TransferPlace`, set by `Car::set_transfer_place`, or by `Car::set_transfer` in or out). The rotational solve handles rear, front and
-  coupled drive; the coupling is an unbounded constraint whose torque is the wind-up.
+  `TransferPlace`, set by `Car::set_transfer_place`, or by `Car::set_transfer` in or out); or, in place of a transfer, a
+  `CentreDiff` that drives both axles all the time. The rotational solve handles rear, front,
+  coupled and full-time drive; the coupling is an unbounded constraint whose torque is the wind-up.
   Gear ratios are a list (its length is the number of gears), with an optional direct
   gear; the handbrake axle, the rim contact (`Rim`) and the body contact limits are data
   too. `Car::new` checks the driven and handbrake axle indices (0 or 1).
 - A pressure-reducing valve in the rear brake line (`BrakeParams::rear_valve`): the whole line pressure up to a cut-in and a share
   of the rise beyond it; the cut-in is fixed, or goes with the rear wheels' mean travel, which is how a part with a lever on the axle
-  feels the load. `rear_max` is then the torque at the full line pressure. La Lepre's follows the load; la Scatoletta's, la Zeppa's, la
-  Codamozza's, la Gipippa's, il Soffione's, la Tozza's and la Briciola's are fixed. Il Soffione's figures, 18 bar and 0.46, are relayed from the workshop manual by an owners' forum. No figures of the others' good enough to take were found: the share, 0.4, is
+  feels the load. `rear_max` is then the torque at the full line pressure. La Lepre's and la Grintosa's follow the load; la Scatoletta's, la Zeppa's, la
+  Codamozza's, la Gipippa's, il Soffione's, la Tozza's and la Briciola's are fixed. Il Soffione's figures, 18 bar and 0.46, are relayed from the workshop manual by an owners' forum; la Grintosa's share, 0.36, is her workshop manual's. No figures of the others' good enough to take were found: the share, 0.4, is
   assumed between two of other cars (0.36, from a workshop manual, and 0.46, relayed from one by an owners' forum), and the cut-in is worked out from one assumption, both axles at the grip together in a stop of 0.85 g, the driver alone
   (`tests/brakes/mod.rs`). La Cassapanca's
   cut-in, 50 bar, is a workshop manual's; the same assumption would give 54. What comes out is in the four cars' [design note](superpowers/specs/2026-12-29-four-more-cars-design.md).
@@ -904,6 +918,16 @@ rubber is a law of its file too (`params::Rubber`, below). The parts:
   Not modelled: cable stretch, fade, wear, a ratchet; and hand and foot brake simply
   add on the rear wheels (la Paciosa's rears reach 652 + 874 Nm with both), where in a
   drum the two work the same shoes and the larger would be nearer the truth.
+
+Centre differential (`DriveLayout::centre`). Epicyclic gears behind the gearbox's final drive: they share its torque between
+the axles in a fixed proportion whatever the speeds, so the input turns at the mean of the two carriers weighted by the
+shares, and no power is made or lost. A viscous coupling between the two outputs takes torque from the faster axle and gives
+it to the slower, by a law that is straight at small speed differences and a power of the difference above them. A
+torque-sensing differential (`DiffKind::TorqueSensing`) lets one wheel have up to `bias` times the other's torque; with one
+wheel unloaded the other gets nothing either. `Telemetry` has the coupling's torque and the four half shafts'. Not modelled:
+the coupling's heating, the centre gears' own inertia and friction, a gearbox without synchromesh ahead of it (refused).
+The laws and their figures: `docs/superpowers/specs/2026-12-29-grintosa-design.md`.
+The gears' loss is taken at the wheels, from both axles by their shares, so the propeller shaft's torque is the one before it: up to a tenth high.
 
 Part-time transfer details. The propeller-shaft torque is the coupled carrier's torque
 divided by the coupled final drive's own ratio (not the driven one's), and the engine unit
@@ -1433,6 +1457,7 @@ and faster and faster; every wheel locked from 50 km/h):
 | la Tozza | 0.63 / 0.62 | 0.59 / 0.58 | 0.55 / 0.57 | 0.43 / 0.40 | 0.47 / 0.55 |
 | la Briciola | 0.56 / 0.61 | 0.52 / 0.57 | 0.49 / 0.56 | 0.39 / 0.40 | 0.46 / 0.56 |
 | la Cassapanca | 0.54 / 0.60 | 0.50 / 0.55 | 0.47 / 0.54 | 0.38 / 0.39 | 0.47 / 0.56 |
+| la Grintosa | 0.53 / 0.57 | 0.50 / 0.53 | 0.46 / 0.52 | 0.37 / 0.37 | 0.47 / 0.56 |
 
 *A dry beach is loose only on top.* 5 cm of the dry sand (`terrain::BEACH_DRY`) over a
 rigid bottom, wherever the cover is `Sand`; the wet beach stays the LETE sand, without a
@@ -1482,6 +1507,7 @@ drag in g, the probe above):
 | la Tozza | 37.5 | 34.3 | 27.0 | 0.32 | 0.67 | 0.11, 0.18, 0.33 |
 | la Briciola | 36.6 | 25.3 | 14.0 | 0.33 | 0.65 | 0.11, 0.19, 0.37 |
 | la Cassapanca | 41.1 | 32.0 | 19.1 | 0.38 | 0.61 | 0.08, 0.13, 0.29 |
+| la Grintosa | 70.3 | 63.5 | 54.8 | 0.36 | 0.61 | 0.09, 0.15, 0.30 |
 
 Up 10 % la Scheggia hardly moves.
 
@@ -1560,6 +1586,7 @@ model's steady state, not a published figure). 30 % is the steepest tried.
 | la Tozza | 5 % (5 %) | 25 % (28 %) | 20 % (22 %) |
 | la Briciola | flat only (−1 %) | 15 % (27 %) | 10 % (20 %) |
 | la Cassapanca | flat only (1 %) | 20 % (23 %) | 10 % (17 %) |
+| la Grintosa | 10 % (13 %) | 30 % (47 %) | 30 % (38 %) |
 
 On the flat, metres in 10 s from rest:
 
@@ -1584,6 +1611,7 @@ On the flat, metres in 10 s from rest:
 | la Tozza | 15 | 106 | 84 | 56 | 17 | 0.2 |
 | la Briciola | 3.8 | 90 | 56 | 29 | 4.7 | 0.2 |
 | la Cassapanca | 8.0 | 92 | 60 | 31 | 5.4 | 0.5 |
+| la Grintosa | 25 | 123 | 118 | 107 | 48 | 42 |
 
 In deep mud no car moves: the cars rest on their floors. La Peperina on her slicks
 is the worst of all on soft sand (no grooves, the heaviest wheel loads of the
@@ -2678,6 +2706,7 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   | la Tozza | 2:26.1 | 27.6 s (+7.8 s) | 19.9 s |
   | la Briciola | 2:27.6 | 28.6 s (+8.7 s) | 19.9 s |
   | la Cassapanca | 2:26.6 | 27.5 s (+7.6 s) | 20.0 s |
+  | la Grintosa | 2:25.6 | 26.9 s (+7.1 s) | 19.9 s |
 
   The Trial's driver (`TRIAL_PACE`, choices) asks 6 m/s into the bog and up the climb and
   4 down; the Trial's and the carousel's times run from the fork to the join. Over the
@@ -2694,11 +2723,11 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   at 8 m/s turned 20 and 45° off the way, every car gets across in 2.5 to 4.8 s.
   Back from the land from rest, about 25 m from the windrow's foot, square on and at
   45°, on 0.15 to full throttle (`windrows_are_crossed_and_climbed`): every car gets
-  back both ways on a quarter of throttle or more (0.15 is too little for la Piera and la Peperina at
-  45°). Low cars scrape (la Paciosa with 61 kN on her
+  back both ways on a quarter of throttle or more (0.15 is too little for la Piera, la Peperina
+  and la Grintosa at 45°). Low cars scrape (la Paciosa with 61 kN on her
   floor square on). Left astride a windrow's crest, the floor on it
   (`a_car_left_on_a_windrow_gets_off`, `BEACHED_ASTRIDE`): most cars get off in 2.5 to 4.4 s,
-  la Berta in 10 s, la Gipippa with the lever out, il Soffione and la Tozza in 28 s, la Briciola in 33 s; la Peperina on
+  la Berta in 11 s, la Gipippa with the lever out, il Soffione and la Tozza in 28 s, la Briciola in 33 s; la Peperina on
   slicks, la Paciosa, la Zeppa, la Visiera and la Cassapanca stay beached. The windrows'
   crests as the field has them stand at 71 to 100 % of their height, by where its 1 m
   cells' nodes fall across the 2.5 m base: with `ROW_VARY`, about 0.15 to 0.39 m. No

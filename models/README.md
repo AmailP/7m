@@ -22,6 +22,7 @@ next build starts again from the scripts.
 | la Tozza, the short wide hatchback | [`cars/tozza`](cars/tozza/README.md) |
 | la Briciola, the smallest | [`cars/briciola`](cars/briciola/README.md) |
 | la Cassapanca, the estate | [`cars/cassapanca`](cars/cassapanca/README.md) |
+| la Grintosa, the hatchback with four driven wheels | [`cars/grintosa`](cars/grintosa/README.md) |
 | la Gipippa, the open 4x4 | [`cars/gipippa`](cars/gipippa/README.md) |
 
 Seven cars also have a `start.glb`, the file their build opens first. It gives the places of the

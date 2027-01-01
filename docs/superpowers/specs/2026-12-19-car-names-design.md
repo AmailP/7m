@@ -38,6 +38,7 @@ Each was searched on the web on 19 December 2026 and found to be nobody's car.
 | sloping-hatch small hatchback (once "shoebox") | **la Scatoletta** (`scatoletta`) | utilitaria | A scatoletta is a little box or tin. |
 | 2+2 coupé | **il Soffione** (`soffione`) | coupé | The dandelion's clock, a steam vent, a big puff of breath: for the turbocharger. |
 | short wide hatchback | **la Tozza** (`tozza`) | berlinetta | Tozza is stocky: short and broad. Searched on 29 December 2026. |
+| wide-arched hatchback with four driven wheels | **la Grintosa** (`grintosa`) | berlina 4x4 | Grintosa has grit: she digs in and pushes. Searched on 29 December 2026. |
 | wedge saloon | **la Zeppa** (`zeppa`) | berlina sport | A zeppa is a wedge. Named by the owner on 23 December 2026. |
 | short wedge coupé | **la Visiera** (`visiera`) | berlinetta | A helmet's visor: her windscreen wraps round the cabin like one. Searched on 29 December 2026. |
 | smallest two-door saloon | **la Briciola** (`briciola`) | utilitaria sport | The crumb. Searched on 29 December 2026. |

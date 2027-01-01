@@ -48,7 +48,7 @@ pub struct Game {
     /// The road wheels' angle at full lock the autodrive steers by (none: the physics' own).
     #[serde(default)]
     pub autodrive_lock: Option<LockAt>,
-    /// The axle whose wheel spin the traction aid watches (none: the driven one).
+    /// The axle whose wheel spin the traction aid watches (none: the driven one, or both behind a centre differential).
     #[serde(default)]
     pub traction_aid: Option<Axle>,
     /// Its colour of the palette, for a car without a paint option (none: its model's).

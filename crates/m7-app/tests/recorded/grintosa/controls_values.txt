@@ -1,0 +1,35 @@
+c666430c8b1a9dee 0.028892435740514113 0.014445374859136665 grintosa | keys: steering, 0 m/s, aid
+b66e348af7ba7aca 0.08857708324245711 0.04430980947984501 grintosa | keys: pedals, 0 m/s, aid, wheelspin
+b66e348af7ba7aca 0.11382023991275901 0.05692544331264 grintosa | keys: pedals, 0 m/s, aid, no wheelspin
+c666430c8b1a9dee 0.028892435740514113 0.014445374859136665 grintosa | keys: steering, 0 m/s, no aid
+b66e348af7ba7aca 0.11382023991275901 0.05692544331264 grintosa | keys: pedals, 0 m/s, no aid, wheelspin
+b66e348af7ba7aca 0.11382023991275901 0.05692544331264 grintosa | keys: pedals, 0 m/s, no aid, no wheelspin
+1c56191e44debffb 0.1387688420166549 0.06915353139510266 grintosa | wheel, 0 m/s
+38cb0b0cf2db31de 0.14161489562703192 0.07086803436989976 grintosa | handover, 0 m/s
+c666430c8b1a9dee 0.01598408257285743 0.007994752721437464 grintosa | keys: steering, 10 m/s, aid
+b66e348af7ba7aca 0.08857708324245711 0.04430980947984501 grintosa | keys: pedals, 10 m/s, aid, wheelspin
+b66e348af7ba7aca 0.11382023991275901 0.05692544331264 grintosa | keys: pedals, 10 m/s, aid, no wheelspin
+c666430c8b1a9dee 0.01598408257285743 0.007994752721437464 grintosa | keys: steering, 10 m/s, no aid
+b66e348af7ba7aca 0.11382023991275901 0.05692544331264 grintosa | keys: pedals, 10 m/s, no aid, wheelspin
+b66e348af7ba7aca 0.11382023991275901 0.05692544331264 grintosa | keys: pedals, 10 m/s, no aid, no wheelspin
+1c56191e44debffb 0.1387688420166549 0.06915353139510266 grintosa | wheel, 10 m/s
+38cb0b0cf2db31de 0.12589352052144834 0.06301828548981604 grintosa | handover, 10 m/s
+c666430c8b1a9dee 0.005879351941909914 0.002942531094519805 grintosa | keys: steering, 25 m/s, aid
+b66e348af7ba7aca 0.08857708324245711 0.04430980947984501 grintosa | keys: pedals, 25 m/s, aid, wheelspin
+b66e348af7ba7aca 0.11382023991275901 0.05692544331264 grintosa | keys: pedals, 25 m/s, aid, no wheelspin
+c666430c8b1a9dee 0.005879351941909914 0.002942531094519805 grintosa | keys: steering, 25 m/s, no aid
+b66e348af7ba7aca 0.11382023991275901 0.05692544331264 grintosa | keys: pedals, 25 m/s, no aid, wheelspin
+b66e348af7ba7aca 0.11382023991275901 0.05692544331264 grintosa | keys: pedals, 25 m/s, no aid, no wheelspin
+1c56191e44debffb 0.1387688420166549 0.06915353139510266 grintosa | wheel, 25 m/s
+38cb0b0cf2db31de 0.10969115239707034 0.05492128547229114 grintosa | handover, 25 m/s
+c666430c8b1a9dee 0.004388855833749747 0.0021962804318550323 grintosa | keys: steering, 45 m/s, aid
+b66e348af7ba7aca 0.08857708324245711 0.04430980947984501 grintosa | keys: pedals, 45 m/s, aid, wheelspin
+b66e348af7ba7aca 0.11382023991275901 0.05692544331264 grintosa | keys: pedals, 45 m/s, aid, no wheelspin
+c666430c8b1a9dee 0.004388855833749747 0.0021962804318550323 grintosa | keys: steering, 45 m/s, no aid
+b66e348af7ba7aca 0.11382023991275901 0.05692544331264 grintosa | keys: pedals, 45 m/s, no aid, wheelspin
+b66e348af7ba7aca 0.11382023991275901 0.05692544331264 grintosa | keys: pedals, 45 m/s, no aid, no wheelspin
+1c56191e44debffb 0.1387688420166549 0.06915353139510266 grintosa | wheel, 45 m/s
+38cb0b0cf2db31de 0.09868103452135092 0.04942093852467468 grintosa | handover, 45 m/s
+f6cf7998afc47aeb -0.0024104154200480813 -0.001189187539490632 grintosa | keys: all speeds from, 0 m/s
+f6cf7998afc47aeb 0.025 0.012563001344283111 grintosa | wheel: all speeds from, 0 m/s
+0687f9a073f1669b 0.049634188603798736 0.025138634234238098 grintosa | shifts queued on the standing car

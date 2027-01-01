@@ -1,12 +1,12 @@
 # 7m
 
-A low-fi driving game with sim-level physics: sixteen very different cars on 29 km of real
+A low-fi driving game with sim-level physics: seventeen very different cars on 29 km of real
 Sicilian coast road, from Castel di Tusa to Cefalù, or in a parking lot full of kerbs and
 cones. A lightweight open-wheel roadster, a small 1980s hatchback 4x4, a 1960s
 rear-engined city car, a front-drive club racing hatchback on slicks, a family saloon, a
 minibus, an open 4x4, three small front-drive cars, a rear-drive sports saloon, a
-mid-engined wedge, a tiny 1960s saloon on rubber springs and a big estate, each
-built from its own measurements, and each with an Italian nickname of our own. The cars are
+mid-engined wedge, a tiny 1960s saloon on rubber springs, a big estate and a turbocharged
+hatchback with four driven wheels, each built from its own measurements, and each with an Italian nickname of our own. The cars are
 simulated, not scripted: RK4 at 1 kHz, a flexible chassis, link, strut, leaf-spring and
 swinging-arm suspension, Magic Formula tyres, and an engine, clutch, gearbox and
 differential. Every slide comes out of the physics.
@@ -99,11 +99,11 @@ Drive with the arrow keys or W A S D, Space for the handbrake, K / M (or E / Q) 
 up / down. Press **H** in the game for every key; the setup drawer's **Keyboard** tab
 (Tab) changes them. Keyboard, gamepad and steering wheel with pedals all work.
 
-Sixteen cars, switched with O (or start with `7m --car camoscio`,
+Seventeen cars, switched with O (or start with `7m --car camoscio`,
 `7m --car piera`, `7m --car peperina`, `7m --car paciosa`, `7m --car berta`, `7m --car gipippa`,
 `7m --car lepre`, `7m --car scatoletta`, `7m --car zeppa`, `7m --car codamozza`, `7m --car soffione`,
 `7m --car visiera`, `7m --car tozza`,
-`7m --car briciola` or `7m --car cassapanca`):
+`7m --car briciola`, `7m --car cassapanca` or `7m --car grintosa`):
 
 - **La Scheggia** (barchetta), the roadster: about 565 kg, rear drive, a limited-slip differential and two engines
   to choose from (L).
@@ -147,6 +147,8 @@ Sixteen cars, switched with O (or start with `7m --car camoscio`,
   driver. Three engines, two sizes of tyre, six paints.
 - **La Cassapanca** (familiare), the long square estate of 1987: a 2.3 litre four in front, a live axle on coils behind, 115 PS for 1450 kg with
   its driver, and a good deal of lean. Two engines, two sizes of tyre, eight paints.
+- **La Grintosa** (berlina 4x4), the wide-arched five-door of 1992: a turbocharged two litre four across the front, 210 PS, and all four wheels driven all
+  the time. Three engines, three sizes of tyre, four paints.
 
 ![Il Camoscio in Finale](docs/img/camoscio.png)
 
@@ -186,6 +188,8 @@ Sixteen cars, switched with O (or start with `7m --car camoscio`,
 ![La Cassapanca on the hill of Tusa](docs/img/cassapanca.png)
 
 ![La Tozza in Finale](docs/img/tozza.png)
+
+![La Grintosa in Finale](docs/img/grintosa.png)
 
 Through the gate in the parking lot's west wall there is an off-road training area:
 strips of every ground from asphalt to deep mud, slope ramps up to 50 %, side slopes, an

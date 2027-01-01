@@ -965,7 +965,7 @@ fn the_sim_fills_the_cars_side_as_the_cases_do() {
             wheel_turn_deg: kind.wheel_turn_deg(sc.car.params()),
             wheelbase: sc.car.params().wheelbase,
         });
-        let driven = kind.traction_axle().wheels();
+        let driven = kind.traction_wheels();
         let mut grip = crate::car_grip::CarGrip::default();
         for i in 0..2000 {
             let (hands, feet) = match i / 500 {

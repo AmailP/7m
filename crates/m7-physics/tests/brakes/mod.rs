@@ -6,8 +6,8 @@ use m7_physics::{Car, Controls};
 
 const DT: f64 = 0.001;
 const G: f64 = 9.81;
-/// What the valves let on beyond the cut-in: assumed for every car here, between the 0.36 of a workshop
-/// manual and the 0.46 an owners' forum relays from one, both other cars'.
+/// What the valves let on beyond the cut-in: assumed for the cars whose own was not found, between the 0.36 of a workshop
+/// manual (la Grintosa's own) and the 0.46 an owners' forum relays from one (il Soffione's).
 const SHARE: f64 = 0.4;
 
 /// The pedal pressed over five seconds from 100 km/h, in neutral, until a wheel locks: the wheel, and the deceleration then [g].
@@ -53,6 +53,11 @@ pub fn first_axles(p: &CarParams) -> String {
 /// driver alone and a full tank. With `follows_the_load`, in proportion to the rear wheels' load. And the law itself, at that stop, gives
 /// the rear what it needs. Gives the rear's share of the front's pressure there: what one fixed split set by the same assumption has.
 pub fn the_valve_follows_from_its_assumption(car: &Car, follows_the_load: bool) -> f64 {
+    the_valve_follows_with_a_share_of(car, follows_the_load, SHARE)
+}
+
+/// The same for a car whose valve's share beyond the cut-in is published.
+pub fn the_valve_follows_with_a_share_of(car: &Car, follows_the_load: bool, let_on: f64) -> f64 {
     let (p, i) = (car.params(), car.info());
     let v = p.brakes.rear_valve.as_ref().expect("a car with a valve");
     let (z, weight) = (0.85, i.total_mass * G);
@@ -61,7 +66,7 @@ pub fn the_valve_follows_from_its_assumption(car: &Car, follows_the_load: bool) 
     // The line pressure at which a wheel's brake holds z of its load.
     let needs = |t: &m7_physics::tyre::TyreParams, load: f64, full: f64| z * load * (t.radius - load / t.k_radial) / full * v.line;
     let (pf, pr) = (needs(&p.tyre_front, front, p.brakes.front_max), needs(&p.tyre_rear, rear, p.brakes.rear_max));
-    let there = (pr - SHARE * pf) / (1.0 - SHARE);
+    let there = (pr - let_on * pf) / (1.0 - let_on);
     let (cut_in, per_travel) = if follows_the_load {
         (there * share(0.0) / share(z), there / rear * i.wheel_rate[1])
     } else {
@@ -69,7 +74,7 @@ pub fn the_valve_follows_from_its_assumption(car: &Car, follows_the_load: bool) 
     };
     println!("at {z} g: rear share {:.4}, front {:.1} bar, rear {:.1} bar, cut-in there {:.1} bar", share(z), pf / 1e5, pr / 1e5, there / 1e5);
     println!("cut-in {:.1} bar (file {:.1}), {:.0} bar/m (file {:.0})", cut_in / 1e5, v.cut_in / 1e5, per_travel / 1e5, v.cut_in_per_travel / 1e5);
-    assert_eq!(v.share, SHARE);
+    assert_eq!(v.share, let_on);
     assert!((v.cut_in - cut_in).abs() < 0.5e5 && (v.cut_in_per_travel - per_travel).abs() < 0.01 * per_travel + 1.0);
     // (The wheels' travel in that stop: what their springs give back as the load goes.)
     let travel = (rear - weight * share(0.0) / 2.0) / i.wheel_rate[1];

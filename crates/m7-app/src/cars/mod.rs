@@ -417,6 +417,15 @@ impl CarKind {
         })
     }
 
+    /// The wheels whose spin the traction aid watches: all four behind a centre differential, unless the file names an axle.
+    pub fn traction_wheels(self) -> std::ops::Range<usize> {
+        if self.game().traction_aid.is_none() && self.file().physics.drive.centre.is_some() {
+            0..4
+        } else {
+            self.traction_axle().wheels()
+        }
+    }
+
     /// The road wheels' angle at full lock that the autodrive steers by [rad].
     pub fn autodrive_full_lock(self, car: &m7_physics::Car) -> f64 {
         match self.game().autodrive_lock {
@@ -681,6 +690,21 @@ mod tests {
         ];
         for (k, key) in named {
             assert_eq!(k.key(), key);
+        }
+    }
+
+    /// The throttle key backs off for a wheel that spins on either axle of a car with a centre differential, on the others for one of the
+    /// axle that `traction_axle` names.
+    #[test]
+    fn the_traction_aid_watches_the_wheels_of_each_car() {
+        for k in CarKind::all() {
+            let p = k.params();
+            let want = if p.drive.centre.is_some() { 0..4 } else { k.traction_axle().wheels() };
+            assert_eq!(k.traction_wheels(), want, "{}", k.key());
+        }
+        let named = [("grintosa", 0..4), ("camoscio", 2..4), ("lepre", 0..2)];
+        for (key, want) in named {
+            assert_eq!(CarKind::parse(key).unwrap().traction_wheels(), want, "{key}");
         }
     }
 
