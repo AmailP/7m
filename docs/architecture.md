@@ -152,6 +152,8 @@ flowchart TB
         fosm["<b>m7-osm-format</b> (lib)<br/>osm/: types, writer, reader"]
         fopen["<b>m7-open-format</b> (lib)<br/>open/: types, writer, reader"]
         cells["<b>m7-cells</b> (lib)<br/>S2 cells, regional frames,<br/>object files and lists"]
+        ctl["<b>m7-controls</b> (lib)<br/>devices' input shaped into<br/>a car's controls; knows no car"]
+        files["<b>m7-files</b> (lib)<br/>the player's folders, the files<br/>in them, data files read,<br/>the local time"]
         phys["<b>m7-physics</b> (lib)<br/>f64; reads a car's file<br/>FEM frame, linkages, tyres, driveline,<br/>turbocharger, RK4"]
         carfiles[("assets/cars/&lt;key&gt;/car.ron<br/><i>each car's physics</i>")]
         bricks[("assets/world/v12/<br/><i>scene bricks: the release's pack<br/>(packaging/bricks.txt), or online</i>")]
@@ -174,7 +176,9 @@ flowchart TB
     rawopen --> open
     game -- "reads" --> bricks
     phys -- "reads" --> carfiles
-    game -- "reads / writes" --> user
+    game -- "RawInput, CarSide" --> ctl --> phys
+    ctl --> files
+    game --> files -- "reads / writes" --> user
 
     style game fill:#ffe600,stroke:#111,color:#111
     style scene fill:#ffe600,stroke:#111,color:#111
@@ -184,13 +188,15 @@ flowchart TB
 | Container | Kind | Depends on | Size |
 | --- | --- | --- | --- |
 | `m7-physics` | library | `nalgebra`, `serde`, `ron` | about 13 000 lines |
+| `m7-files` | library | `serde_json`, `web-sys` (web: the browser's storage) | about 1 100 |
+| `m7-controls` | library | `m7-files`, `m7-physics` (what a controller gives: `Controls`), `serde_json`, `bevy_input` and `bevy_ecs` (the keys' names, a seat as the engine keeps it), `web-sys` (web: which computer) | about 9 300, nearly half of them tests |
 | `m7-cells` | library | `miniz_oxide` | about 1 900 |
 | `m7-osm-format`, `m7-open-format` | libraries | `m7-cells` | about 2 000 together |
 | `m7-inputs` | library | `ron`, `serde` (the sources' description) | about 660 |
 | `m7-osm` | library + `m7-osm` | `m7-cells`, `m7-osm-format`, `m7-inputs`, `serde_json`; a test holds these lists | about 2 500 |
 | `m7-open` | library + `m7-open` | `m7-cells`, `m7-open-format`, `m7-inputs`; `tiff`, `flate2`, `ruzstd` and `weezl` (GeoTIFF: numbers, compression), `proj4rs` and `crs-definitions` (coordinate systems), `ron` and `serde` (its rule file) | about 5 900 |
 | `m7-scene` | library | `m7-physics`, `m7-cells`, `m7-osm-format`, `m7-open-format`, `serde`, `serde_json`, `ron` (what stands in a place), `miniz_oxide` | about 25 000, of which the join (`join/`) about 7 700 and the ground set (`ground.rs`) about 3 600 |
-| `m7-app` (`7m`) | binary | `m7-physics`, `m7-scene`, `m7-osm-format`, `m7-open-format`, Bevy, egui, `hidapi` (native), `libm` (force feedback's maths, pinned), `ctrlc` (native: stopping a trace replay's force), `keepawake` (macOS, Windows, Linux: the screen kept on), `wasm-bindgen` (web), `winresource` (build script: the icon in `7m.exe`), `miniz_oxide` (the ghosts' files), `gltf` (reads car models from GLB files); `gilrs-core`, under Bevy's gamepads, is the copy in `vendor/` (below) | about 216 000, nearly half of them tests |
+| `m7-app` (`7m`) | binary | `m7-controls`, `m7-files`, `m7-physics`, `m7-scene`, `m7-osm-format`, `m7-open-format`, Bevy, egui, `hidapi` (native), `libm` (force feedback's maths, pinned), `ctrlc` (native: stopping a trace replay's force), `keepawake` (macOS, Windows, Linux: the screen kept on), `wasm-bindgen` (web), `winresource` (build script: the icon in `7m.exe`), `miniz_oxide` (the ghosts' files), `gltf` (reads car models from GLB files); `gilrs-core`, under Bevy's gamepads, is the copy in `vendor/` (below) | about 204 000, nearly half of them tests |
 | `m7-mcp` | binary | `serde_json` | about 380 |
 
 `m7-mcp` shares no code with the game, only the control channel's protocol: it reads and
@@ -228,8 +234,8 @@ a Bevy app: it is the same code the window, the self-test, `--replay`, `--where`
 evaluation and the control channel's tests run.
 
 The core and the bricks in memory are to name nothing above them: nothing that draws, shows or
-listens, nor the engine. They still do in places, the engine's log, clock and key names among
-them. `crates/m7-app/tests/module_directions.ron` says which modules these are and lists what they
+listens, nor the engine. They still do in places, the engine's log and clock among them, and the
+controls, a crate of their own, take the keys' names from the engine's `bevy_input`. `crates/m7-app/tests/module_directions.ron` says which modules these are and lists what they
 still name above them; a test (`module_directions.rs`) reads the code, fails on a new name and says what to
 do about it. The list gets shorter; a name may take the place of another that hid it.
 
@@ -246,13 +252,13 @@ flowchart TB
         control["control · control_web · qr<br/>MCP lines and the tuning page,<br/>handle() on Sim; the last notes<br/>written (notes, course_map)"]
         tele["telemetry (the plots) · recorder<br/>(a row a frame of the drive)<br/>drivelog · road_records<br/>(the records of the races on the roads)"]
         tools["selftest · incidents (--where)<br/>redrive (--replay) · last_drive<br/>(a note's last minute)<br/>headless (--headless: a drive<br/>without a picture)<br/>snapshot · notes · picture · bench<br/>shots (--screenshot, --shots)<br/>results_demo<br/>challenge_watch (--watch-challenges:<br/>the list and the challenges' files read again)<br/>overrides_watch (a changed file of<br/>overrides/ read again)<br/>world_bake (pictures) · world_bricks (bricks)"]
-        store["store · paths · cli<br/>data_file (data files read with<br/>file, line and field in their errors)<br/>clock · numbers · driver_name · blend<br/>(time, numbers, names as text;<br/>how colours are mixed)"]
+        store["cli · numbers · driver_name · blend<br/>(numbers, names as text;<br/>how colours are mixed)<br/>in m7-files: store · paths ·<br/>data_file (data files read with<br/>file, line and field in their errors)<br/>· clock (the local time as text)"]
     end
 
     subgraph core["Simulation core: runs without a Bevy app"]
         direction LR
         simc["<b>Sim</b> (sim.rs): the world and its cars (SimCar)<br/>tick: controller → contact → Car::step, 1 ms, per car<br/>advance: accumulator, catch-up ≤ 50 ms"]
-        shaping["controls: a Controller per car<br/>(CarSide in, Controls out)<br/>shaping: keyboard · gamepad · wheel<br/>(curve: a wheel's own) over rate<br/>traction (the player's aid)<br/>settings (each device's and the aid's<br/>figures: the player's file, else the<br/>game's in assets/), read by device_file<br/>bindings (the keyboard file's layouts,<br/>fixed and reserved keys)<br/>own_keys · saved_keys (the player's keys<br/>in their keyboard file; those an older<br/>game saved, moved there once)<br/>keymap (the keys' names, which key<br/>does what) · wheel_functions (what a<br/>wheel can be bound to)<br/>players (whose each layout is)<br/>driver (a player's layouts merged)"]
+        shaping["m7-controls: a Controller per car<br/>(CarSide in, Controls out)<br/>shaping: keyboard · gamepad · wheel<br/>(curve: a wheel's own) over rate<br/>traction (the player's aid)<br/>settings (each device's and the aid's<br/>figures: the player's file, else the<br/>game's in assets/), read by device_file<br/>bindings (the keyboard file's layouts,<br/>fixed and reserved keys)<br/>own_keys · saved_keys (the player's keys<br/>in their keyboard file; those an older<br/>game saved, moved there once)<br/>keymap (the keys' names, which key<br/>does what) · wheel_functions (what a<br/>wheel can be bound to)<br/>players (whose each layout is)<br/>driver (a player's layouts merged)"]
         contact["contact · cones · pushed<br/>crush per car piece,<br/>guard-rail deflection,<br/>parked cars that were hit"]
         changes["changes · ground_mark<br/>one list: bent rails, tyre marks,<br/>cones at rest, parked cars moved"]
         auto["autodrive<br/>the scripted driver:<br/>one per drive"]
@@ -325,17 +331,17 @@ Points that hold the design together:
   (`UiFlags::waiting`) and the cards (`UiFlags::card_takes`, `card_lets_go`), and ends
   only when none is left. The touch menu, which holds a pause of its own, stays shut under
   the cards (`touch_menu::menu_shut`), so no two of them hold it over each other.
-- **A seat per player, a controller per car.** The controls (`controls/`) lie between the
+- **A seat per player, a controller per car.** The controls (`m7-controls`) lie between the
   devices and the cars, on two clocks. Once a drawn frame `input::gather_input` reads the
   devices into the player's `Seat`. The keyboard goes through the driver
-  (`controls/driver.rs`): each of its layouts is read by itself (`KeyMap::read`), the players'
-  file (`assets/controls/players.json`, `controls/players.rs`) says whose it is, and a player's
+  (`m7-controls/src/driver.rs`): each of its layouts is read by itself (`KeyMap::read`), the players'
+  file (`assets/controls/players.json`, `m7-controls/src/players.rs`) says whose it is, and a player's
   layouts are merged into one reading, of which the game takes seat 1's; the functions for the
   whole game come from every player's. The seat's `Actions` hold the functions pressed and held
-  (rows of the table in `controls/function.rs`), the positions before shaping (`RawInput`) and
+  (rows of the table in `m7-controls/src/function.rs`), the positions before shaping (`RawInput`) and
   which kind of device gave them. Whether a run reads the controllers at all is decided once, in
   `devices.rs`. Each kind is read in a file of its own, and `gather_input` puts them
-  together: the keyboard in `controls/driver.rs`, the gamepad in `gamepad.rs`, a wheel in `wheel.rs`, a
+  together: the keyboard in `m7-controls/src/driver.rs`, the gamepad in `gamepad.rs`, a wheel in `wheel.rs`, a
   finger in `touch.rs`. `input::act`, right after, does what was pressed and
   reads no device, so a press counts once however many physics steps the frame has, none
   included. Once a physics step each car's own `Controller` (`Scripted`, told the positions
@@ -345,20 +351,20 @@ Points that hold the design together:
   are the player's, for every car in the list. The shaping has one file per kind of device
   over shared pieces, and one for the traction aid, a layer over the throttle: a kind uses
   no other kind and has its own figures, so one is changed on its own, and nothing in
-  `controls/` knows a car: what the gamepad's stick and brake need of its tyres and brakes comes as the
+  `m7-controls` knows a car: what the gamepad's stick and brake need of its tyres and brakes comes as the
   numbers of a `Grip` in the `CarSide`, worked out by `car_grip.rs` beside `sim_car.rs`. The full lock the keys are calibrated on
   is la Scheggia's, a constant (`controls::shaping::BASE_LOCK_DEG`) that a test holds to her file.
   The figures are data: a file per kind of device (`assets/controls/keyboard.json`,
   `controller.json`, `assets/wheels/wheel.json`) and one for the traction aid, which is the
   player's (`assets/controls/aids.json`). They are compiled in, and each is read by its kind
   into a struct of its own (`KeySettings`, `ControllerSettings`, `WheelFeel`,
-  `AidSettings`) through `controls/device_file.rs`, which checks the header they share. Each
-  kind is described once (`controls/figures.rs`: a `Kind` with its table of figures, their
+  `AidSettings`) through `m7-controls/src/device_file.rs`, which checks the header they share. Each
+  kind is described once (`m7-controls/src/figures.rs`: a `Kind` with its table of figures, their
   order, its files and its group), and the files, the drawer, the control channel and the saver
   walk the list of the four without naming one. The drawer and the channel change figures while
   driving (`Sim::set_settings`, for every car), and `input::save_figures_on_change` saves a
   changed kind to the player's file. At
-  the start of a normal run `controls/settings.rs` reads the player's own files from the user
+  the start of a normal run `m7-controls/src/settings.rs` reads the player's own files from the user
   folder, each in place of the game's. Whoever builds the simulation gives it the four to
   drive on (`Settings`, `Sim::with_settings`): `SimCar::new` hands them to the car's
   controller, which keeps them until it is given others, and the shaping functions take theirs as an argument;
@@ -369,9 +375,9 @@ Points that hold the design together:
   (`assets/controls/fixtures/`, `Settings::fixture`), so their results do not move when the
   game's figures are tuned.
   The keyboard's file holds its keys too: two layouts, the fixed keys and the reserved ones.
-  `controls/bindings.rs` reads them into `Bindings`, by the functions of the table, and checks
+  `m7-controls/src/bindings.rs` reads them into `Bindings`, by the functions of the table, and checks
   that a key gives one function at a time; it is written for any device's file, and the
-  keyboard's is the one that has bindings. `controls/keymap.rs` takes from the game's file the default
+  keyboard's is the one that has bindings. `m7-controls/src/keymap.rs` takes from the game's file the default
   keys, the keys no function may be given and the replay's (`bindings::keyboard`), and the places
   that act on a fixed key ask for it there by function; the kind's
   reader (`figures.rs`) checks a player's with their figures, against the game's fixed keys. The
@@ -379,12 +385,12 @@ Points that hold the design together:
   path is: the file (`controls/keyboard.json`, the player's in place of the game's), its layout,
   the layout's reading, the seat of the player who has it, and the game, which acts on the
   function. The player's file is whole, figures and keys, and one function writes it
-  (`Kind::save_player` in `controls/settings.rs`), for the drawer's Keyboard tab and for the
-  saver of figures alike; `controls/own_keys.rs` brings an older one to the game's day when it is
-  read, and `controls/saved_keys.rs` moves the keys an older game kept in `controls.json` there
+  (`Kind::save_player` in `m7-controls/src/settings.rs`), for the drawer's Keyboard tab and for the
+  saver of figures alike; `m7-controls/src/own_keys.rs` brings an older one to the game's day when it is
+  read, and `m7-controls/src/saved_keys.rs` moves the keys an older game kept in `controls.json` there
   once. `controls.json` holds the controllers' bindings. Text that names a key asks for it by its
   function, a player's from `KeyMap`, a fixed one from the file.
-  `controls/rules.rs` holds these rules by searching the sources.
+  `controls_rules.rs` holds these rules by searching the sources.
 - **A list of views.** A view is a 3D camera entity (`views::spawn_view`) with whose it is
   (`ViewId`, the player's) and the car it follows (`Follows`), drawn as its `Profile`
   says: in the scene's light or a flat one without shadows, into the player's part of the
@@ -572,7 +578,7 @@ Points that hold the design together:
   in f32 numbers measured from the thread's build origin (`meshes::with_origin`): the
   world's origin for a scene, the brick's corner for a scene brick's pictures
   (`world_bake::build_origin`), which lie up to 200 km from their frame's centre.
-- **One store.** User files go through `store`: plain files natively, `localStorage` in
+- **One store.** User files go through `store` (`m7-files`): plain files natively, `localStorage` in
   the browser. The pictures and texts of notes and snapshots, which the
   browser does not keep, are written as files directly.
 - **Timed runs are data in the core, drawn outside it.** A run's rules, penalties, best
@@ -734,7 +740,7 @@ Points that hold the design together:
 - **A drive has a driver of its own.** `autodrive::Autodrive` drives by script (`--autodrive`, the bench, the tests): along a
   road, over the lot, down a training lane or backwards. It reads the `Sim`, gives a `RawInput` as a player's devices
   would, and keeps what it needs from tick to tick itself, so drives run side by side. In the game it is the resource
-  `input::AtTheWheel`. It lies outside `controls/`, which knows no car.
+  `input::AtTheWheel`. It lies outside `m7-controls`, which knows no car.
 - **A scene's roads are asked in one place** (`m7_scene::roads`): the road at a point, its
   lanes, the ground there. The rules are the trait's own, over the parts of
   ground in memory; a scene held whole (one part, as the tests make it) and the scene bricks (a part per felt tile) say only
@@ -893,12 +899,13 @@ the same flag. Builds without the real sky (web, iPad, hole checks) see `sky::su
    other guards.
 2. **The baker shipped inside the game** (fixed). The game and the scene crate depend on no
    baker: what they drew with stands in `m7_scene::shapes`.
-3. **`m7-app` is one binary crate with no library inside.** About 170 modules, and some 30 more of
+3. **`m7-app` is one binary crate with no library inside** (begun: the controls and the files are
+   crates of their own, `m7-controls` and `m7-files`). About 170 modules, and some 30 more of
    tests, sit flat under `main.rs`. The core compiles with Bevy, so its tests build the whole
    engine, and test-only modules (`road_eval`, `stream_tests`, `village`, `crash_tests`,
    `rail_tests`, ...) live in `src/` behind `#[cfg(test)]`. Most
    modules name each other in one circle, so none of them can be taken out alone. *Change:* a
-   `m7-sim` crate holding the core (sim, the controllers and the shaping, contact, cones, the places, tuning, `control::handle`, the physics half of
+   `m7-sim` crate holding the core (sim, contact, cones, the places, tuning, `control::handle`, the physics half of
    each car's `game:` part); the game keeps the plugins. The way there is the list in
    `crates/m7-app/tests/module_directions.ron`: with it empty, the core's game code can move
    out; its tests that name modules above stay behind. What that saves in build time is not

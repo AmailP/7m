@@ -9,7 +9,7 @@
 
 use super::bindings::{Bindings, Layout, RETIRED};
 use super::function::{Function, KEYBOARD_GROUPS};
-use crate::controls::keymap::{bind_name, parse_bind, text_label, Bind, KeyMap};
+use crate::keymap::{bind_name, parse_bind, text_label, Bind, KeyMap};
 use serde_json::{json, Value};
 
 /// The first `revision` whose player's files have the player's own layouts.
@@ -321,11 +321,11 @@ fn thin_out(v: &mut Value) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::controls::device_file::{edited, DeviceFile};
-    use crate::controls::figures::KEYBOARD;
-    use crate::controls::shaping::KeySettings;
-    use crate::controls::keymap::Outcome;
-    use bevy::prelude::KeyCode as K;
+    use crate::device_file::{edited, DeviceFile};
+    use crate::figures::KEYBOARD;
+    use crate::shaping::KeySettings;
+    use crate::keymap::Outcome;
+    use bevy_input::keyboard::KeyCode as K;
 
     /// The game's file `text` in a build with `variant`.
     fn game(text: &str, variant: Option<&'static str>) -> GameFile {

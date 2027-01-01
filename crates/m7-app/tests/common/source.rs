@@ -79,6 +79,9 @@ pub fn without_comments(src: &str) -> (Vec<u8>, Vec<u8>) {
     (code, bare)
 }
 
+/// What stands before an item that is only built for tests; the last, for those of other crates too.
+const MARKS: [&str; 4] = ["#[cfg(test)]", "#[test]", "#[cfg(all(test,", "#[cfg(any(test, feature"];
+
 /// The code of a source file without its comments and what is only built for tests, and the modules
 /// among that which are files of their own (`x`, or `x.rs` where the code names the file itself).
 pub fn game_code(src: &str) -> (String, Vec<String>) {
@@ -86,7 +89,7 @@ pub fn game_code(src: &str) -> (String, Vec<String>) {
     let mut files = Vec::new();
     let text = String::from_utf8_lossy(&bare).into_owned();
     let mut done = 0;
-    for mark in ["#[cfg(test)]", "#[test]", "#[cfg(all(test,"] {
+    for mark in MARKS {
         for (from, _) in text.match_indices(mark) {
             let (mut i, mut deep) = (from + text[from..].find(']').unwrap() + 1, 0);
             let item = i;
@@ -118,7 +121,7 @@ pub fn game_code(src: &str) -> (String, Vec<String>) {
             done += 1;
         }
     }
-    assert_eq!(done, text.matches("#[cfg(test)]").count() + text.matches("#[test]").count() + text.matches("#[cfg(all(test,").count());
+    assert_eq!(done, MARKS.iter().map(|m| text.matches(m).count()).sum::<usize>());
     (String::from_utf8(code).expect("whole characters blanked"), files)
 }
 

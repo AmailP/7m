@@ -22,7 +22,7 @@ import sys
 
 # Documents that a test reads: a change to one can fail it.
 READ = {
-    "docs/manual.md",  # its tables of figures: crates/m7-app/src/controls/figures.rs
+    "docs/manual.md",  # its tables of figures: crates/m7-controls/src/figures.rs
     "SCENE-LICENCE.md",  # its credits: crates/m7-scene/tests/licences.rs
 }
 PICTURES = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg")

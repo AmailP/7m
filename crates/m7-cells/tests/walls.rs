@@ -21,11 +21,20 @@ const WALLED: [(&str, &[&str]); 6] = [
 ];
 
 /// The game's side: of ours these, never a baker or its door; of others' what it needs.
-const GAME: [(&str, &[&str]); 4] = [
+const GAME: [(&str, &[&str]); 6] = [
+    ("m7-files", &[]),
+    ("m7-controls", &["m7-files", "m7-physics"]),
     ("m7-physics", &[]),
     ("m7-mcp", &[]),
     ("m7-scene", &["m7-cells", "m7-open-format", "m7-osm-format", "m7-physics"]),
-    ("m7-app", &["m7-cells", "m7-open-format", "m7-osm-format", "m7-physics", "m7-scene"]),
+    ("m7-app", &["m7-cells", "m7-controls", "m7-files", "m7-open-format", "m7-osm-format", "m7-physics", "m7-scene"]),
+];
+
+/// The crates taken out of the game, each with all that it depends on: of the engine only what is
+/// said here, and no library that draws, shows or listens.
+const OUT_OF_THE_GAME: [(&str, &[&str]); 2] = [
+    ("m7-files", &["serde_json", "web-sys"]),
+    ("m7-controls", &["bevy_ecs", "bevy_input", "m7-files", "m7-physics", "serde_json", "web-sys"]),
 ];
 
 /// Copies of a library in the repository (`vendor/`), each with the one crate that may use it.
@@ -74,7 +83,7 @@ fn crossed(text: &str) -> Vec<String> {
             out.push(format!("the copy of {name} depends on {d}"));
         }
     }
-    for (name, may) in WALLED {
+    for (name, may) in WALLED.iter().chain(&OUT_OF_THE_GAME).copied() {
         let deps = &all[name][0].dependencies;
         if !deps.iter().map(String::as_str).eq(may.iter().copied()) {
             out.push(format!("{name} depends on {deps:?}, not on {may:?}"));
@@ -123,6 +132,8 @@ fn no_crate_crosses_the_walls() {
         ("m7-app", "m7-open"),
         ("m7-app", "m7-inputs"),
         ("m7-app", "gilrs-core"),
+        ("m7-files", "bevy_log"),
+        ("m7-controls", "egui"),
         ("gilrs-core", "m7-open"),
     ] {
         assert_eq!(with(name, more).len(), 1, "{name} on {more}");
@@ -580,7 +591,7 @@ fn the_game_writes_neither_folder() {
     // It may read both formats; what makes an object of one, or writes the folder, stays in
     // that folder's baker.
     let mut found = Vec::new();
-    for name in ["m7-physics", "m7-mcp", "m7-scene", "m7-app"] {
+    for (name, _) in GAME {
         let mut todo = vec![crates().join(name)];
         while let Some(at) = todo.pop() {
             for p in std::fs::read_dir(at).unwrap().map(|e| e.unwrap().path()) {

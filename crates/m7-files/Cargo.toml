@@ -1,0 +1,18 @@
+[package]
+name = "m7-files"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "7m's small files: the player's folders, the files in them, how our data files are read, and the local time"
+
+[features]
+# For the tests of a crate that uses this one: their files go to a folder of their own (`paths`).
+test-folder = []
+
+[dependencies]
+# float_roundtrip: numbers read back to the bit as they were written (as in `m7-app`).
+serde_json = { version = "1", features = ["float_roundtrip"] }
+
+# The browser's storage takes the place of the folders (`store`).
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+web-sys = { version = "0.3", features = ["Window", "Storage"] }

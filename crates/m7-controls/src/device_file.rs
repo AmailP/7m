@@ -3,7 +3,7 @@
 //! (`figures`); a file's bindings are read by `bindings`. A mistake is named with its line.
 //! Fields nobody asks for are let through.
 
-use crate::data_file::{self, path, FileError, Reader, Seg};
+use m7_files::data_file::{self, path, FileError, Reader, Seg};
 use serde_json::Value;
 
 /// The form of the files this code reads (their `format`): the second has its figures under
@@ -73,7 +73,7 @@ impl<'a> DeviceFile<'a> {
 }
 
 /// `text`, a device's file, with one edit: for the kinds' own tests.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-helpers"))]
 pub fn edited(text: &str, edit: impl Fn(&mut Value)) -> String {
     let mut v: Value = serde_json::from_str(text).unwrap();
     edit(&mut v);

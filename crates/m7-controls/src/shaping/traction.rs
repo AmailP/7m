@@ -4,8 +4,8 @@
 //! figures are data (`AidSettings`), the `settings` of the aids' own file
 //! (`assets/controls/aids.json`), which is the player's as the aid is, not a device's.
 
-use crate::controls::figures;
-use crate::data_file::FileError;
+use crate::figures;
+use m7_files::data_file::FileError;
 use std::sync::OnceLock;
 
 /// How the driver's aids act, when they are on (which are is `Aids`). The game's own figures
@@ -71,8 +71,8 @@ pub fn throttle_cap(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::controls::device_file;
-    use crate::controls::settings::{Settings, AIDS_FIXTURE};
+    use crate::device_file;
+    use crate::settings::{Settings, AIDS_FIXTURE};
     use serde_json::{json, Value};
 
     /// The frozen figures, each written down here and nowhere else in the code. They never

@@ -20,9 +20,10 @@
 use super::device_file::DeviceFile;
 use super::figures;
 use super::function::{Function, Kind, KEYBOARD_GROUPS, NFUNCTION};
-use crate::data_file::{field_name, join, key, path, FileError, Reader, Seg};
-use crate::controls::keymap::{bind_name, cmd_held, parse_bind, parse_key, Bind};
-use bevy::prelude::{ButtonInput, KeyCode};
+use m7_files::data_file::{field_name, join, key, path, FileError, Reader, Seg};
+use crate::keymap::{bind_name, cmd_held, parse_bind, parse_key, Bind};
+use bevy_input::keyboard::KeyCode;
+use bevy_input::ButtonInput;
 use serde_json::{json, Map, Value};
 use std::sync::OnceLock;
 
@@ -508,9 +509,9 @@ fn run(s: &str) -> Option<Vec<KeyCode>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::controls::device_file::edited;
-    use crate::controls::figures::KEYBOARD;
-    use crate::controls::settings::KEYBOARD_FIXTURE;
+    use crate::device_file::edited;
+    use crate::figures::KEYBOARD;
+    use crate::settings::KEYBOARD_FIXTURE;
     use KeyCode as K;
 
     /// A file of the form with little in it, its layouts not in the order of their names.
@@ -934,7 +935,7 @@ mod tests {
         let b = read(&text, None).unwrap();
         assert_eq!(b.fixed(Function::Quit), [Bind::key(K::Escape)]);
         assert!(b.fixed(Function::Drawer).is_empty());
-        let cmd = crate::controls::keymap::cmd_keys()[0];
+        let cmd = crate::keymap::cmd_keys()[0];
         let mut input = ButtonInput::<K>::default();
         input.press(cmd);
         input.press(K::F1);

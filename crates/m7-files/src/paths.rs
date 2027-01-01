@@ -17,7 +17,9 @@
 //!   (see `store`).
 //!
 //! Folders are created on demand by whoever writes into them. Unit tests always resolve to
-//! a private temporary folder.
+//! a private temporary folder: this crate's own, and those of a crate that turns on the
+//! feature `test-folder` for its tests. The game that a test run builds beside them keeps to
+//! the player's folders.
 
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -93,9 +95,17 @@ pub fn resolve(
     }
 }
 
+/// Whether this program is a test's. Cargo builds the game beside the tests with the same
+/// features, as `7m` (its tests are `7m-` and a number): that one alone is none, so a program
+/// under another name, or under none that can be told, keeps out of the player's folders.
+#[cfg(any(test, feature = "test-folder"))]
+fn is_a_test() -> bool {
+    std::env::current_exe().map_or(true, |p| p.file_stem().is_none_or(|n| n != "7m"))
+}
+
 fn from_env() -> Dirs {
-    #[cfg(test)]
-    {
+    #[cfg(any(test, feature = "test-folder"))]
+    if is_a_test() {
         let d = std::env::temp_dir().join(format!("m7-unit-tests-{}", std::process::id()));
         return Dirs {
             config: d.clone(),

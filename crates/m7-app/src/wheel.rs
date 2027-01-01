@@ -1531,6 +1531,46 @@ pub fn track_raw(
 mod tests {
     use super::*;
 
+    /// What `controls.json` has beside the keys, a wheel's bindings, the wheel's settings, the
+    /// force's and the gamepad's curves, is as it was after the move, and read the same.
+    #[test]
+    fn the_controllers_sections_stay() {
+        use crate::controls::keymap::KeyMap;
+        use crate::controls::{saved_keys, Function};
+        use crate::paths;
+        // (The camera on Z beside C, saved as the Keyboard tab did.)
+        let mut keys = KeyMap::default();
+        keys.take_over(Function::Camera, 1, KeyCode::KeyZ).unwrap();
+        let dir = std::env::temp_dir().join(format!("m7-saved-keys-sections-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("controls")).unwrap();
+        let controls = paths::controls_file_in(&dir);
+        let mut v = json!({
+            "version": 1,
+            "settings": {
+                "wheel_range_deg": 1080.0, "full_lock_rotation_deg": 540.0,
+                "brake_gamma": 1.5, "flick_steering": false,
+            },
+            "devices": { "A wheel": {
+                "steer": { "source": "axis:LeftStickX", "rest": 0.0, "full": 1.0 },
+                "shift_up": { "source": "button:Other(65828)", "rest": 0.0, "full": 1.0 },
+            } },
+            "ffb": { "046d:c24f": { "enabled": true, "confirmed": true, "invert": true } },
+            "response": { "gamepad": { "steer": { "curve": 0.3 } }, "devices": {} },
+        });
+        let others = v.clone();
+        v["keyboard"] = keys.to_json();
+        std::fs::write(&controls, v.to_string()).unwrap();
+        let before = WheelState::load(controls.clone()).to_json();
+        saved_keys::move_over(&dir);
+        let left: Value = serde_json::from_str(&std::fs::read_to_string(&controls).unwrap()).unwrap();
+        assert_eq!(left, others);
+        assert_eq!(WheelState::load(controls).to_json(), before);
+        assert_eq!(before["settings"]["wheel_range_deg"], 1080.0);
+        assert!(before["devices"].get("A wheel").is_some());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     fn button(b: GamepadButton, f: Func) -> Binding {
         Binding::new(Source::Button(b), 0.0, 1.0, f)
     }

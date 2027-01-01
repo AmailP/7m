@@ -19,11 +19,12 @@
 //! may share them: while replaying they work the replay and the one-shot functions on them hold
 //! still (see `input`).
 
-use crate::controls::actions::Reading;
-use crate::controls::bindings::{self, Bindings, Layout, LAYOUTS};
-use crate::controls::function::Kind;
-use crate::controls::Function;
-use bevy::prelude::{ButtonInput, KeyCode};
+use crate::actions::Reading;
+use crate::bindings::{self, Bindings, Layout, LAYOUTS};
+use crate::function::Kind;
+use crate::Function;
+use bevy_input::keyboard::KeyCode;
+use bevy_input::ButtonInput;
 use serde_json::Value;
 
 /// Keys per function: one in each layout of the keyboard.
@@ -732,7 +733,7 @@ impl KeyMap {
     }
 
     /// A function's keys, in slot order (without their modifier; the tests' shorthand).
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-helpers"))]
     pub fn keys(&self, a: Function) -> impl Iterator<Item = KeyCode> + '_ {
         self.bound(a).map(|b| b.key)
     }
@@ -769,7 +770,7 @@ impl KeyMap {
 
     /// Any of the function's keys held (with its modifier). (The game asks the driver, which
     /// goes by whose layout it is, `controls::driver`.)
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-helpers"))]
     pub fn pressed(&self, input: &ButtonInput<KeyCode>, a: Function) -> bool {
         self.bound(a).any(|b| self.holds(input, b))
     }
@@ -791,7 +792,7 @@ impl KeyMap {
 
     /// Any of the function's keys pressed this frame (`fires`; `skip`: keys that do not
     /// count now). (The game asks the driver, as for `pressed`.)
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-helpers"))]
     pub fn just_pressed(
         &self,
         input: &ButtonInput<KeyCode>,
@@ -941,7 +942,7 @@ impl KeyMap {
     /// The map as games before the keyboard file saved it in `controls.json`, for the tests of
     /// what is read from there: `{"throttle": ["ArrowUp", "KeyW"], "back_to_start":
     /// ["Mod+KeyR"], ...}`
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-helpers"))]
     pub fn to_json(&self) -> Value {
         let mut m = serde_json::Map::new();
         for a in OFFERED {
@@ -1033,7 +1034,7 @@ fn carried_over(v: &Value, a: Function) -> Option<Vec<Value>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::controls::function::KEYBOARD_GROUPS;
+    use crate::function::KEYBOARD_GROUPS;
     use serde_json::json;
     use KeyCode as K;
 
@@ -1527,7 +1528,7 @@ mod tests {
             m.assign(
                 Function::Camera,
                 0,
-                K::Unidentified(bevy::input::keyboard::NativeKeyCode::Unidentified)
+                K::Unidentified(bevy_input::keyboard::NativeKeyCode::Unidentified)
             ),
             Err(Refusal::Unnamed)
         );
@@ -1611,24 +1612,8 @@ mod tests {
         assert_eq!(m.hint(Function::Pause), " (Space)");
     }
 
-    /// The cards that read the panels' events know each of their fixed keys there.
-    #[test]
-    fn the_cards_keys_have_a_name_in_the_panels() {
-        for f in [Function::Accept, Function::Back, Function::Screenshot] {
-            let keys = bindings::keyboard().fixed(f);
-            assert!(!keys.is_empty(), "{f:?}");
-            for b in keys {
-                let name = key_name(b.key).unwrap();
-                assert!(
-                    bevy_egui::egui::Key::from_name(&name).is_some(),
-                    "{f:?}: {name}"
-                );
-            }
-        }
-    }
-
-    fn set(fs: &[Function]) -> crate::controls::function::FunctionSet {
-        let mut s = crate::controls::function::FunctionSet::default();
+    fn set(fs: &[Function]) -> crate::function::FunctionSet {
+        let mut s = crate::function::FunctionSet::default();
         for f in fs {
             s.insert(*f);
         }

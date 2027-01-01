@@ -5,8 +5,8 @@
 
 use super::rate::{key_rate, towards, RiseFall};
 use super::RawInput;
-use crate::controls::{figures, CarSide};
-use crate::data_file::FileError;
+use crate::{figures, CarSide};
+use m7_files::data_file::FileError;
 use std::sync::OnceLock;
 
 /// How the keys move the controls. The game's own figures are assumed: carried unchanged from
@@ -157,8 +157,8 @@ pub fn key_pedals(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::controls::device_file;
-    use crate::controls::settings::{Settings, KEYBOARD_FIXTURE};
+    use crate::device_file;
+    use crate::settings::{Settings, KEYBOARD_FIXTURE};
     use serde_json::{json, Value};
 
     /// The frozen figures, each written down here and nowhere else in the code. They never
@@ -202,7 +202,7 @@ mod tests {
     /// rack's to the drift setup's.
     #[test]
     fn the_law_with_its_figures_written_out() {
-        let base = crate::controls::shaping::BASE_LOCK_DEG;
+        let base = crate::shaping::BASE_LOCK_DEG;
         let keys = Settings::fixture().keys;
         for lock in [3.0, 20.0, base, 33.0, 48.2] {
             for v in (0..=280).map(|i| 0.25 * i as f64) {

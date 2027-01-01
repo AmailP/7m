@@ -9,8 +9,8 @@
 use super::bindings;
 use super::figures::KEYBOARD;
 use super::settings;
-use crate::controls::keymap::{bind_text, is_fixed, parse_bind, Bind, KeyMap, OFFERED};
-use crate::paths;
+use crate::keymap::{bind_text, is_fixed, parse_bind, Bind, KeyMap, OFFERED};
+use m7_files::paths;
 use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
 
@@ -19,7 +19,7 @@ const SECTION: &str = "keyboard";
 
 /// `controls.json` under `config` with the section in it: the text and what it says.
 fn with_section(config: &Path) -> Option<(String, Map<String, Value>)> {
-    let text = crate::store::read_to_string(&paths::controls_file_in(config)).ok()?;
+    let text = m7_files::store::read_to_string(&paths::controls_file_in(config)).ok()?;
     let v: Value = serde_json::from_str(&text).ok()?;
     let root = v.as_object().filter(|r| r.contains_key(SECTION))?.clone();
     Some((text, root))
@@ -92,12 +92,12 @@ pub(super) fn waiting(config: &Path) -> Option<KeyMap> {
 /// A copy of `controls.json` as it is, `text`, that has been read back the same: the one there
 /// is already, else a new one under a name that is free. Where it is.
 fn copy_kept(config: &Path, text: &str) -> Result<PathBuf, String> {
-    crate::store::keep_copy(&paths::controls_before_file(config), text)
+    m7_files::store::keep_copy(&paths::controls_before_file(config), text)
 }
 
 /// Moves the keys saved in `controls.json` under `config` to the player's keyboard file, once;
 /// what there is to say of it.
-pub(super) fn move_over(config: &Path) -> Vec<String> {
+pub fn move_over(config: &Path) -> Vec<String> {
     let Some((text, mut root)) = with_section(config) else {
         return Vec::new();
     };
@@ -138,7 +138,7 @@ pub(super) fn move_over(config: &Path) -> Vec<String> {
     root.remove(SECTION);
     let controls = paths::controls_file_in(config);
     let text = format!("{:#}\n", Value::Object(root));
-    if let Err(e) = crate::store::write_whole(&controls, &text) {
+    if let Err(e) = m7_files::store::write_whole(&controls, &text) {
         said.push(format!("cannot write {}: {e}", controls.display()));
     }
     said
@@ -147,10 +147,10 @@ pub(super) fn move_over(config: &Path) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::controls::device_file::edited;
-    use crate::controls::settings::player_keys;
-    use crate::controls::Function;
-    use bevy::prelude::KeyCode as K;
+    use crate::device_file::edited;
+    use crate::settings::player_keys;
+    use crate::Function;
+    use bevy_input::keyboard::KeyCode as K;
     use serde_json::json;
 
     /// A folder of its own for the test `name`, with `keys` saved in its `controls.json`.
@@ -238,40 +238,6 @@ mod tests {
         assert!(!text(&controls).contains("keyboard"));
         assert!(!dir.join("controls-v1-3.json").exists());
         assert_eq!(move_over(&dir), Vec::<String>::new());
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    /// What `controls.json` has beside the keys, a wheel's bindings, the wheel's settings, the
-    /// force's and the gamepad's curves, is as it was after the move, and read the same.
-    #[test]
-    fn the_controllers_sections_stay() {
-        use crate::wheel::WheelState;
-        let (_, keys) = camera_on_z();
-        let dir = folder("sections", json!({}));
-        let controls = paths::controls_file_in(&dir);
-        let mut v = json!({
-            "version": 1,
-            "settings": {
-                "wheel_range_deg": 1080.0, "full_lock_rotation_deg": 540.0,
-                "brake_gamma": 1.5, "flick_steering": false,
-            },
-            "devices": { "A wheel": {
-                "steer": { "source": "axis:LeftStickX", "rest": 0.0, "full": 1.0 },
-                "shift_up": { "source": "button:Other(65828)", "rest": 0.0, "full": 1.0 },
-            } },
-            "ffb": { "046d:c24f": { "enabled": true, "confirmed": true, "invert": true } },
-            "response": { "gamepad": { "steer": { "curve": 0.3 } }, "devices": {} },
-        });
-        let others = v.clone();
-        v["keyboard"] = keys;
-        std::fs::write(&controls, v.to_string()).unwrap();
-        let before = WheelState::load(controls.clone()).to_json();
-        move_over(&dir);
-        let left: Value = serde_json::from_str(&text(&controls)).unwrap();
-        assert_eq!(left, others);
-        assert_eq!(WheelState::load(controls).to_json(), before);
-        assert_eq!(before["settings"]["wheel_range_deg"], 1080.0);
-        assert!(before["devices"].get("A wheel").is_some());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

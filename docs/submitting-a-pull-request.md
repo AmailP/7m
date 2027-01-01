@@ -88,14 +88,14 @@ cargo test --release -p m7-cells
 cargo test --release -p m7-physics --test regression
 cargo test --release -p m7-physics --test soil step_cost_on_and_off_the_road
 cargo test --release -p m7-scene --test join without_rules_the_trees_are_those_of_before
-cargo test --release --config profile.release.package.m7-app.codegen-units=16 -p m7-app -- \
+cargo test --release --config profile.release.package.m7-app.codegen-units=16 -p m7-app -p m7-controls -- \
     cutting_across_the_land the_trial_beside_the_carousel the_bowls_berm_gives_a_car_back \
     road_setup_beats_default_on_the_road the_self_test_prints_the_saved_lines \
     the_cypress_is_drawn_as_before what_each_car_draws todays_shaping_is_reproduced \
     one_cars_marks_are_the_same_to_the_bit the_lot_is_the_lot_of_today_to_the_bit \
     the_controls_are_calibrated_on_la_scheggias_lock old_jobs_are_forgotten \
     without_a_look_the_ground_is_as_it_was a_changed_colour_is_drawn_without_a_new_start \
-    controls::rules:: browser_tests:: no_place_is_named_in_the_running_code \
+    controls_rules:: browser_tests:: no_place_is_named_in_the_running_code \
     every_option_read_in_the_code_is_in_the_table no_picture_is_saved_past_this the_figure_code_ \
     no_car_is_named_in_the_games_code the_simulation_names_nothing_above_it \
     no_model_file_names_a_folder_of_a_machine built_txt_holds_the_files model_cards_tests:: \
@@ -104,7 +104,7 @@ cargo test --release --config profile.release.package.m7-app.codegen-units=16 -p
 ```
 
 The list holds the long tests that GitHub skips, and those GitHub compares only roughly, because their
-exact values are of a Mac with Apple silicon. One counts what GitHub cannot count at all: the work of a physics step (below). `m7-cells` and the game's tests from `controls::rules::` on are
+exact values are of a Mac with Apple silicon. One counts what GitHub cannot count at all: the work of a physics step (below). `m7-cells` and the game's tests from `controls_rules::` on are
 there because they are quick, about two seconds on a fast Mac, and most of them only read the code and the
 files: what may be named where, which files belong together. Any change can break them. A new test of this
 kind joins the list.

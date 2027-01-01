@@ -32,7 +32,7 @@ use m7_physics::Controls;
 pub const BASE_LOCK_DEG: f64 = 24.70004945873819;
 /// The roadster's steering wheel, lock to lock [deg], for the same tests (the car's own
 /// figure is its file's, `CarKind::wheel_turn_deg`).
-#[cfg(test)]
+#[cfg(any(test, feature = "test-helpers"))]
 pub const TEST_WHEEL_TURN_DEG: f64 = 612.0;
 
 /// Raw driver intent for one frame, from keyboard / gamepad / script.
@@ -186,7 +186,7 @@ impl Hands {
 mod tests {
     use super::rate::{towards, RiseFall};
     use super::*;
-    use crate::controls::Grip;
+    use crate::Grip;
 
     /// Hands, the aids and the car they feel, by default the roadster's figures. The tests
     /// set what they vary and step it 1 ms at a time.

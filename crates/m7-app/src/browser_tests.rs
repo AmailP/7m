@@ -39,7 +39,8 @@ const DOWNLOAD: &str = "only after a download, which a browser has not yet (`wor
 const CONTROL: &str = "only with --control, which the page does not pass on (`web::OPTIONS`)";
 const SELFTEST: &str = "only with --selftest, which the page does not pass on (`web::OPTIONS`)";
 
-/// The lines of `text` that the browser build has: without the items under `#[cfg(test)]`
+/// The lines of `text` that the browser build has: without the items under `#[cfg(test)]`, those
+/// that the tests of other crates see too (`#[cfg(any(test, feature = ...))]`)
 /// and `#[cfg(not(... "wasm32" ...))]`. An item ends where the source's layout ends it: a
 /// closing brace, or a line ending in `;` or `,`, no deeper than its first line.
 fn browser_lines(text: &str) -> Vec<(usize, &str)> {
@@ -53,6 +54,7 @@ fn browser_lines(text: &str) -> Vec<(usize, &str)> {
         }
         let left_out = t.starts_with("#[cfg(test)]")
             || t.starts_with("#[cfg(all(test")
+            || t.starts_with("#[cfg(any(test, feature")
             || ((t.starts_with("#[cfg(not(") || t.starts_with("#[cfg(all(not("))
                 && t.contains("\"wasm32\""));
         if !left_out {
@@ -182,6 +184,8 @@ fn nothing_the_browser_refuses_is_reached_there() {
     let mut used = vec![false; NEVER_REACHED.len()];
     for (name, root) in [
         ("m7-app", "main.rs"),
+        ("m7-controls", "lib.rs"),
+        ("m7-files", "lib.rs"),
         ("m7-scene", "lib.rs"),
         ("m7-physics", "lib.rs"),
     ] {

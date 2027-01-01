@@ -14,3 +14,24 @@ pub fn fixed_typed(i: &bevy_egui::egui::InputState, f: Function) -> bool {
     };
     bindings::keyboard().fixed(f).iter().any(pressed)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The cards that read the panels' events know each of their fixed keys there.
+    #[test]
+    fn the_cards_keys_have_a_name_in_the_panels() {
+        for f in [Function::Accept, Function::Back, Function::Screenshot] {
+            let keys = bindings::keyboard().fixed(f);
+            assert!(!keys.is_empty(), "{f:?}");
+            for b in keys {
+                let name = key_name(b.key).unwrap();
+                assert!(
+                    bevy_egui::egui::Key::from_name(&name).is_some(),
+                    "{f:?}: {name}"
+                );
+            }
+        }
+    }
+}
