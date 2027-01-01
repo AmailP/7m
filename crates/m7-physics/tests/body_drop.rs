@@ -2,9 +2,9 @@
 //! car: dropped on its roof and on its side onto flat ground from 1, 3, 6 and 10 m
 //! (how high the body bounces back), and driven into a tall block whose face stands at
 //! several angles to the world axes (the push out of the face must not drag the car along
-//! it, whatever way the face lies on the map).
+//! it, whatever way the face lies on the map), and into a wall higher than the car.
 
-use m7_physics::nalgebra::{Isometry3, UnitQuaternion, Vector3};
+use m7_physics::nalgebra::{Isometry3, Point3, UnitQuaternion, Vector3};
 use m7_physics::{Car, CarFile, CarParams, Composite, Controls, Edge, Feature};
 use std::sync::Arc;
 
@@ -343,4 +343,96 @@ fn a_wheel_on_a_walls_top_stands_and_one_partly_behind_its_face_keeps_the_road()
             assert!(car.fault().is_none() && far.y - lowest < 0.5 * static_deflection + 0.01, "{name}: the hub sinks {:.3} m beside the wall (hit before: {hit}, {angle} deg)", far.y - lowest);
         }
     }
+}
+
+/// What a run head-on into a high wall did.
+struct IntoHighWall {
+    /// The crush of the body's points, their greatest force times their depth, over the energy of motion the car brought [-].
+    crush: f64,
+    /// How high the centre of mass rose [m].
+    rise: f64,
+    /// How upright the body ends (its up axis's height) [-].
+    up: f64,
+    /// The car's speed towards the wall came to 0.
+    stopped: bool,
+    fault: Option<String>,
+}
+
+/// `car` coasting head-on at `v` m/s into a wall 3.7 m high, its near face at x = 0, its top ground.
+fn into_high_wall(car: &mut Car, v: f64) -> IntoHighWall {
+    let wall = Feature::Block { x: 30.0, z: 0.0, half_x: 30.0, half_z: 30.0, yaw: 0.0, height: 3.7, edge: Edge::Square { width: 0.012 } };
+    car.set_terrain(Arc::new(Composite::new(0.0, &[wall])));
+    car.reset(Vector3::new(-6.0, 0.0, 0.0), 0.0);
+    for _ in 0..1000 {
+        car.step(DT, &Controls::default());
+    }
+    car.set_motion(Vector3::new(v, 0.0, 0.0), Vector3::zeros());
+    let energy = 0.5 * car.info().total_mass * v * v;
+    let (body, bc) = (&car.params().body, car.params().body.contact.clone());
+    // (the points in the chassis frame, right and left, at the frame's rest shape)
+    let on_frame = bc.points.iter().map(|(n, dy)| (n, [0.0, *dy, 0.0]));
+    let points: Vec<Point3<f64>> = on_frame
+        .chain(bc.skin.iter().map(|(n, o)| (n, *o)))
+        .flat_map(|(n, o)| [("r", 1.0), ("l", -1.0)].map(|(side, z)| Point3::from(body.frame.nodes[body.frame.index(&format!("{n}_{side}"))] + Vector3::new(o[0], o[1], z * o[2]))))
+        .collect();
+    let y0 = car.cg_position().y;
+    let mut depth = vec![0.0f64; points.len()];
+    let mut run = IntoHighWall { crush: 0.0, rise: 0.0, up: 1.0, stopped: false, fault: None };
+    for _ in 0..2000 {
+        car.step(DT, &Controls::default());
+        if let Some(f) = car.fault() {
+            run.fault = Some(format!("{f:?}"));
+            break;
+        }
+        run.rise = run.rise.max(car.cg_position().y - y0);
+        if !run.stopped {
+            let pose = car.chassis_pose();
+            for (d, p) in depth.iter_mut().zip(&points) {
+                *d = d.max((pose * p).x);
+            }
+            run.stopped = car.velocity().x <= 0.0;
+        }
+    }
+    run.up = (car.chassis_pose().rotation * Vector3::y()).y;
+    // (less the depth in which a point only springs)
+    run.crush = depth.iter().map(|d| bc.max * (d - bc.max / bc.k).max(0.0)).sum::<f64>() / energy;
+    run
+}
+
+/// Head-on into a wall 3.7 m high, every car: the wall stops the body in the depth its crush allows, and throws it neither up
+/// nor over. It would show a push of the wall too weak for the body's crush load, one straight up instead of out of the face,
+/// and a face that is not found this far under the wall's top.
+///
+/// - Depth, worked out. While a body point goes into the wall past its crush load, it is pushed back with that load
+///   (`BodyContact::max`). The load times the depth, summed over the points, can be no more than the energy of motion the car
+///   brought, m v² / 2, but for a few per cent: the push is tilted a little upwards, and the spin of the wheels is not counted.
+///   The wheels, the springs and the friction take a share too. Found: 0.24 to 0.80 of the energy. With a fifth of the push
+///   the sum is 1.2 to 4.3 times the energy for 15 cars at 6 m/s, and la Scheggia is thrown too high. A push too strong does not show here.
+/// - Height. The body's friction on the face, `mu` times the speed it takes away, would lift the car (mu v)² / 2g: 0.46 m at
+///   6 m/s. A yardstick, not a strict bound, as the push tilts upwards too and the tyres add theirs. Found: up to 0.09 m. At 22 m/s
+///   it says little, so there the band is the game's 1.2 m (`rail_tests`), found up to 0.63 m.
+/// - The car ends upright, and its physics holds.
+///
+/// Of thirteen faults put in on purpose, those of the first centimetres showed on more cars at 6 m/s, those of a wheel behind the
+/// face only at 22 m/s.
+#[test]
+fn a_high_wall_stops_the_body_in_the_depth_its_crush_allows() {
+    let all = cars();
+    let speeds = [6.0, 22.0];
+    let runs = par_map(&all, |(_, p)| {
+        let mut car = neutral(p.clone());
+        speeds.map(|v| into_high_wall(&mut car, v))
+    });
+    let mut bad = Vec::new();
+    for ((name, p), runs) in all.iter().zip(&runs) {
+        for (v, r) in speeds.iter().zip(runs) {
+            let may_rise = ((p.body.contact.mu * v).powi(2) / (2.0 * p.gravity)).min(1.2);
+            let line = format!("{name} at {v} m/s: the crush takes {:.2} of the energy, rose {:.2} m of {may_rise:.2} m, ends with body up.y {:.2}, stopped {}, fault {:?}", r.crush, r.rise, r.up, r.stopped, r.fault);
+            println!("{line}");
+            if r.crush > 1.0 || r.rise > may_rise || r.up <= 0.9 || !r.stopped || r.fault.is_some() {
+                bad.push(line);
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{bad:#?}");
 }
