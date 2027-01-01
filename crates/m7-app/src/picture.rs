@@ -58,11 +58,16 @@ pub fn lat_lng([lat, lng]: [f64; 2]) -> String {
     format!("{lat:.6}, {lng:.6}")
 }
 
+/// Where the lot stands: by this run's sets, without one that says it by the game's own file.
+fn lot_or_own(of_sets: Option<[f64; 2]>) -> Option<[f64; 2]> {
+    of_sets.or_else(crate::about::own_lot)
+}
+
 /// Where the point (x, z) of the scene's metres is on the earth: latitude, longitude [deg]. The lot
 /// built in is where this run's set of bricks has it, and with no such set where the game's own
 /// file puts it (`about::own_lot`).
 pub fn on_earth(sim: &crate::sim::Sim, p: [f64; 2]) -> Option<[f64; 2]> {
-    crate::globe::on_earth(sim, p, || crate::about::lot().or_else(crate::about::own_lot)).map(m7_scene::s2cell::latlon_of_xyz)
+    crate::globe::on_earth(sim, p, || lot_or_own(crate::about::lot())).map(m7_scene::s2cell::latlon_of_xyz)
 }
 
 /// The compass heading of the yaw `yaw` [rad] at (x, z).
@@ -555,10 +560,15 @@ mod tests {
     }
 
     /// The car's place while the camera goes with it, the camera's own when it stands free; on the
-    /// lot too, with no set of bricks as well; none for a vehicle by itself.
+    /// lot too, whose place with no set of bricks is the game's own file's; none for a vehicle by itself.
     #[test]
     fn the_place_is_the_car_s_or_the_camera_s() {
-        let own = crate::about::own_lot().unwrap();
+        // (The lot stands where the first set of the run says: the other tests open sets too, one with the
+        // lot in another part of the earth. This one is known from here on, so the first stays the first.)
+        crate::about::of(crate::lot_brick::here());
+        let own = crate::about::lot().unwrap();
+        assert_eq!(lot_or_own(Some(own)), Some(own));
+        assert!(lot_or_own(None).is_some_and(|l| Some(l) == crate::about::own_lot()));
         let (at, to) = (Vec3::new(400.0, 9.0, 30.0), Vec3::new(400.0, 5.0, 60.0));
         let cam = |set: fn(&mut CamState)| {
             let mut c = CamState::default();
