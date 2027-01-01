@@ -23,9 +23,9 @@ use super::saved_keys;
 use super::shaping::traction::AidSettings;
 use super::shaping::wheel::WheelFeel;
 use super::shaping::{ControllerSettings, KeySettings};
-use crate::data_file::FileError;
-use crate::controls::keymap::KeyMap;
-use crate::paths;
+use m7_files::data_file::FileError;
+use crate::keymap::KeyMap;
+use m7_files::paths;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
@@ -45,13 +45,13 @@ pub struct Settings {
 /// the game's file. (Their keys are the game's, and follow it: no scripted driver presses one. A
 /// field new in the game's file is added here too, with the value that changes nothing.)
 pub(super) const KEYBOARD_FIXTURE: &str =
-    include_str!("../../../../assets/controls/fixtures/keyboard.json");
+    include_str!("../../../assets/controls/fixtures/keyboard.json");
 pub(super) const CONTROLLER_FIXTURE: &str =
-    include_str!("../../../../assets/controls/fixtures/controller.json");
+    include_str!("../../../assets/controls/fixtures/controller.json");
 pub(super) const WHEEL_FIXTURE: &str =
-    include_str!("../../../../assets/controls/fixtures/wheel.json");
+    include_str!("../../../assets/controls/fixtures/wheel.json");
 pub(super) const AIDS_FIXTURE: &str =
-    include_str!("../../../../assets/controls/fixtures/aids.json");
+    include_str!("../../../assets/controls/fixtures/aids.json");
 
 /// The settings with the player's own files, put here once by `load_player`.
 static PLAYER: OnceLock<Settings> = OnceLock::new();
@@ -161,11 +161,11 @@ impl<S: Copy + Default + PartialEq + 'static> Kind<S> {
     /// The player's file under `config`, or why it is refused; None without one.
     pub(super) fn read_own(&self, config: &Path) -> Option<Result<Own<S>, String>> {
         let file = (self.file)(config);
-        if !crate::store::exists(&file) {
+        if !m7_files::store::exists(&file) {
             return None;
         }
         let name = file.display().to_string();
-        let text = crate::store::read_to_string(&file);
+        let text = m7_files::store::read_to_string(&file);
         let text = text.map_err(|e| format!("cannot read {name}: {e}"));
         Some(text.and_then(|text| self.understood(&name, text)))
     }
@@ -215,7 +215,7 @@ impl<S: Copy + Default + PartialEq + 'static> Kind<S> {
         let file = (self.file)(config);
         let said = own.changed.map(|done| {
             let said = format!("{}: {done}", file.display());
-            match crate::store::write_whole(&file, &own.text) {
+            match m7_files::store::write_whole(&file, &own.text) {
                 Ok(()) => said,
                 Err(e) => format!("{said} (for this run: the file cannot be written: {e})"),
             }
@@ -238,9 +238,9 @@ impl<S: Copy + Default + PartialEq + 'static> Kind<S> {
         let name = file.display().to_string();
         let mut refused = None;
         let mut own = None;
-        let there = crate::store::exists(&file);
+        let there = m7_files::store::exists(&file);
         if there {
-            let text = crate::store::read_to_string(&file)
+            let text = m7_files::store::read_to_string(&file)
                 .map_err(|e| format!("cannot read {name}: {e}"))?;
             match self.understood(&name, text.clone()) {
                 Ok(read) => own = Some(read),
@@ -268,9 +268,9 @@ impl<S: Copy + Default + PartialEq + 'static> Kind<S> {
             None => None,
         };
         let dir = file.parent().unwrap_or(config);
-        crate::store::create_dir_all(dir)
+        m7_files::store::create_dir_all(dir)
             .map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
-        crate::store::write_whole(&file, &text).map_err(|e| format!("cannot write {name}: {e}"))?;
+        m7_files::store::write_whole(&file, &text).map_err(|e| format!("cannot write {name}: {e}"))?;
         Ok(kept)
     }
 
@@ -280,12 +280,12 @@ impl<S: Copy + Default + PartialEq + 'static> Kind<S> {
     /// keys.
     pub(super) fn move_player_aside(&self, config: &Path) -> Result<Option<PathBuf>, String> {
         let file = (self.file)(config);
-        if !crate::store::exists(&file) {
+        if !m7_files::store::exists(&file) {
             return Ok(None);
         }
         let name = file.display().to_string();
         let text =
-            crate::store::read_to_string(&file).map_err(|e| format!("cannot read {name}: {e}"))?;
+            m7_files::store::read_to_string(&file).map_err(|e| format!("cannot read {name}: {e}"))?;
         let own = self.understood(&name, text.clone()).ok();
         let keyed = own.filter(|o| o.keys.as_ref().is_some_and(|k| !k.is_default()));
         if keyed.as_ref().is_some_and(|o| o.settings == *self.game()) {
@@ -295,7 +295,7 @@ impl<S: Copy + Default + PartialEq + 'static> Kind<S> {
         if keyed.is_some() {
             self.save_player(config, Some(self.game()), None)?;
         } else {
-            crate::store::remove(&file).map_err(|e| format!("cannot take {name} away: {e}"))?;
+            m7_files::store::remove(&file).map_err(|e| format!("cannot take {name} away: {e}"))?;
         }
         Ok(Some(to))
     }
@@ -305,14 +305,14 @@ impl<S: Copy + Default + PartialEq + 'static> Kind<S> {
 /// `keyboard.json.before-reset-DATE`. Where it is.
 fn copy_aside(file: &Path, text: &str) -> Result<PathBuf, String> {
     let name = file.file_name().unwrap_or_default().to_string_lossy();
-    let name = format!("{name}.before-reset-{}", crate::clock::now_stamp().0);
+    let name = format!("{name}.before-reset-{}", m7_files::clock::now_stamp().0);
     let mut to = file.with_file_name(&name);
     let mut n = 1;
-    while crate::store::exists(&to) {
+    while m7_files::store::exists(&to) {
         n += 1;
         to = file.with_file_name(format!("{name}-{n}"));
     }
-    crate::store::write_whole(&to, text)
+    m7_files::store::write_whole(&to, text)
         .map_err(|e| format!("cannot write {}: {e}", to.display()))?;
     Ok(to)
 }
@@ -320,10 +320,10 @@ fn copy_aside(file: &Path, text: &str) -> Result<PathBuf, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::controls::device_file::edited;
-    use crate::controls::figures::{self, AIDS, CONTROLLER, KEYBOARD, WHEEL};
-    use crate::controls::Function;
-    use bevy::prelude::KeyCode;
+    use crate::device_file::edited;
+    use crate::figures::{self, AIDS, CONTROLLER, KEYBOARD, WHEEL};
+    use crate::Function;
+    use bevy_input::keyboard::KeyCode;
     use serde_json::{json, Value};
     use std::collections::BTreeSet;
 
@@ -513,7 +513,7 @@ mod tests {
             std::fs::write(&file, "broken").unwrap();
             let kept = g.save(&dir, &mine).unwrap().expect("a copy of it");
             assert_eq!(Settings::with_player(&dir), (mine, Vec::new()));
-            let beside = crate::store::list(file.parent().unwrap());
+            let beside = m7_files::store::list(file.parent().unwrap());
             let aside: Vec<_> = beside.iter().filter(|p| **p != file).collect();
             assert_eq!(aside, [&kept], "{beside:?}");
             let name = aside[0].file_name().unwrap().to_string_lossy();
@@ -537,8 +537,8 @@ mod tests {
     /// figures are reset without the keys, and a refused file is kept beside the new one.
     #[test]
     fn keys_and_figures_are_one_file() {
-        use crate::controls::Function;
-        use bevy::prelude::KeyCode as K;
+        use crate::Function;
+        use bevy_input::keyboard::KeyCode as K;
         let dir = std::env::temp_dir().join(format!("m7-keys-save-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let (game, mut keys) = (Settings::built_in(), KeyMap::default());
@@ -588,7 +588,7 @@ mod tests {
         assert_eq!(player_keys(&dir), KeyMap::default());
         save_keys(&dir, &keys).unwrap();
         assert_eq!(player_keys(&dir), keys);
-        let beside = crate::store::list(file.parent().unwrap());
+        let beside = m7_files::store::list(file.parent().unwrap());
         let kept = |p: &PathBuf| std::fs::read_to_string(p).unwrap() == "broken";
         assert_eq!(beside.iter().filter(|p| kept(p)).count(), 1, "{beside:?}");
         let _ = std::fs::remove_dir_all(&dir);
@@ -598,8 +598,8 @@ mod tests {
     /// once; its other keys and its figures stay.
     #[test]
     fn a_players_file_missing_a_function_is_completed() {
-        use crate::controls::Function;
-        use bevy::prelude::KeyCode as K;
+        use crate::Function;
+        use bevy_input::keyboard::KeyCode as K;
         let dir = std::env::temp_dir().join(format!("m7-key-newer-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("controls")).unwrap();

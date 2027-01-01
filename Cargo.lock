@@ -4075,6 +4075,7 @@ dependencies = [
  "js-sys",
  "keepawake",
  "libm",
+ "m7-controls",
  "m7-files",
  "m7-open-format",
  "m7-osm-format",
@@ -4102,6 +4103,18 @@ name = "m7-cells"
 version = "0.3.0"
 dependencies = [
  "miniz_oxide 0.8.9",
+]
+
+[[package]]
+name = "m7-controls"
+version = "0.3.0"
+dependencies = [
+ "bevy_ecs",
+ "bevy_input",
+ "m7-files",
+ "m7-physics",
+ "serde_json",
+ "web-sys",
 ]
 
 [[package]]

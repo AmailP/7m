@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/m7-physics", "crates/m7-app", "crates/m7-files", "crates/m7-mcp", "crates/m7-scene", "crates/m7-cells", "crates/m7-inputs", "crates/m7-osm-format", "crates/m7-open-format", "crates/m7-osm", "crates/m7-open"]
+members = ["crates/m7-physics", "crates/m7-app", "crates/m7-files", "crates/m7-controls", "crates/m7-mcp", "crates/m7-scene", "crates/m7-cells", "crates/m7-inputs", "crates/m7-osm-format", "crates/m7-open-format", "crates/m7-osm", "crates/m7-open"]
 exclude = ["vendor"]
 
 [workspace.package]
@@ -27,7 +27,7 @@ debug = "line-tables-only"
 strip = false
 
 # Targeted tests while working (AGENTS.md, "Running and checking"): incremental, no optimising
-# across crates, the game's crate lightly optimised. No debug assertions and no overflow checks,
+# across crates, the game's crate and the controls' lightly optimised. No debug assertions and no overflow checks,
 # as in release. Its folder is target/quick, so the release build stays as it is. The full round
 # uses release.
 [profile.quick]
@@ -38,6 +38,9 @@ incremental = true
 strip = false
 
 [profile.quick.package.m7-app]
+opt-level = 1
+
+[profile.quick.package.m7-controls]
 opt-level = 1
 
 [profile.test]

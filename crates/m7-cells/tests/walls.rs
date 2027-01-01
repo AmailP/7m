@@ -21,18 +21,20 @@ const WALLED: [(&str, &[&str]); 6] = [
 ];
 
 /// The game's side: of ours these, never a baker or its door; of others' what it needs.
-const GAME: [(&str, &[&str]); 5] = [
+const GAME: [(&str, &[&str]); 6] = [
     ("m7-files", &[]),
+    ("m7-controls", &["m7-files", "m7-physics"]),
     ("m7-physics", &[]),
     ("m7-mcp", &[]),
     ("m7-scene", &["m7-cells", "m7-open-format", "m7-osm-format", "m7-physics"]),
-    ("m7-app", &["m7-cells", "m7-files", "m7-open-format", "m7-osm-format", "m7-physics", "m7-scene"]),
+    ("m7-app", &["m7-cells", "m7-controls", "m7-files", "m7-open-format", "m7-osm-format", "m7-physics", "m7-scene"]),
 ];
 
 /// The crates taken out of the game, each with all that it depends on: of the engine only what is
 /// said here, and no library that draws, shows or listens.
-const OUT_OF_THE_GAME: [(&str, &[&str]); 1] = [
+const OUT_OF_THE_GAME: [(&str, &[&str]); 2] = [
     ("m7-files", &["serde_json", "web-sys"]),
+    ("m7-controls", &["bevy_ecs", "bevy_input", "m7-files", "m7-physics", "serde_json", "web-sys"]),
 ];
 
 /// Copies of a library in the repository (`vendor/`), each with the one crate that may use it.
@@ -131,6 +133,7 @@ fn no_crate_crosses_the_walls() {
         ("m7-app", "m7-inputs"),
         ("m7-app", "gilrs-core"),
         ("m7-files", "bevy_log"),
+        ("m7-controls", "egui"),
         ("gilrs-core", "m7-open"),
     ] {
         assert_eq!(with(name, more).len(), 1, "{name} on {more}");

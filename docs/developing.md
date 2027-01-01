@@ -224,6 +224,9 @@ Packages:
 Workspace:
 
 - `crates/m7-physics`: the vehicle model, a plain library (nalgebra, and serde and ron to read a car's file; no Bevy).
+- `crates/m7-controls`: what drives a car: the keys and functions, the devices' files of figures, and the shaping of their
+  input into the positions of a car's controls. It can name none of the game's cars and none
+  of its readers of devices: the compiler holds that, and `controls_rules.rs` in the game the other rules, by reading the code. Its feature `test-helpers` is for the game's tests.
 - `crates/m7-files`: the player's folders (`paths`), a text file by its path, on the disk or in the browser's storage
   (`store`), a JSON data file read with its faults told by their place (`data_file`), the local time (`clock`). A crate
   whose tests read or write the player's files turns on its feature `test-folder` among its `[dev-dependencies]`: these tests
@@ -1162,11 +1165,11 @@ Four files built into the game hold every figure of the input shaping, one to a 
 | File | Holds | Read into |
 | --- | --- | --- |
 | `assets/controls/keyboard.json` | the steering keys' rates and limit, the pedals' rates, how far the brake key presses, the handbrake's rates; and the game's keys (below) | `KeySettings`, `keyboard.rs`; `Bindings`, `bindings.rs` |
-| `assets/controls/controller.json` | the values of the gamepad's page | `ControllerSettings`, `controls/shaping/gamepad.rs` |
+| `assets/controls/controller.json` | the values of the gamepad's page | `ControllerSettings`, `m7-controls/src/shaping/gamepad.rs` |
 | `assets/wheels/wheel.json` | the handbrake's rates | `WheelFeel`, `wheel.rs` |
 | `assets/controls/aids.json` | the traction aid | `AidSettings`, `traction.rs` |
 
-Each kind has one description, a `Kind` in `controls/figures.rs` (`KEYBOARD`, `CONTROLLER`,
+Each kind has one description, a `Kind` in `m7-controls/src/figures.rs` (`KEYBOARD`, `CONTROLLER`,
 `WHEEL`, `AIDS`): its table of figures (each one's place in the file, label, unit, range,
 description and field), the pairs that stay in order, its files, its group's key and title, and
 where the drawer shows it. The files' reader and writer, the drawer's groups, the control
@@ -1178,7 +1181,7 @@ four files are of the second form (`"format": 2`); one of the first is refused w
 says so.
 
 The controller's file holds the values of the gamepad's page (`gamepad_page.rs`). What else the law goes by is a
-constant in `controls/shaping/gamepad.rs`, or in `car_grip.rs`, with its basis beside it: the hands' speed, the pedals' and the handbrake's, the least slip, and
+constant in `m7-controls/src/shaping/gamepad.rs`, or in `car_grip.rs`, with its basis beside it: the hands' speed, the pedals' and the handbrake's, the least slip, and
 how near the brake goes to the second lock.
 
 What the stick and the brake need of the car is its `Grip` (in `CarSide`): the cornering of its weaker axle, the front
@@ -1187,12 +1190,12 @@ tyres' slip beyond the rear's at it, and the brake pedal at which a second wheel
 Assumed, not measured on a real car: a wheel counts as
 locked beyond a slip of -0.25, the best cornering is taken as 98 % of the weaker axle's, a wheel hangs in a bend below 7 % of the car's weight, and the brake never goes below 3 % of the pedal.
 
-The structs, in `crates/m7-app/src/controls/shaping/`, say each figure's unit; the manual says
+The structs, in `crates/m7-controls/src/shaping/`, say each figure's unit; the manual says
 what each does ("The keyboard's feel", "The gamepad's page", "The wheel's feel",
 "The driving aids' figures"). The touch layer has no file: it goes through the stick's law
 and the triggers' path, on the controller's figures (its handbrake with no pedal held: the
 keyboard's rates). The files are read through
-`controls/device_file.rs` (their common header, a number by its place) over
+`m7-controls/src/device_file.rs` (their common header, a number by its place) over
 `data_file.rs`, so a mistake is named with the file, the line and the field. The response
 curves are the player's saved settings in `controls.json` and stay in `curve.rs`; what a wheel the
 game knows starts on (the G29: rotation, brake gamma, curves, force) is `wheel::defaults_of`, by USB id,
@@ -1230,11 +1233,11 @@ A recording holds the pedal keys as far as they pressed.
 ### The keyboard's keys
 
 `assets/controls/keyboard.json` holds the keys too, in four sections beside `settings`, read
-and checked by `controls/bindings.rs`:
+and checked by `m7-controls/src/bindings.rs`:
 
 | Section | Holds |
 | --- | --- |
-| `layouts` | named sets of bindings, `arrows` and `letters`: a function (its `key` in the table of `controls/function.rs`) to a list of none or one key. They are the two columns of the Keyboard tab. The functions are those of the tab's rows (`KEYBOARD_GROUPS`); one that is not named has no key there |
+| `layouts` | named sets of bindings, `arrows` and `letters`: a function (its `key` in the table of `m7-controls/src/function.rs`) to a list of none or one key. They are the two columns of the Keyboard tab. The functions are those of the tab's rows (`KEYBOARD_GROUPS`); one that is not named has no key there |
 | `fixed` | the keys not offered for change: a function to its keys (help, the drawer, the replay, the globe, the cards) |
 | `reserved` | keys kept free besides, one by one or a run of function keys (`"F4-F10"`) |
 | `variants` | what differs in one build: `web` for the browser. An entry of `variants.web.layouts.letters` stands in place of the one of `layouts.letters` for the same function, and so for `arrows`, where `globe` and `course_map` have no key: a browser keeps Cmd-G and Cmd-F |
@@ -1261,11 +1264,11 @@ the cards that read the panels' own key events, `notes.rs`, `name_prompt.rs` and
 `panel_keys::fixed_typed`. A fixed key is changed in the file alone: the cards, the hints and the
 help card name it by its function too (`keymap::fixed_label`, `fixed_first`, `fixed_caps`; a
 player's by `KeyMap::label`, `first`, `hint`, `caps`), and `no_game_code_names_a_key` in
-`controls/rules.rs` holds the code to it. Left in code are the keys that edit text: a text
+`controls_rules.rs` holds the code to it. Left in code are the keys that edit text: a text
 field's Enter, and the command modifier's own keys with A, C, X and V (`keymap::EDIT_KEYS`,
 `Platform::copy_pressed`). A change to the game's keys goes into the frozen file too (a test
 holds the approved keys of both, `the_games_keys_are_the_approved_ones` in
-`controls/bindings.rs`). A key that becomes the game's, fixed or reserved, counts the file's
+`m7-controls/src/bindings.rs`). A key that becomes the game's, fixed or reserved, counts the file's
 `revision` up: `the_games_fixed_keys_are_the_approved_ones`, beside it, holds the fixed and the
 reserved keys together with the revision and says so when one of them changes.
 
@@ -1276,18 +1279,18 @@ function writes the file, `Kind::save_player`: the Keyboard tab gives it the key
 figures, and what is not given stays the player's. It reads back what it is about to write and
 writes nothing the reader would refuse. In a browser a key goes into the layout and into the
 entry of `variants.web` that would stand in its place, so it is there at the next start
-(`controls/own_keys.rs`).
+(`m7-controls/src/own_keys.rs`).
 
 When it is read, a player's file is first brought to the game's day (`GameFile::bring_up`): a
 function no layout names gets the game's key if that key is free, else none; missing sections
 are the game's; a function the game no longer has is left out (`RETIRED` in
-`controls/bindings.rs`: the name of one taken out of the table goes there); and in a file of an
+`m7-controls/src/bindings.rs`: the name of one taken out of the table goes there); and in a file of an
 earlier revision a key the game has since fixed or reserved is left out, that one alone, its function getting the game's key if it is free. What was
 done is one line on the terminal, and the file is written back. Any other mistake refuses the
 file, figures and keys. That is what the revision is counted up for.
 
 Keys that an older game saved in `controls.json` under `"keyboard"` are moved once, at the start
-of a normal run (`controls/saved_keys.rs`): `controls.json` is copied to `controls-v1.json`
+of a normal run (`m7-controls/src/saved_keys.rs`): `controls.json` is copied to `controls-v1.json`
 (`controls-v1-2.json` and so on where that name has another text), the keys go into the player's
 keyboard file, and the section is taken out, once the copy has been read back the same.
 
@@ -1299,13 +1302,13 @@ section stays and its keys are played until the file is mended.
 ### Who has which layout
 
 `assets/controls/players.json` names the devices in use and gives each of their layouts to a
-player, by number from 1 (`controls/players.rs`):
+player, by number from 1 (`m7-controls/src/players.rs`):
 
 ```json
 "devices": { "keyboard": { "arrows": 1, "letters": 1 } }
 ```
 
-`"arrows": 1, "letters": 2` is two players on one keyboard. `controls/driver.rs` reads each layout
+`"arrows": 1, "letters": 2` is two players on one keyboard. `m7-controls/src/driver.rs` reads each layout
 by itself (`read_keyboard`) and merges a player's into their seat's reading; a function for the
 whole game (`Scope::Shared` in the function table: pause, the screenshot, the next place, the
 engine sound) counts from any player's layout. The game drives one car, from seat 1, so what
@@ -1360,7 +1363,7 @@ the command that writes them.
 ### The controls parity record
 
 `controls_parity` (`crates/m7-app/src/controls_parity.rs`) holds what the input shaping
-makes of scripted keys, wheel and pedals, and of a change from one device to another (the gamepad's laws have their tests beside them in `controls/shaping/gamepad.rs`): per car and case, a hash of every
+makes of scripted keys, wheel and pedals, and of a change from one device to another (the gamepad's laws have their tests beside them in `m7-controls/src/shaping/gamepad.rs`): per car and case, a hash of every
 tick's `Controls` (their bits), with a few values beside it to read when one differs. It has
 no physics in it, so it changes only with the shaping. The record, each car's
 `controls_parity.json`, is compared on a macOS build on Apple silicon, where it was made; every

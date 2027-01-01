@@ -2153,8 +2153,8 @@ mod tests {
     /// is in the list, so in the help and the checks.
     #[test]
     fn every_option_read_in_the_code_is_in_the_table() {
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-        let mut files = vec![dir.clone()];
+        let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let mut files = ["m7-app", "m7-controls", "m7-files"].map(|c| crates.join(c).join("src")).to_vec();
         let mut missing: Vec<String> = Vec::new();
         while let Some(d) = files.pop() {
             for e in std::fs::read_dir(&d).unwrap().flatten() {

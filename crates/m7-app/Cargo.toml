@@ -12,6 +12,8 @@ path = "src/main.rs"
 
 [dependencies]
 bevy = "0.20.1"
+# What drives a car: the devices' input shaped into its controls.
+m7-controls = { path = "../m7-controls" }
 # The player's folders, the small files in them and the local time.
 m7-files = { path = "../m7-files" }
 m7-physics = { path = "../m7-physics" }
@@ -101,6 +103,7 @@ web-sys = { version = "0.3", features = ["Window", "Location", "Document", "Elem
 # The places the road tests drive (`tests/qa-places.ron`, `qa_tests`): the notation of the scene rules, which m7-scene
 # reads with the same version. Tests only.
 [dev-dependencies]
+m7-controls = { path = "../m7-controls", features = ["test-helpers"] }
 m7-files = { path = "../m7-files", features = ["test-folder"] }
 ron = "0.12"
 

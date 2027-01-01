@@ -9,8 +9,8 @@
 
 use super::rate::{hand_rate_for, towards, RiseFall};
 use super::{Aids, RawInput};
-use crate::controls::{figures, CarSide, Grip};
-use crate::data_file::FileError;
+use crate::{figures, CarSide, Grip};
+use m7_files::data_file::FileError;
 use std::sync::OnceLock;
 
 /// Aids on: the least the whole stick adds to the angle of the bend itself for the tyres' slip [deg].
@@ -211,8 +211,8 @@ fn spread(x: f64, from: f64) -> f64 {
 mod tests {
     use super::super::tests::Rig;
     use super::*;
-    use crate::controls::device_file;
-    use crate::controls::settings::{Settings, CONTROLLER_FIXTURE};
+    use crate::device_file;
+    use crate::settings::{Settings, CONTROLLER_FIXTURE};
     use serde_json::{json, Value};
 
     const ON: Aids = Aids { traction: true };

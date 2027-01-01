@@ -15,8 +15,8 @@
 use super::actions::DeviceKind;
 use super::bindings::LAYOUTS;
 use super::device_file::DeviceFile;
-use crate::data_file::{join, key, path, FileError};
-use crate::paths;
+use m7_files::data_file::{join, key, path, FileError};
+use m7_files::paths;
 use std::path::Path;
 use std::sync::OnceLock;
 
@@ -28,7 +28,7 @@ pub const PLAYERS_MAX: usize = 4;
 const DRIVING: usize = 1;
 
 const GAME_FILE: &str = "assets/controls/players.json";
-const GAME: &str = include_str!("../../../../assets/controls/players.json");
+const GAME: &str = include_str!("../../../assets/controls/players.json");
 
 /// The devices whose layouts a file gives out: the name it calls each, and its layouts.
 static DEVICES: [(&str, DeviceKind, &[&str]); 1] = [("keyboard", DeviceKind::Keyboard, &LAYOUTS)];
@@ -107,11 +107,11 @@ impl Players {
     /// refused. A line that says why it is.
     fn with_player(config: &Path) -> (Players, Option<String>) {
         let file = paths::players_file(config);
-        if !crate::store::exists(&file) {
+        if !m7_files::store::exists(&file) {
             return (Players::built_in(), None);
         }
         let name = file.display().to_string();
-        let read = crate::store::read_to_string(&file)
+        let read = m7_files::store::read_to_string(&file)
             .map_err(|e| format!("cannot read {name}: {e}"))
             .and_then(|text| Players::from_text(&name, &text).map_err(|e| e.to_string()));
         match read {
@@ -166,7 +166,7 @@ impl Players {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::controls::device_file::edited;
+    use crate::device_file::edited;
     use serde_json::{json, Value};
 
     fn read(edit: impl Fn(&mut Value)) -> Result<Players, FileError> {

@@ -4,7 +4,7 @@
 //! for the tabs and the help card. Which key, button or axis gives it is not here: that is
 //! a binding.
 
-use crate::controls::wheel_functions::Func;
+use crate::wheel_functions::Func;
 
 /// How many functions there are.
 pub const NFUNCTION: usize = 104;
@@ -730,7 +730,7 @@ impl std::fmt::Debug for FunctionSet {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::controls::keymap::OFFERED;
+    use crate::keymap::OFFERED;
 
     fn count(p: impl Fn(&FunctionDef) -> bool) -> usize {
         TABLE.iter().filter(|d| p(d)).count()
@@ -882,28 +882,6 @@ mod tests {
         // The two the keyboard does not have keep the wheel's titles.
         for f in [Func::Steer, Func::Clutch] {
             assert_eq!(Function::from(f).def().title, f.title());
-        }
-    }
-
-    /// The table's words for the keyboard's functions are the help card's.
-    #[test]
-    fn help_words_are_the_help_cards() {
-        use crate::help::{COLUMNS, K};
-        for a in OFFERED {
-            let words = a.def().help;
-            let found = COLUMNS
-                .iter()
-                .flat_map(|c| c.iter())
-                .flat_map(|s| s.rows.iter())
-                .any(|r| {
-                    r.what == words
-                        && r.keys.iter().any(|k| match *k {
-                            K::Act(x) => x == a,
-                            K::Pair(x, y) => x == a || y == a,
-                            _ => false,
-                        })
-                });
-            assert!(found, "{a:?}: the help card has no row \"{words}\"");
         }
     }
 

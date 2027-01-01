@@ -12,9 +12,9 @@ use super::settings::Settings;
 use super::shaping::traction::AidSettings;
 use super::shaping::wheel::WheelFeel;
 use super::shaping::{ControllerSettings, KeySettings};
-use crate::data_file::{digits, sig, FileError};
-use crate::controls::keymap::KeyMap;
-use crate::paths;
+use m7_files::data_file::{digits, sig, FileError};
+use crate::keymap::KeyMap;
+use m7_files::paths;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
@@ -116,7 +116,7 @@ pub static KEYBOARD: Kind<KeySettings> = Kind {
     table: KEYBOARD_TABLE,
     order: &[],
     game_file: "assets/controls/keyboard.json",
-    text: include_str!("../../../../assets/controls/keyboard.json"),
+    text: include_str!("../../../assets/controls/keyboard.json"),
     game: KeySettings::built_in,
     bindings: Some(bindings::keyboard),
     of: |s| &s.keys,
@@ -137,7 +137,7 @@ pub static CONTROLLER: Kind<ControllerSettings> = Kind {
     table: CONTROLLER_TABLE,
     order: &[("steering.up_to", "steering.from")],
     game_file: "assets/controls/controller.json",
-    text: include_str!("../../../../assets/controls/controller.json"),
+    text: include_str!("../../../assets/controls/controller.json"),
     game: ControllerSettings::built_in,
     bindings: None,
     of: |s| &s.controller,
@@ -154,7 +154,7 @@ pub static WHEEL: Kind<WheelFeel> = Kind {
     table: WHEEL_TABLE,
     order: &[],
     game_file: "assets/wheels/wheel.json",
-    text: include_str!("../../../../assets/wheels/wheel.json"),
+    text: include_str!("../../../assets/wheels/wheel.json"),
     game: WheelFeel::built_in,
     bindings: None,
     of: |s| &s.wheel,
@@ -171,7 +171,7 @@ pub static AIDS: Kind<AidSettings> = Kind {
     table: AIDS_TABLE,
     order: &[],
     game_file: "assets/controls/aids.json",
-    text: include_str!("../../../../assets/controls/aids.json"),
+    text: include_str!("../../../assets/controls/aids.json"),
     game: AidSettings::built_in,
     bindings: None,
     of: |s| &s.aids,
@@ -646,8 +646,8 @@ impl<S: Copy + Default + PartialEq + 'static> FigureGroup for Kind<S> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::controls::device_file::edited;
-    use crate::controls::settings::{
+    use crate::device_file::edited;
+    use crate::settings::{
         AIDS_FIXTURE, CONTROLLER_FIXTURE, KEYBOARD_FIXTURE, WHEEL_FIXTURE,
     };
     use std::fmt::Debug;
@@ -704,7 +704,7 @@ mod tests {
             ("wheel", "#### The wheel's feel"),
             ("aids", "#### The driving aids' figures"),
         ];
-        let manual = include_str!("../../../../docs/manual.md");
+        let manual = include_str!("../../../docs/manual.md");
         let cells = |l: &str| {
             l.split('|')
                 .map(|c| c.trim().to_string())

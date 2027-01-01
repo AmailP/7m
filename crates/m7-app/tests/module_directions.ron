@@ -1,8 +1,9 @@
 // Which modules of the game stand below the rest, and what they still name above them. The test
 // `module_directions.rs` reads the code and holds both lists.
 (
-    // Crates of their own, by the names that main.rs gives them: what they name, the compiler holds.
-    crates: ["clock", "data_file", "paths", "store"],
+    // Crates of their own, by the names that main.rs gives them: of the game they can name
+    // nothing, which the compiler holds, and of the engine what the test `walls` of `m7-cells` lists.
+    crates: ["clock", "controls", "data_file", "paths", "store"],
     // The simulation and the bricks in memory: they are to be built and tested without the engine.
     // A module is its file or folder in `src/`. One that is not here counts as above.
     below: [
@@ -26,7 +27,6 @@
         "circuit",
         "cones",
         "contact",
-        "controls",
         "courses",
         "feel",
         "field",
@@ -82,7 +82,7 @@
     // list gets shorter. (`Color` and `Transform` stood behind `models`, in what the trees' and the
     // landmarks' files are read into, until their reader came in below.)
     still_named: {
-        "bevy": ["ButtonInput", "Color", "DVec3", "Instant", "KeyCode", "Quat", "Resource", "Transform", "Vec3", "log"],
+        "bevy": ["Color", "DVec3", "Instant", "Quat", "Resource", "Transform", "Vec3", "log"],
         "cli": ["is_the_games", "value"],
         "hud": ["refusal_note", "shift_note"],
         "models": ["in_use", "own_car"],

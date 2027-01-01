@@ -3,7 +3,7 @@
 //! physics takes the positions, `input::act` does what was pressed.
 
 use super::actions::Actions;
-use bevy::prelude::Resource;
+use bevy_ecs::prelude::Resource;
 
 /// Player 1's seat (one player for now).
 #[derive(Resource, Default)]
@@ -30,7 +30,7 @@ impl Seat {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::controls::Function;
+    use crate::Function;
 
     #[test]
     fn a_new_frame_ends_the_presses_and_keeps_the_positions() {

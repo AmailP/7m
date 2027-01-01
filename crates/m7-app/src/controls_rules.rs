@@ -1,24 +1,37 @@
 //! The rules that keep the controls apart from the cars and the devices apart from each
-//! other, each held by a search of the game's sources. A failure names every offending
-//! file and line.
+//! other, each held by a search of the sources: the game's, those of the controls' crate
+//! (`controls/...` here) and of the files' (`files/...`). A failure names every offending file
+//! and line. What the controls' crate cannot name at all, the game's cars, its simulation and
+//! its devices, the compiler holds.
 
 use std::path::{Path, PathBuf};
 
 /// This file: it names what it looks for.
-const SELF: &str = "controls/rules.rs";
+const SELF: &str = "controls_rules.rs";
 
-/// A source file: its path under `src/`, and its lines without their comments.
+/// A source file: its path (`file`), and its lines without their comments.
 struct Source {
     path: String,
     lines: Vec<String>,
 }
 
-fn root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("src")
+/// The crates below the game whose sources are read with its own, by the folder that stands for
+/// each in a path here.
+const BELOW: [(&str, &str); 2] = [("controls", "m7-controls"), ("files", "m7-files")];
+
+/// Where the path of a source (or a folder of them) is on the disk: under the game's `src/`, or
+/// under that of a crate below.
+fn file(path: &str) -> PathBuf {
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let (first, rest) = path.split_once('/').unwrap_or((path, ""));
+    match BELOW.iter().find(|b| b.0 == first) {
+        Some((_, name)) => crates.join(name).join("src").join(rest),
+        None => crates.join("m7-app/src").join(path),
+    }
 }
 
 fn read(path: &str) -> Source {
-    let text = std::fs::read_to_string(root().join(path)).unwrap_or_else(|e| panic!("{path}: {e}"));
+    let text = std::fs::read_to_string(file(path)).unwrap_or_else(|e| panic!("{path}: {e}"));
     Source {
         path: path.to_string(),
         lines: text.lines().map(|l| code(l).to_string()).collect(),
@@ -54,21 +67,24 @@ fn a_comment_ends_the_code_but_not_in_a_string() {
     assert_eq!(code(r#"c == '"' // why"#), r#"c == '"'"#);
 }
 
-/// Every Rust file under `src/<dir>` ("": all of them), this one apart.
+/// Every Rust file under the folder `dir` ("": all of the game's and of the crates below), this
+/// one apart.
 fn sources(dir: &str) -> Vec<Source> {
     let mut found = Vec::new();
-    let mut dirs = vec![root().join(dir)];
+    let mut dirs = vec![dir.to_string()];
+    if dir.is_empty() {
+        dirs.extend(BELOW.map(|b| b.0.to_string()));
+    }
     while let Some(d) = dirs.pop() {
-        for e in std::fs::read_dir(&d).unwrap_or_else(|e| panic!("{}: {e}", d.display())) {
-            let p = e.expect("a folder entry").path();
-            if p.is_dir() {
-                dirs.push(p);
-            } else if p.extension().is_some_and(|x| x == "rs") {
-                let rel = p.strip_prefix(root()).expect("under src");
-                let rel = rel.to_string_lossy().replace('\\', "/");
-                if rel != SELF {
-                    found.push(read(&rel));
-                }
+        let on_disk = file(&d);
+        for e in std::fs::read_dir(&on_disk).unwrap_or_else(|e| panic!("{}: {e}", on_disk.display())) {
+            let e = e.expect("a folder entry");
+            let name = e.file_name().to_string_lossy().into_owned();
+            let path = if d.is_empty() { name } else { format!("{d}/{name}") };
+            if e.path().is_dir() {
+                dirs.push(path);
+            } else if path.ends_with(".rs") && path != SELF {
+                found.push(read(&path));
             }
         }
     }
@@ -100,23 +116,13 @@ fn places<'a>(
 }
 
 /// What the shaping needs of a car comes as numbers (`CarSide`): no file of the controls
-/// names the cars, the simulation, the physics' car or its parameters. (The physics'
-/// `Controls`, what a controller gives, is theirs to name.)
+/// names the physics' car or its parameters. (The physics' `Controls`, what a controller gives,
+/// is theirs to name. The game's cars and its simulation are out of their crate's reach.)
 #[test]
 fn nothing_under_controls_knows_a_car() {
     let found = places(&sources("controls"), |l| {
-        // (A list of imports: `crate::{cars, ..}`.)
-        let listed = |from: &str, names: &[&str]| {
-            l.contains(&format!("{from}::{{")) && words(l).any(|w| names.contains(&w))
-        };
-        ["crate", "super::super"].into_iter().any(|from| {
-            l.contains(&format!("{from}::cars"))
-                || l.contains(&format!("{from}::sim"))
-                || listed(from, &["cars", "sim"])
-        }) || l.contains("m7_physics::Car")
-            || listed("m7_physics", &["Car"])
-            || words(l)
-                .any(|w| ["sim_car", "SimCar", "CarParams", "CarKind", "CarFolder"].contains(&w))
+        let listed = l.contains("m7_physics::{") && words(l).any(|w| w == "Car");
+        listed || l.contains("m7_physics::Car") || words(l).any(|w| ["CarParams", "CarFile"].contains(&w))
     });
     assert!(found.is_empty(), "{found:#?}");
 }
@@ -172,7 +178,7 @@ fn a_files_tests_are_its_modules_with_a_body() {
     left[5..9].fill("");
     left[10..].fill("");
     assert_eq!(f.lines, left);
-    let mut controls = read("controls/mod.rs");
+    let mut controls = read("controls/lib.rs");
     let whole = controls.lines.clone();
     without_tests(&mut controls);
     assert_eq!(controls.lines, whole, "it has no tests of its own");
@@ -343,11 +349,11 @@ fn the_scripted_drivers_are_on_the_frozen_figures() {
     // Everywhere else: the game's set and the player's are asked for by the game's start
     // alone (`main.rs`) and defined in `settings.rs`, so no other test or tool comes to
     // drive on them.
-    let all = sources(".");
-    let askers = ["main.rs", "controls/settings.rs", "controls/rules.rs"];
+    let all = sources("");
+    let askers = ["main.rs", "controls/settings.rs"];
     let elsewhere = all
         .iter()
-        .filter(|f| !askers.iter().any(|a| f.path.ends_with(a)));
+        .filter(|f| !askers.contains(&f.path.as_str()));
     let found = places(elsewhere, |l| {
         const GAMES: [&str; 4] = [
             "settings::settings(",
@@ -396,7 +402,7 @@ fn device_files_are_read_one_way() {
 #[test]
 fn no_game_code_names_a_key() {
     let mut tests = Vec::new();
-    for (file, dir) in [("main.rs", ""), ("controls/mod.rs", "controls/")] {
+    for (file, dir) in [("main.rs", ""), ("controls/lib.rs", "controls/")] {
         for w in read(file).lines.windows(2) {
             let name = w[1].strip_prefix("mod ").and_then(|m| m.strip_suffix(';'));
             if let Some(name) = name.filter(|_| w[0] == "#[cfg(test)]") {
@@ -518,6 +524,6 @@ fn each_piece_is_defined_once() {
     }
     // (The files they were in before.)
     for old in ["shaping.rs", "response.rs"] {
-        assert!(!root().join(old).exists(), "src/{old} is back");
+        assert!(!file(old).exists(), "src/{old} is back");
     }
 }

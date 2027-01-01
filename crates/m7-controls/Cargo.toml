@@ -1,0 +1,28 @@
+[package]
+name = "m7-controls"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "7m's controls: what the player's devices ask for, shaped into the positions of a car's controls"
+
+[features]
+# What the tests of a crate that uses this one take of its own tests.
+test-helpers = []
+
+[dependencies]
+m7-files = { path = "../m7-files" }
+# What a controller gives: the positions of a car's controls (`m7_physics::Controls`).
+m7-physics = { path = "../m7-physics" }
+# float_roundtrip: numbers read back to the bit as they were written (as in `m7-app`).
+serde_json = { version = "1", features = ["float_roundtrip"] }
+# Two parts of the engine, at the version `bevy` has in `m7-app`: the keys by their names and
+# which are down, and the mark that lets the engine keep a player's seat.
+bevy_ecs = "0.20.1"
+bevy_input = { version = "0.20.1", features = ["keyboard"] }
+
+# Which computer the browser runs on, for the command key's name (`keymap`).
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+web-sys = { version = "0.3", features = ["Window", "Navigator"] }
+
+[dev-dependencies]
+m7-files = { path = "../m7-files", features = ["test-folder"] }

@@ -18,8 +18,6 @@ pub mod function;
 pub mod keymap;
 pub mod own_keys;
 pub mod players;
-#[cfg(test)]
-mod rules;
 pub mod saved_keys;
 pub mod scripted;
 pub mod seat;

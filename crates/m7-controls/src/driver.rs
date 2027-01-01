@@ -10,8 +10,9 @@ use super::actions::{DeviceKind, Reading};
 use super::function::{FunctionSet, Scope};
 use super::players::{Players, PLAYERS_MAX};
 use super::Function;
-use crate::controls::keymap::KeyMap;
-use bevy::prelude::{ButtonInput, KeyCode};
+use crate::keymap::KeyMap;
+use bevy_input::keyboard::KeyCode;
+use bevy_input::ButtonInput;
 
 /// What the players' layouts give in a drawn frame.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -81,7 +82,7 @@ pub fn read_keyboard(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::controls::bindings::LAYOUTS;
+    use crate::bindings::LAYOUTS;
     use KeyCode as K;
 
     /// The players' file with the arrows player `arrows`'s and the letters player `letters`'s.

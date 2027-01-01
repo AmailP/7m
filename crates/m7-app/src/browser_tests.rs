@@ -184,6 +184,7 @@ fn nothing_the_browser_refuses_is_reached_there() {
     let mut used = vec![false; NEVER_REACHED.len()];
     for (name, root) in [
         ("m7-app", "main.rs"),
+        ("m7-controls", "lib.rs"),
         ("m7-files", "lib.rs"),
         ("m7-scene", "lib.rs"),
         ("m7-physics", "lib.rs"),

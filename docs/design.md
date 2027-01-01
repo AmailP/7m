@@ -30,6 +30,8 @@ Cargo workspace:
   to read a car's file. `f64` throughout. No Bevy, deterministic.
 - `crates/m7-app`: the game (binary `7m`), Bevy front end: window, HUD, input, contacts,
   cones, setup drawer, telemetry, force feedback. Depends on `m7-physics`.
+- `crates/m7-controls`: the input of the player's devices shaped into a car's controls, and `crates/m7-files`:
+  the player's folders and files. Both stand below the game.
 - `crates/m7-scene`: real-road scenes. The join of the scene bricks' folders, the scene it makes, and `SceneTerrain`, the `Terrain` the car drives on there. Depends on `m7-physics`
   (for the trait).
 - `crates/m7-mcp`: stdio MCP server that relays setup-tuning tools to a running game over
@@ -2253,14 +2255,14 @@ Tuning to meet a test changes physical parameters, never adds fudge factors.
   and date, set in place) and an inclinometer, pedal bars, SLIDE, CONTACT and SCRAPE tags, and a minimap (below). The key help (`help.rs`) is an
   egui card over the dimmed view, built from a table of sections, so the in-game list is
   the one place the keys are documented; rows of remappable actions show the keys bound
-  now (`controls/keymap.rs`, edited in the drawer's Keyboard tab, saved in `controls/keyboard.json`), and rows
+  now (`m7-controls/src/keymap.rs`, edited in the drawer's Keyboard tab, saved in `controls/keyboard.json`), and rows
   of fixed keys those of the keyboard's file.
 - Input: keyboard and gamepad through an input-shaping layer (speed-sensitive steering
   rate, optional aids); steering wheel and pedals mapped 1:1 with force feedback. The
   gamepad's stick is a road-wheel angle, centred = wheels straight: with aids on its end is the angle of the car's
   best cornering at its speed, with aids off a share of full lock that falls with speed down to the car's top speed, and against a slide it reaches further by the
   tail's angle. The brake's trigger is the whole pedal; with aids on it stops short of a second
-  locked wheel, in a bend without the one that hangs. See `car_grip.rs`, `controls/shaping/gamepad.rs` and docs/manual.md, "Gamepad".
+  locked wheel, in a bend without the one that hangs. See `car_grip.rs`, `m7-controls/src/shaping/gamepad.rs` and docs/manual.md, "Gamepad".
 - Setup drawer (egui), telemetry plots with a 5-minute replay, the drive recorder
   (`telemetry.csv`; position, scene, road station / offset and contact force appended
   after the physics columns, read by `7m --where`), and the optional control channel for

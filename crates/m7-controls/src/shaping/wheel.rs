@@ -4,12 +4,12 @@
 
 use super::rate::RiseFall;
 use super::RawInput;
-use crate::controls::figures;
-use crate::data_file::FileError;
+use crate::figures;
+use m7_files::data_file::FileError;
 use std::sync::OnceLock;
 
 /// How a wheel moves the controls, where it is not the hands that do. (What the player sets
-/// for theirs in the Controller tab is `crate::wheel::WheelSettings`.) The game's own figures
+/// for theirs in the Controller tab is the game's `wheel::WheelSettings`.) The game's own figures
 /// are assumed: carried unchanged from the shaping before this module, no measured basis is
 /// recorded for them.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -45,8 +45,8 @@ pub fn wheel_pedals(raw: &RawInput) -> (f64, f64) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::controls::device_file;
-    use crate::controls::settings::{Settings, WHEEL_FIXTURE};
+    use crate::device_file;
+    use crate::settings::{Settings, WHEEL_FIXTURE};
     use serde_json::{json, Value};
 
     /// The frozen figures, each written down here and nowhere else in the code. They never
