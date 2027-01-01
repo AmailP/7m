@@ -97,6 +97,11 @@ impl Painted {
             .extend(painted.map(|(i, k, own)| (first + i, k, own)));
     }
 
+    /// Its corners, three to a triangle, in the file's order.
+    pub fn corners(&self) -> &[[f32; 3]] {
+        &self.pos
+    }
+
     pub fn append_to(&self, b: &mut MeshBuilder, paint: [f32; 4]) {
         let first = b.col.len();
         b.pos.extend_from_slice(&self.pos);

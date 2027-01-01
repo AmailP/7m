@@ -284,6 +284,7 @@ mod touch_menu;
 mod touch_view;
 mod try_card;
 mod tuning;
+mod tyre_bend;
 mod vehicle_kinds;
 mod vehicles;
 mod view_place;
@@ -728,7 +729,7 @@ fn run(args: Vec<String>) {
                 signal,
             },
         ),
-        car_view::CarViewPlugin,
+        (car_view::CarViewPlugin, tyre_bend::TyreBendPlugin),
         camera::CameraPlugin,
         effects::EffectsPlugin,
         hud::HudPlugin,

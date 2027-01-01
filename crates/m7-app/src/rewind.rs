@@ -8,7 +8,7 @@
 //! moves of the render origin unchanged: the car shown is placed at (world - origin) at
 //! the time it is drawn, exactly like the live car. Wheel poses and link end points are
 //! stored in the chassis frame, quantised to i16 (0.1 mm, unit quaternions to 1/32767),
-//! which keeps one frame at about 630 bytes and the whole 5 minutes at under 12 MB.
+//! which keeps one frame at about 670 bytes and the whole 5 minutes at under 13 MB.
 
 use bevy::math::{Quat, Vec3};
 use std::collections::VecDeque;
@@ -79,6 +79,59 @@ pub struct Pose {
     pub q: Quat,
 }
 
+/// What the physics has a tyre bent by, in the world: how far from the wheel's centre the road's
+/// plane lies, and where the contact patch stands against the rim, forward and to the right along
+/// the road [m].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TyreState {
+    pub road: f32,
+    pub along: f32,
+    pub across: f32,
+    /// The road's.
+    pub normal: Vec3,
+}
+
+/// A tyre high in the air: round. (As far as a recorded frame can say: `QP`.)
+impl Default for TyreState {
+    fn default() -> TyreState {
+        TyreState { road: 3.2, along: 0.0, across: 0.0, normal: Vec3::Y }
+    }
+}
+
+impl TyreState {
+    pub fn of(w: &m7_physics::WheelTelemetry) -> TyreState {
+        let high = TyreState::default().road;
+        TyreState {
+            // (The ground over a wheel that touches nothing, a deck it is under say, is no road.)
+            road: if w.road <= 0.0 && w.fz <= 0.0 { high } else { (w.road as f32).min(high) },
+            along: w.carcass[0] as f32,
+            across: w.carcass[1] as f32,
+            normal: Vec3::new(w.normal.x as f32, w.normal.y as f32, w.normal.z as f32).normalize_or(Vec3::Y),
+        }
+    }
+    /// Kept in QP and QQ units. (The normal by x and z alone: a road's points up.)
+    fn packed(&self) -> [i16; 5] {
+        let [p, x, y] = qpos(Vec3::new(self.road, self.along, self.across));
+        let n = |v: f32| (v * QQ).round() as i16;
+        [p, x, y, n(self.normal.x), n(self.normal.z)]
+    }
+    fn unpacked(v: [i16; 5]) -> TyreState {
+        let p = dpos([v[0], v[1], v[2]]);
+        let (x, z) = (v[3] as f32 / QQ, v[4] as f32 / QQ);
+        let normal = Vec3::new(x, (1.0 - x * x - z * z).max(0.0).sqrt(), z);
+        TyreState { road: p.x, along: p.y, across: p.z, normal }
+    }
+    fn mix(a: TyreState, b: TyreState, s: f32) -> TyreState {
+        let m = |a: f32, b: f32| a + (b - a) * s;
+        TyreState {
+            road: m(a.road, b.road),
+            along: m(a.along, b.along),
+            across: m(a.across, b.across),
+            normal: a.normal.lerp(b.normal, s).normalize_or(Vec3::Y),
+        }
+    }
+}
+
 /// One recorded frame.
 #[derive(Clone, Debug)]
 pub struct Frame {
@@ -98,6 +151,8 @@ pub struct Frame {
     pub wheels: [[i16; 7]; 4],
     /// Link end points in the chassis frame (QP units), `a` then `b` for each link.
     pub links: [[i16; 3]; 2 * NLINK],
+    /// The tyres (`TyreState::packed`).
+    pub tyres: [[i16; 5]; 4],
     pub ch: [f32; NCH],
 }
 
@@ -158,8 +213,15 @@ impl Frame {
             vel: vel.to_array(),
             wheels,
             links: l,
+            tyres: [TyreState::default().packed(); 4],
             ch,
         }
+    }
+
+    /// The same with its tyres bent so.
+    pub fn with_tyres(mut self, tyres: [TyreState; 4]) -> Frame {
+        self.tyres = tyres.map(|t| t.packed());
+        self
     }
 
     /// The chassis pose in render space for the render origin `o` (world x, z).
@@ -186,6 +248,7 @@ pub struct View {
     pub vel: Vec3,
     pub wheels: [Pose; 4],
     pub links: [(Vec3, Vec3); NLINK],
+    pub tyres: [TyreState; 4],
     pub ch: [f32; NCH],
     pub sliding: bool,
 }
@@ -266,6 +329,7 @@ pub fn mix(a: &Frame, b: &Frame, s: f32, o: [f64; 2]) -> View {
         vel: Vec3::from_array(a.vel).lerp(Vec3::from_array(b.vel), s),
         wheels,
         links,
+        tyres: std::array::from_fn(|i| TyreState::mix(TyreState::unpacked(a.tyres[i]), TyreState::unpacked(b.tyres[i]), s)),
         ch: chs,
         sliding: if s < 0.5 { a.sliding } else { b.sliding },
     }
@@ -531,7 +595,7 @@ mod tests {
     #[test]
     fn frame_is_compact_and_round_trips() {
         assert!(
-            std::mem::size_of::<Frame>() <= 632,
+            std::mem::size_of::<Frame>() <= 672,
             "{}",
             std::mem::size_of::<Frame>()
         );
@@ -551,7 +615,12 @@ mod tests {
             [0.0; NCH],
             false,
         );
+        let bent = TyreState { road: 0.2197, along: -0.011, across: 0.039, normal: Vec3::new(0.1, 1.0, -0.05).normalize() };
+        let f = f.with_tyres([bent; 4]);
         let v = mix(&f, &f, 0.0, [0.0, 0.0]);
+        let t = v.tyres[3];
+        assert!((t.road - bent.road).abs() < 1e-4 && (t.along - bent.along).abs() < 1e-4, "{t:?}");
+        assert!((t.across - bent.across).abs() < 1e-4 && (t.normal - bent.normal).length() < 1e-3, "{t:?}");
         assert!((v.wheels[2].p - wp).length() < 5e-4);
         assert!(v.wheels[2].q.angle_between(wq) < 1e-3);
         assert!(
@@ -581,7 +650,7 @@ mod tests {
         let (t0, t1) = r.span().unwrap();
         assert!((t1 - t0 - SECONDS).abs() < 0.02, "{t0} {t1}");
         assert!(r.frames().len() <= MAX_FRAMES && r.frames().len() >= 17_990);
-        assert!(r.bytes() < 12_000_000, "{} bytes", r.bytes());
+        assert!(r.bytes() < 13_000_000, "{} bytes", r.bytes());
         // Time going backwards (new session) clears.
         r.push(frame(1.0, 0.0, false));
         assert_eq!(r.frames().len(), 1);

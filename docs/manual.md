@@ -221,6 +221,13 @@ the 125 R 12 radials (the default) or 125-12 cross-plies of the period, which gr
 and reach their peak at a bigger slip angle. The set is kept in a saved setup with the
 pressures. La Piera's setups live in a `piera` folder inside the setups folder.
 
+### Tyres that bend
+
+The tyres of a car that is driven are drawn as the simulation has them: flat where they stand on the road, pushed
+sideways under the rim in a bend and back in a stop. As you drive it is a matter of a few centimetres, so look for it
+close to the wheel, in a replay say; from behind the car it hardly shows. A hard landing can press a tyre flat down to its
+rim. Ghosts and parked cars have round tyres.
+
 ### La Peperina
 
 A club racer built from a small family hatchback: the interior is bare metal in pale

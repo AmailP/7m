@@ -648,6 +648,7 @@ fn live_view(car: &SimCar) -> View {
         links: std::array::from_fn(|k| {
             ends.get(k).map_or((Vec3::ZERO, Vec3::ZERO), |(a, b)| (wp3(a), wp3(b)))
         }),
+        tyres: std::array::from_fn(|i| crate::rewind::TyreState::of(&t.wheels[i])),
         ch,
         sliding: false,
     }

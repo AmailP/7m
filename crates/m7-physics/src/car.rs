@@ -95,6 +95,12 @@ pub struct WheelTelemetry {
     /// On ground that gives way: how far the tyre's flat has sunk below the soil's surface
     /// [m] (0 on rigid ground).
     pub sinkage: f64,
+    /// How far from the wheel's centre, against `normal`, the plane lies that the tyre stands on
+    /// [m]: the road's, or the bottom of its rut. In the air the ground's height under the centre.
+    pub road: f64,
+    /// Where its contact patch stands against the rim, as the carcass gives: forward and to the
+    /// right along the road [m].
+    pub carcass: [f64; 2],
 }
 
 /// Live telemetry (evaluated at the start of the most recent step).
@@ -1106,6 +1112,7 @@ impl Model {
             let mut kappa = 0.0;
             let mut alpha = 0.0;
             let mut normal = up;
+            let mut touches = false;
             if dn > 1e-6 && a_w.cross(&up).norm() > 1e-6 {
                 let d = dproj / dn;
                 let ct = self.contact(wd.front, &c_w, &a_w, &d, inp.collapse[w]);
@@ -1180,6 +1187,15 @@ impl Model {
                 let pen_t = (pen_d - set).clamp(0.0, rim.bottoming);
                 let mut f_rim = 0.0;
                 if pen > 0.0 {
+                    touches = true;
+                    // (Behind a face, where the push acts at the hub: its reach towards the
+                    // face less what it gives. Else the plane through the contact point,
+                    // lower by what the soil gives.)
+                    wt[w].road = if ct.through_face {
+                        tyre.radius * (1.0 - a_w.dot(&n).powi(2)).max(0.0).sqrt() - pen_t
+                    } else {
+                        n.dot(&(c_w - pg)) + pen - pen_d
+                    };
                     fz = (tyre.k_radial * pen_t - tyre.c_radial * vn_d).max(0.0);
                     rim_pen[w] = (pen_d - rim.bottoming).max(0.0);
                     let pr = rim_pen[w] - inp.collapse[w];
@@ -1259,7 +1275,11 @@ impl Model {
                 dey[w] = -tyre.carcass_ky * x[EY + w] / tyre.carcass_dy;
             }
             wt[w].normal = normal;
+            wt[w].carcass = [x[EX + w], x[EY + w]];
             wt[w].terrain_height = self.terrain.height_near(c_w.x, c_w.z, c_w.y);
+            if !touches {
+                wt[w].road = c_w.y - wt[w].terrain_height;
+            }
             tyre_f_c[w] = rot_t * f_w;
             tyre_m_c[w] = rot_t * m_w;
             tyre_p_c[w] = rot_t * (pg - pos) + r_cg;

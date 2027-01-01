@@ -13,6 +13,9 @@
 - The gamepad has a page of its own in the drawer's Controller tab: the switch of the driving aids, a reset, and thirteen values beside
   the curves they make, with a dot where your thumb and your fingers are. The values are new and start as the game has them:
   what an older version saved for the gamepad is not used.
+- **Tyres bend.** The tyres of a car you drive are flat where they stand on the road and are pushed sideways in a bend and back in a
+  stop, by what the simulation says and no more: a few centimetres as you drive, more on a hard landing, best seen close to a
+  wheel. Replays show it too.
 - No cars are parked on the motorway any more.
 - A run with a hidden window, and any run for pictures or the bench, no longer reads gamepads, wheels and pedals, nor opens a
   wheel's force feedback: what somebody holds in their hands does not drive its car. (With `--pad-debug`,

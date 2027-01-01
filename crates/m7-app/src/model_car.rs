@@ -37,6 +37,7 @@ use crate::model_read::{srgb, ModelError, ModelFile, Pieces, Triangles};
 use crate::models::{Painted, WHEEL_OFF};
 use crate::opening_roof::{between, eased, Opens, When};
 use crate::sim_car::SimCar;
+use crate::tyre_bend::TyreShape;
 use bevy::light::NotShadowReceiver;
 use bevy::prelude::*;
 use m7_physics::CarParams;
@@ -215,6 +216,29 @@ pub struct DrivenCar {
     /// The tyre the file's wheels are drawn as (`CarKind::tyre_drawn`): the one the car has
     /// in a tool run.
     tyre: Option<(f32, f32)>,
+    /// Its wheels' tyres, by the corners of the material `tyre` (`tyre_rings`).
+    tyres: [Option<TyreShape>; 4],
+}
+
+/// How far from the axle (Z) the corners of a wheel in its own frame are, the tyre's (the material
+/// `tyre`) and the others'.
+fn wheel_radii(wheel: &Painted, n: &crate::model_read::Node, materials: &[crate::model_read::Material]) -> [Vec<f32>; 2] {
+    let mut all = [Vec::new(), Vec::new()];
+    for (i, p) in wheel.corners().iter().enumerate() {
+        let tyre = materials[n.mesh.material[i / 3]].name == "tyre";
+        all[usize::from(!tyre)].push(p[0].hypot(p[1]));
+    }
+    all
+}
+
+/// Where a wheel's tyre begins and ends, outwards from the axle: its inner ring of corners, or the
+/// rim's edge where that reaches further out (a wheel drawn half a degree off the physics' axle),
+/// and the tread. None: a wheel without a tyre of its own.
+fn tyre_rings([tyre, rim]: &[Vec<f32>; 2]) -> Option<TyreShape> {
+    let inner = tyre.iter().copied().fold(f32::MAX, f32::min);
+    let tread = tyre.iter().copied().fold(0.0, f32::max);
+    let bead = rim.iter().copied().fold(inner, f32::max);
+    (bead < tread).then_some(TyreShape { bead, tread })
 }
 
 /// Wheel `i` in the chassis' frame as it stands.
@@ -530,6 +554,7 @@ impl DrivenCar {
         });
 
         let mut parts: Vec<Part> = Vec::new();
+        let mut tyres = [None; 4];
         let mut attached: Vec<(&crate::model_read::Node, f32)> = Vec::new();
         let mut said = Vec::new();
         let mut triangles = 0;
@@ -668,6 +693,9 @@ impl DrivenCar {
                 Is::Roof | Is::Cabin => Painted::new(&n.mesh, &f.materials, n.at),
                 _ => Painted::new(&n.mesh, &f.materials, Transform::IDENTITY),
             };
+            if let Is::Wheel(i) = is {
+                tyres[i] = tyre_rings(&wheel_radii(&mesh, n, &f.materials));
+            }
             parts.push(Part {
                 is,
                 at: match is {
@@ -803,6 +831,7 @@ impl DrivenCar {
             outlines,
             wheels,
             tyre: rest.tyre,
+            tyres,
         };
         Ok((made, said.join("; ")))
     }
@@ -1292,6 +1321,7 @@ impl DrivenCar {
             match p.is {
                 Is::Wheel(i) => {
                     let mut b = build(p);
+                    let mut shape = self.tyres[i];
                     if let (Some((r, w)), Some((r0, w0))) = (look.tyre, self.tyre) {
                         // (Drawn at the size of the tyre the car has, from the file's.)
                         let k = Vec3::new(r / r0, r / r0, w / w0);
@@ -1302,15 +1332,19 @@ impl DrivenCar {
                             for n in &mut b.nor {
                                 *n = (Vec3::from(*n) / k).normalize_or_zero().to_array();
                             }
+                            shape = shape.map(|s| TyreShape { bead: s.bead * k.x, tread: s.tread * k.x });
                         }
                     }
-                    commands.spawn((
+                    let mut wheel = commands.spawn((
                         CarVisual(root),
                         WheelVis(i),
                         Mesh3d(meshes.add(b.build())),
                         MeshMaterial3d(materials.add(plain(p.roughness))),
                         iso_to_transform(&car.wheel_pose(i)),
                     ));
+                    if let Some(shape) = shape {
+                        wheel.insert(shape);
+                    }
                 }
                 Is::Axle(i) => {
                     commands.spawn((
@@ -3593,6 +3627,33 @@ mod tests {
         for kind in CarKind::ALL {
             let bad = sits_wrong(kind, &people);
             wrong.extend(bad.iter().map(|b| format!("{}: {b}", kind.key())));
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    /// In every car's wheels all that is not tyre lies inside the tyre's inner ring, within 2 mm,
+    /// so the bend (`tyre_bend`), which goes by the distance from the axle, bends the tyre alone.
+    #[test]
+    fn no_rim_reaches_into_its_tyre() {
+        let mut wrong = Vec::new();
+        for kind in CarKind::ALL {
+            let f = read(kind.key(), crate::model_files::car(kind), &contract::driven(kind)).unwrap();
+            let (rest, made) = (rest(kind), crate::models::own_car(kind));
+            let mut wheels = 0;
+            for n in &f.nodes {
+                let Some(Is::Wheel(i)) = what_is(&n.name) else { continue };
+                wheels += 1;
+                let at = Transform { translation: n.at.translation + made.own_frame, ..rest.wheels[i] };
+                let radii = wheel_radii(&carried(&f, n, at, made.own_frame), n, &f.materials);
+                let (rim, tyre) = (&radii[1], &radii[0]);
+                let (far, inner) = (rim.iter().copied().fold(0.0, f32::max), tyre.iter().copied().fold(f32::MAX, f32::min));
+                if made.tyres[i].is_none() || far > inner + 2e-3 {
+                    wrong.push(format!("{} {}: rim to {far:.4} m, tyre from {inner:.4}", kind.key(), n.name));
+                }
+            }
+            if wheels != 4 {
+                wrong.push(format!("{}: {wheels} wheels", kind.key()));
+            }
         }
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }
