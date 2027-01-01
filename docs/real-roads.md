@@ -523,6 +523,11 @@ level and would be drawn over that ground.
   band along its shore; far shores are kept from sinking under their lake by the earth's
   curvature as the sea's are; parked vehicles and grass tufts keep off the water. The car
   can drive into a lake and along its bed, as into the sea: no water is simulated.
+- *From scene bricks* a lake whose surface a brick measured (five nodes of 16 m or more: fewer
+  may all be its shore's) is drawn whole, to its outline in the map of the far view, at the one
+  level its bricks give it, also where the survey ended and in cells without ground of their own
+  (Lake Garda down to its southern end). It ends at the side of its level-5 cell. A lake that no
+  brick measured has no level yet, and is dry ground (Lago di Ledro, Lago d'Idro).
 
 **Ground above 605 m.** Up to format v7 the height grid held centimetres in 16 bits from
 -50 m, so nothing above 605.34 m; 23 % of the Busa's window is higher (to 1,578 m). From

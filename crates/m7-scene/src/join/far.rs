@@ -23,10 +23,16 @@ const BED: f32 = -2.0;
 /// From how many nodes a lake's level is their middle one (an estimate: fewer may all be its shore's).
 const SURFACE: usize = 5;
 
+/// Whether a level ([`Lake::level`]) was read from a lake's surface, and not maybe from its shore alone: then the lake is
+/// drawn past what was measured too.
+pub fn of_surface(level: Option<(f64, usize)>) -> bool {
+    level.is_some_and(|l| l.1 >= SURFACE)
+}
+
 /// What is seen of a brick from far.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct Coarse {
-    /// Every 16 m [m]; NaN where nothing was measured.
+    /// Every 16 m [m]; NaN where nothing was measured, but for a lake's bed.
     pub far: Dense,
     /// `Cover` numbers on the same nodes; NaN likewise.
     pub cover: Dense,
@@ -71,13 +77,14 @@ impl Lake {
     }
 }
 
-/// A brick from far, from its ground and that of the bricks beside it (which tell how steep it is at
-/// its edges). `maps`: the far view's cells that come near it. `level`: the level of a lake that all
-/// its bricks have it at ([`Lake::level`]); where none measured it, the lowest of its shore is. `decks`:
+/// Level-11 cell `c` from far, from its ground and that of the bricks beside it (which tell how steep it is at
+/// its edges). A lake whose surface was measured ([`of_surface`]) is there as far as the cell goes, whether its ground was measured or not (a cell
+/// without any has its lakes alone), so that its water ends at its shore and not where a survey did.
+/// `maps`: the far view's cells that come near it. `level`: the level of a lake that all
+/// its bricks have it at, and from how many nodes ([`Lake::level`]); where none measured it, the lowest of its shore is. `decks`:
 /// its level platforms, which stand over all of it. `kinds`: the areas of ours that come near it ([`super::Records::kinds`]).
-pub fn coarse(maps: &Maps, own: &Far, beside: &[&Far], decks: &[Deck], kinds: &[KindArea], level: impl FnMut(u64) -> Option<f64>) -> Coarse {
-    // (a brick may have nothing measured, a platform at sea)
-    let of = if own.nodes.ni == 0 { Coarse { far: Dense::default(), cover: Dense::default(), lakes: Vec::new(), water: Dense::default() } } else { measured(maps, own, beside, kinds, level) };
+pub fn coarse(c: Cell, maps: &Maps, own: &Far, beside: &[&Far], decks: &[Deck], kinds: &[KindArea], level: impl FnMut(u64) -> Option<(f64, usize)>) -> Coarse {
+    let of = ground(c, maps, own, beside, kinds, level);
     if decks.is_empty() {
         return of;
     }
@@ -87,12 +94,35 @@ pub fn coarse(maps: &Maps, own: &Far, beside: &[&Far], decks: &[Deck], kinds: &[
     Coarse { far: under(&tops, &of.far), cover: under(&on(Cover::Paved as u8 as f32), &of.cover), water: under(&on(0.0), &of.water), lakes: of.lakes }
 }
 
-fn measured(maps: &Maps, own: &Far, beside: &[&Far], kinds: &[KindArea], mut level: impl FnMut(u64) -> Option<f64>) -> Coarse {
+/// The nodes of cell `c` that `parts` of a lake cover, and that do not lie in `known`.
+fn past(c: Cell, parts: &[m7_osm_format::Water], known: &Win) -> Vec<(i64, i64)> {
+    let cell = Win::over(m7_open_format::frame_of(c).bbox(c), FAR_NODE, 0.0, 1);
+    let mut out = Vec::new();
+    parts.iter().for_each(|l| fill(&rings(&l.rings), &cell, |m| out.push(cell.node(m))));
+    out.retain(|&(i, k)| known.index(i, k).is_none());
+    out
+}
+
+fn ground(c: Cell, maps: &Maps, own: &Far, beside: &[&Far], kinds: &[KindArea], mut level: impl FnMut(u64) -> Option<(f64, usize)>) -> Coarse {
     let mut map = super::round::far(maps);
     kinds::lay(&mut map, kinds);
     let map = &map;
     let n = &own.nodes;
-    let w = Win { i0: n.i0 - 1, k0: n.k0 - 1, ni: n.ni + 2, nk: n.nk + 2, cell: FAR_NODE, off: 0.0 };
+    // What was measured and a node round it (a brick may have nothing measured, a platform at sea) ...
+    let [ni, nk] = [n.ni, n.nk].map(|v| if v == 0 { 0 } else { v + 2 });
+    let known = Win { i0: n.i0 - 1, k0: n.k0 - 1, ni, nk, cell: FAR_NODE, off: 0.0 };
+    // ... and as far beyond it as the cell's lakes go.
+    let mut nodes: Vec<(i64, i64)> = known.len().checked_sub(1).map(|last| [known.node(0), known.node(last)]).into_iter().flatten().collect();
+    for parts in map.waters.chunk_by(|a, b| a.id == b.id) {
+        let more = past(c, parts, &known);
+        if !more.is_empty() && of_surface(level(parts[0].id)) {
+            nodes.extend(more);
+        }
+    }
+    let Some(&first) = nodes.first() else { return Coarse::default() };
+    let (lo, hi) = nodes.iter().fold((first, first), |(a, b), p| ((a.0.min(p.0), a.1.min(p.1)), (b.0.max(p.0), b.1.max(p.1))));
+    let w = Win { i0: lo.0, k0: lo.1, ni: (hi.0 - lo.0 + 1) as usize, nk: (hi.1 - lo.1 + 1) as usize, ..known };
+    let is_known = |m: usize| known.index(w.node(m).0, w.node(m).1).is_some();
     let coast: Vec<Vec<P2>> = map.lines.iter().filter(|l| l.kind == line::COAST).map(|l| metres(&l.pts)).collect();
     let dense = |h: Vec<f32>| Dense { x0: w.i0 as f64 * w.cell, z0: w.k0 as f64 * w.cell, cell: w.cell, nx: w.ni, nz: w.nk, h };
     let seen = |m: usize| {
@@ -101,8 +131,8 @@ fn measured(maps: &Maps, own: &Far, beside: &[&Far], kinds: &[KindArea], mut lev
     };
     // (as near by, `Land`: what was measured above 0 is no sea; what was not measured is, on
     // the water side of the coast, and else it is left to the panorama)
-    let sea = seaward(&w, &coast, |m| seen(m).is_none_or(|cm| cm < 0));
-    let h = (0..w.len()).map(|m| if sea[m] { BED } else { seen(m).map_or(f32::NAN, |cm| cm as f32 * 0.01) });
+    let sea = seaward(&w, &coast, |m| is_known(m) && seen(m).is_none_or(|cm| cm < 0));
+    let h = (0..w.len()).map(|m| if !is_known(m) { f32::NAN } else if sea[m] { BED } else { seen(m).map_or(f32::NAN, |cm| cm as f32 * 0.01) });
     let mut far = dense(h.collect());
     let mut water = vec![0f32; w.len()];
     let mut lakes: Vec<(u64, f64)> = Vec::new();
@@ -115,12 +145,16 @@ fn measured(maps: &Maps, own: &Far, beside: &[&Far], kinds: &[KindArea], mut lev
         if own.is_empty() {
             continue;
         }
+        let level = level(parts[0].id);
+        if !of_surface(level) {
+            own.retain(|&m| is_known(m));
+        }
         let shore = || {
             let mut low = f32::INFINITY;
             own.iter().for_each(|&m| w.beside(m, |m| low = low.min(far.h[m])));
             low.is_finite().then(|| (low as f64 * 10.0).round() / 10.0)
         };
-        let Some(level) = level(parts[0].id).or_else(shore) else { continue };
+        let Some(level) = level.map(|l| l.0).or_else(shore) else { continue };
         lakes.push((parts[0].id, level));
         for m in own {
             water[m] = lakes.len() as f32;
@@ -136,7 +170,11 @@ fn measured(maps: &Maps, own: &Far, beside: &[&Far], kinds: &[KindArea], mut lev
         let (i, k) = w.node(m);
         n.get(i, k).is_none() && seen(m).is_some()
     };
-    for m in (0..w.len()).filter(|&m| foreign(m)) {
+    // (and of the land past the measured ground nothing is known here)
+    for m in 0..w.len() {
+        if !foreign(m) && (is_known(m) || water[m] > 0.0) {
+            continue;
+        }
         (far.h[m], cover.h[m], water[m]) = (f32::NAN, f32::NAN, f32::NAN);
     }
     Coarse { cover, water: dense(water), far, lakes }

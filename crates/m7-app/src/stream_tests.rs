@@ -302,7 +302,7 @@ fn ground_beside_a_lake_is_drawn() {
     far.cover.far = dense(&|p| if within(p, high) || within(p, lower) { Cover::Sea } else { Cover::Scrub } as u8 as f32);
     let ft = Arc::new(m7_scene::SceneTerrain::new(&far));
     let mut quads = MeshBuilder::new();
-    assert!(road_view::lake_quads(&of(&(far, ft)).0, &mut quads) > 10);
+    assert!(road_view::lake_quads(&of(&(far, ft)).0, &mut quads) >= 2);
     let surface = |p: [f64; 2]| {
         let over = |q: &&[[f32; 3]]| (0..2).all(|a| q.iter().any(|v| v[2 * a] as f64 <= p[a]) && q.iter().any(|v| v[2 * a] as f64 >= p[a]));
         quads.pos.chunks(6).find(over).map(|q| q[0][1] as f64)

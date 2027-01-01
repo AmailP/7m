@@ -17,6 +17,7 @@
   stop, by what the simulation says and no more: a few centimetres as you drive, more on a hard landing, best seen close to a
   wheel. Replays show it too.
 - No cars are parked on the motorway any more.
+- Lake Garda is whole: its water goes on to the southern end, where it used to stop in a straight line with dry ground beyond.
 - A run with a hidden window, and any run for pictures or the bench, no longer reads gamepads, wheels and pedals, nor opens a
   wheel's force feedback: what somebody holds in their hands does not drive its car. (With `--pad-debug`,
   for looking at what a device sends, a run whose window shows still reads them.)

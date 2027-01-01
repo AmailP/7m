@@ -5969,6 +5969,11 @@ ground cover's gravel to the car and drawn in its colour. The sea over a seabed 
 in a lighter, greener band (its own layer over the sea plane).
 Ground more than 3 m under the water is not drawn, the surface hides it: by a lake only in the lake itself,
 since the ground beside it may lie lower than its level and be dry, or be the bed of a pond or a lower lake.
+From scene bricks the water of a lake whose surface was measured (`join::of_surface`) goes as far as its outline in its level-5 cell,
+not as far as the measured ground (`join::coarse`: a level-11 cell without ground has its lakes alone, the land round them is the
+panorama's). Its surface is drawn in pieces of 1,024 m at most
+(`road_view::LAKE_PIECE`): the corners are lowered for the earth's curvature, and a flat piece of that length sags 2 cm under
+the curve, while one of 7 km sags by the metre that the bed lies deep from far, which then stood out of the water.
 
 Squares' outlines are drawn smooth: near an outline the patch's distance field is the
 signed distance to the polygon (where it is within 0.8 m of the raster's), and the line

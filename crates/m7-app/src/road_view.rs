@@ -1266,8 +1266,13 @@ fn deep_bed(t: &SceneTerrain, water: f64, lake: bool, pts: &[Vec3], y: f32) -> b
     y < water as f32 - DEEP && (!lake || in_lake(t, pts))
 }
 
+/// The longest side of a piece of a lake's surface [m]. The game lowers what is far off for the earth's curvature, a
+/// corner at a time, and a flat piece of this length sags 2 cm under the curve; one of 7 km sags by the metre that a
+/// lake's bed lies under it from far (`join::coarse`), which then stood out of the water as an island.
+pub(crate) const LAKE_PIECE: f64 = 1024.0;
+
 /// The surfaces of the scene's lakes and reservoirs, each flat at its own level, as
-/// quads: inside the scene's grid over the land cover's water cells (4 m squares; the game
+/// quads of `LAKE_PIECE` at most: inside the scene's grid over the land cover's water cells (4 m squares; the game
 /// builds them from a far view's scene, whose cover and water have 16 m nodes) and the cells
 /// round them, at the level of the highest lake near (`SceneTerrain::water_near`), outside it
 /// over the coarse water cells (`Scene::water`). The quads
@@ -1283,21 +1288,30 @@ pub(crate) fn lake_quads(road: &RoadScene, sea: &mut MeshBuilder) -> usize {
     let mut run = |x0: f64, x1: f64, z0: f64, z1: f64, y: f64| {
         sea.quad(v3(x0, y, z0), v3(x1, y, z0), v3(x1, y, z1), v3(x0, y, z1), Some(v3(0.5 * (x0 + x1), y - 1.0, 0.5 * (z0 + z1))));
     };
-    // Rows of cells: a run is the cells in a row with the same level, one after another.
+    // Rows of cells: a run is the cells in a row with the same level, one after another, and rows with the same run are
+    // one quad. They are cut on whole multiples of `LAKE_PIECE`.
     let mut rows = |x0: f64, z0: f64, cell: f64, nx: usize, nz: usize, level: &dyn Fn(usize, usize) -> f32| {
-        for k in 0..nz {
+        let piece = (LAKE_PIECE / cell) as i64;
+        let cut = |from: f64, n: usize| ((from / cell).floor() as i64 + n as i64).rem_euclid(piece) == 0;
+        // (the runs not drawn yet: their first and last + 1 cell, their level and the row they began in)
+        let mut open: Vec<(usize, usize, f32, usize)> = Vec::new();
+        for k in 0..=nz {
+            let mut now = Vec::new();
             let mut i = 0;
-            while i < nx {
-                let l = level(i, k);
+            while k < nz && i < nx {
+                let (a, l) = (i, level(i, k));
+                i += 1;
                 if l.is_nan() {
-                    i += 1;
                     continue;
                 }
-                let a = i;
-                while i < nx && level(i, k) == l {
+                while i < nx && !cut(x0, i) && level(i, k) == l {
                     i += 1;
                 }
-                run(x0 + a as f64 * cell, x0 + i as f64 * cell, z0 + k as f64 * cell, z0 + (k + 1) as f64 * cell, l as f64);
+                let above = open.iter().position(|o| (o.0, o.1, o.2) == (a, i, l)).filter(|_| !cut(z0, k));
+                now.push((a, i, l, above.map_or(k, |o| open.swap_remove(o).3)));
+            }
+            for (a, b, l, from) in std::mem::replace(&mut open, now) {
+                run(x0 + a as f64 * cell, x0 + b as f64 * cell, z0 + from as f64 * cell, z0 + k as f64 * cell, l as f64);
             }
         }
     };
@@ -1310,25 +1324,16 @@ pub(crate) fn lake_quads(road: &RoadScene, sea: &mut MeshBuilder) -> usize {
     for k in 0..nz {
         for i in 0..nx {
             let (x, z) = (cx0 + (i as f64 + 0.5) * cell, cz0 + (k as f64 + 0.5) * cell);
-            if cg.at(x, z) == Cover::Sea && !g.sample(x, z).is_nan() {
-                if let Some(l) = t.water_near(x, z) {
+            if let Some(l) = t.water_near(x, z) {
+                if cg.at(x, z) == Cover::Sea && !g.sample(x, z).is_nan() {
                     lv[k * nx + i] = l as f32;
                 }
             }
         }
     }
-    let grown: Vec<f32> = (0..nx * nz)
-        .map(|j| {
-            let (i, k) = (j % nx, j / nx);
-            let mut l = lv[j];
-            for kk in k.saturating_sub(1)..=(k + 1).min(nz - 1) {
-                for ii in i.saturating_sub(1)..=(i + 1).min(nx - 1) {
-                    l = l.max(lv[kk * nx + ii]);
-                }
-            }
-            l
-        })
-        .collect();
+    // (the highest of the three by three cells: of three in a row, then of three such rows)
+    let wide: Vec<f32> = lv.chunks(nx.max(1)).flat_map(|r| (0..nx).map(|i| r[i].max(r[i.saturating_sub(1)]).max(r[(i + 1).min(nx - 1)]))).collect();
+    let grown: Vec<f32> = (0..nx * nz).map(|j| wide[j].max(wide[if j < nx { j } else { j - nx }]).max(wide[if j + nx < nx * nz { j + nx } else { j }])).collect();
     rows(cx0, cz0, cell, nx, nz, &|i, k| grown[k * nx + i]);
     // Outside it: the coarse cells, each a square round its node.
     let w = t.water_cells();
