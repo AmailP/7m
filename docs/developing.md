@@ -1548,6 +1548,12 @@ What the models have:
 | `c_RRGGBB` | any other colour, in sRGB (`c_RRGGBBAA` when not opaque: no model has one; a parked vehicle is drawn opaque with it, a driven car refuses it) |
 | `vertex_colours` | triangles whose corners differ in colour, kept as a colour attribute (no model has any now) |
 
+In a wheel, `tyre` is also what bends under a driven car (`tyre_bend.rs`): all that lies further from the axle than the
+tyre's inner ring of corners. The rim stays inside that ring, within 2 mm (`no_rim_reaches_into_its_tyre` holds it). A
+ring of corners in the side wall, between that one and the tread, lets the wall bulge; without one it stays straight.
+`cargo test --release -p m7-app the_card_bends_alike -- --ignored` runs the bend's shader lines on the graphics card and
+compares them with the copy that the other tests try. After a change to either, a test of the normal runs asks for it.
+
 There is one material for each colour and roughness of a file, whichever parts use it: the
 game sets roughness by part, so a colour on the body and on the wheels is two materials. A
 dull surface (roughness 0.9 or more: the cabins' black trim) always has `_matt` at the end

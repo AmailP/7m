@@ -271,7 +271,7 @@ flowchart TB
         direction LR
         v1["world · road_view · scenery_view<br/>rails_view (guard rails as bent)<br/>pushed_view (parked cars moved)<br/>structures_view · junction_view<br/>training/circuit/yard/course views · sky<br/>dusk (the night over the day's light)<br/>engine_fixes (three faults of the engine's<br/>drawing, mended from outside)"]
         v3["stream: 256 m chunks on<br/>worker threads, far field<br/>place (a chunk cut in bricks,<br/>near and mid detail)<br/>brick_pictures (a region's pictures,<br/>near and from far)<br/>choice · sight (what each view shows<br/>and what casts in it)<br/>origin · view_place · meshes"]
-        v4["car_view · vehicles · parking_view<br/>lamps (the cars' lights, said by the<br/>model files; assets/beams, lamps.json)<br/>lamp_supply (what feeds them: the engine<br/>is read, nothing goes back to it)<br/>opening_roof (moves the roof that a model<br/>file has, and its daylight)"]
+        v4["car_view · vehicles · parking_view<br/>lamps (the cars' lights, said by the<br/>model files; assets/beams, lamps.json)<br/>lamp_supply (what feeds them: the engine<br/>is read, nothing goes back to it)<br/>opening_roof (moves the roof that a model<br/>file has, and its daylight)<br/>tyre_bend (a driven car's tyres, bent<br/>as the physics has them)"]
         v6["models<br/>model_contract · model_car<br/>model_extras (what a file says<br/>beside its shapes)<br/>(car models as GLB files, written<br/>by --export-models, read by --models)<br/>model_files (the cars' from their<br/>folders; people, compiled in)<br/>overrides · tree_models (the trees' models<br/>of a set of bricks)<br/>area_look (the ground's colours by<br/>area, of the same files)<br/>region_trees (which trees grow where,<br/>of the same files, for the join)<br/>region_ground (which ground is of what<br/>kind, of the same files, for the join)<br/>figure · figure_contract<br/>(the people in the cars: read,<br/>checked and seated)<br/>landmark_models · placed (a landmark's<br/>parts at their places)"]
         v5["course_map (its camera, course and notes)<br/>hud · toasts (messages for a few seconds)<br/>instruments · dash · minimap · help<br/>drawer (gamepad_page) · effects<br/>camera · views<br/>course_run · run_hud · name_prompt<br/>ghost (the best run, recorded and raced)<br/>start_arrow (the run HUD, its start<br/>and the way to it)<br/>try_card (the Try this card,<br/>on qr::card_frame)<br/>records_pane · road_board<br/>(the challenges and their halls of fame)<br/>esc (one Esc stack, the quit card,<br/>a card's own pause)"]
     end
@@ -557,6 +557,11 @@ Points that hold the design together:
   file's `m7_links` says where they are not all alike. A roof that opens is the file's
   (`opening_roof`): each part says when it is there, the cloth's shapes from closed to folded are
   the node's shape keys, and the one cabin gets the daylight through the opening the file states.
+- **A driven car's tyres bend in a vertex shader.** `m7-physics` says in its telemetry where the plane lies that each
+  tyre stands on and where its contact patch stands against the rim; the recorder keeps both for the replays (`rewind::TyreState`),
+  and `tyre_bend` gives the wheels of the cars that the simulation moves a material that bends the tyre so, and one that
+  bends its shadow. Nothing is enlarged and nothing goes back to the physics. Every quality level draws it alike. Ghosts
+  and parked cars keep round tyres.
 - **What a car touches things with is what is drawn.** `model_outline` measures the contact
   outline from the car's file as it is read (the body's box, the height that it is cut in two at
   where a cabin stands on it, a box for each wheel corner, the front lower edge; the marks

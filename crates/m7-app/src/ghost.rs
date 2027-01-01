@@ -259,6 +259,7 @@ impl Ghost {
             vel: Vec3::ZERO,
             wheels,
             links: Default::default(),
+            tyres: Default::default(),
             ch,
             sliding: false,
         })

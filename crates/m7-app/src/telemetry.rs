@@ -24,7 +24,7 @@ use crate::controls::players::players;
 use crate::controls::{bindings, Function};
 use crate::controls::keymap::fixed_label;
 use crate::replay::{Act, Cut, Rewind, SNAP_S, WAIT_MOVED_M};
-use crate::rewind::{self, ch, Frame, Pose, View, NCH, NLINK};
+use crate::rewind::{self, ch, Frame, Pose, TyreState, View, NCH, NLINK};
 use crate::sim::Sim;
 use crate::{SimRes, UiCapture, UiFlags};
 use bevy::prelude::*;
@@ -226,6 +226,7 @@ pub(crate) fn capture(
         x,
         sliding,
     )
+    .with_tyres(std::array::from_fn(|i| TyreState::of(&t.wheels[i])))
 }
 
 /// Record while live; while paused advance the play head and interpolate the car.
