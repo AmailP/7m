@@ -2905,6 +2905,7 @@ Three presets, `low`, `medium` and `high`, set in the setup drawer (**Engine & s
 | trees / buildings and walls / props drawn out to | 200 / 350 / 80 m (buildings and walls 200 m with the town work, below) | 455 / 770 / 245 m | 650 / 1100 / 350 m |
 | masonry wall faces / verge grass, shrubs, posts | none / none | 155 / 110 m | 220 / 160 m |
 | scene geometry | full near the car, lighter beyond (below) | full | full |
+| cliffs | smooth | in beds, with ledges | in beds, with ledges |
 | smoke puffs / skid-mark pieces | 40 / 800 | 100 / 2000 | 160 / 3000 |
 
 The 3D view is drawn into its own image at the preset's pixel count and scaled up to the
@@ -2959,6 +2960,8 @@ copings; plain wall faces and bare verges; the distant landscape
 in coarser cells beyond 3 km. On the real roads, where the scene bricks have a model of the cypress, cypresses
 have slender, tapering crowns in full detail and are narrow cones in the lighter one, and where they have a model of the
 round tree, even the lowest round trees stand on a trunk.
+The beds of cliffs are the exception: on `low` rock is smooth near the car too, or its ledges would come and go as you drive
+along a cliff.
 
 The road scenes have towns to draw, and rules of their own for it. On `low`: buildings and walls
 drawn to 200 m instead of 350 m, village streets and squares on a 3 m grid (1.5 m beside a

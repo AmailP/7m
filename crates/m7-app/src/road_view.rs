@@ -395,6 +395,12 @@ impl Tiles {
         std::mem::take(&mut self.ground)
     }
 
+    /// Whether steep rock is drawn in beds (`rock_faces`): in the full geometry's chunks, not in the bricks that `low` cuts
+    /// them in round a car (docs/superpowers/specs/2026-12-31-rock-faces-design.md, "Where rows are not pushed, or not drawn").
+    fn rows(&self) -> bool {
+        !low_geometry() && self.split.as_ref().is_none_or(|s| s.level <= crate::world_bricks::CHUNK_LEVEL)
+    }
+
     /// Whether (x, z) is kept in split mode (else: not in split mode, or outside).
     pub(crate) fn split_keeps(&self, x: f64, z: f64) -> bool {
         self.split.is_some() && self.keep.is_some_and(|r| x >= r[0] && x < r[1] && z >= r[2] && z < r[3])
@@ -665,6 +671,11 @@ fn blend(cg: &m7_scene::format::CoverGrid, x: f64, z: f64, of: impl Fn(Cover) ->
 const HILL_GREEN: [f32; 4] = [0.26, 0.31, 0.18, 1.0];
 /// The bare rock and earth of steep ground (see `ground_colour`).
 const STEEP_EARTH: [f32; 4] = [0.56, 0.52, 0.46, 1.0];
+
+/// The colour of steep ground at (x, z) of the frame, an area's where one gives it.
+pub(crate) fn steep_earth(p: [f64; 2]) -> [f32; 4] {
+    tint_at(p).colour(Tone::Steep, STEEP_EARTH)
+}
 
 /// How green a cover colour is (grass, scrub, orchard, wood: 1; sand, rock, paving: 0).
 fn greenness(base: [f32; 4]) -> f32 {
@@ -1066,6 +1077,13 @@ pub(crate) fn place_tree(
 
 fn wall_cell(x: f64, z: f64) -> (i32, i32) {
     ((x / 8.0).floor() as i32, (z / 8.0).floor() as i32)
+}
+
+/// Whether a wall that cuts the ground's triangles (`wall_cut_tri`) may cut one whose middle is within `r` of (x, z), east
+/// and west, north and south.
+pub(crate) fn wall_by(sh: &Shared, x: f64, z: f64, r: f64) -> bool {
+    let (a, b) = (wall_cell(x - r, z - r), wall_cell(x + r, z + r));
+    (a.0..=b.0).flat_map(|i| (a.1..=b.1).map(move |k| (i, k))).any(|c| sh.walls.get(&c).is_some_and(|w| w.iter().any(|w| w.street)))
 }
 
 /// Size of a square chunk [m] (the ground set's chunk, `m7_scene::ground`).
@@ -1667,7 +1685,7 @@ fn vertex_cap(t: &SceneTerrain, sh: &Shared, x: f64, z: f64, y: f64) -> f64 {
 
 /// The corners of the pieces a point belongs to (one inside a piece, two on an edge, four
 /// at a corner).
-fn pieces_at(x: f64, z: f64) -> impl Iterator<Item = (f64, f64)> {
+pub(crate) fn pieces_at(x: f64, z: f64) -> impl Iterator<Item = (f64, f64)> {
     let (fx, fz) = (x / PIECE, z / PIECE);
     let (ix, iz) = (fx.floor(), fz.floor());
     let xs: &'static [f64] = if fx == ix { &[-1.0, 0.0] } else { &[0.0] };
@@ -2208,6 +2226,11 @@ thread_local! {
     static AREA_LOOK: std::cell::RefCell<Option<std::sync::Arc<AreaLook>>> = const { std::cell::RefCell::new(None) };
 }
 
+/// The look of the region whose pictures are built on this thread.
+pub(crate) fn area_look() -> Option<std::sync::Arc<AreaLook>> {
+    AREA_LOOK.with(|c| c.borrow().clone())
+}
+
 /// Runs `f` with the ground coloured on this thread taken as of a region with this look. Outside it (the lot, a scene that
 /// is no set's) and with None, it has the code's colours. The one before is put back however `f` ends.
 pub(crate) fn with_area_look<R>(look: Option<std::sync::Arc<AreaLook>>, f: impl FnOnce() -> R) -> R {
@@ -2673,6 +2696,8 @@ fn terrain_mesh_on(
     let portals = &sh.portals;
     let (kx0, kz0) = (key.0 as f64 * CHUNK, key.1 as f64 * CHUNK);
     let per = (CHUNK / PIECE) as i64;
+    let rock = tiles.rows().then(|| crate::rock_faces::Nodes::new(t, sh, ground));
+    let mut rows = Vec::new();
     for pz in 0..per {
         for px in 0..per {
             let (ax, az) = (kx0 + px as f64 * PIECE, kz0 + pz as f64 * PIECE);
@@ -2717,6 +2742,8 @@ fn terrain_mesh_on(
             let near_portal = portals.v.iter().any(|(_, _, _, bb)| {
                 ax <= bb[1] && ax + PIECE >= bb[0] && az <= bb[3] && az + PIECE >= bb[2]
             });
+            // (none in a tunnel's mouth, whose triangles are left out by their corners)
+            let rock = rock.as_ref().filter(|r| !near_portal && r.in_piece([ax, az], res, n));
             let tags: Vec<i8> = if near_portal {
                 (0..=n)
                     .flat_map(|k| (0..=n).map(move |i| (i, k)))
@@ -2801,6 +2828,12 @@ fn terrain_mesh_on(
                         // (across a village retaining wall's line: cut along it)
                         if let Some((parts, curtain)) = wall_cut_tri(t, sh, tri) {
                             for pc in parts {
+                                if rock.is_some_and(|r| r.beside(&pc, tri, b.colour, &mut rows)) {
+                                    for r in rows.drain(..) {
+                                        b.tri(r.tri[0], r.tri[1], r.tri[2], Some(centre - Vec3::Y * 100.0));
+                                    }
+                                    continue;
+                                }
                                 for e in 1..pc.len() - 1 {
                                     b.tri(pc[0], pc[e], pc[e + 1], Some(centre - Vec3::Y * 100.0));
                                 }
@@ -2812,6 +2845,14 @@ fn terrain_mesh_on(
                                 b.tri(q[0], q[1], q[2], Some(back));
                                 b.tri(q[0], q[2], q[3], Some(back));
                                 b.colour = keep;
+                            }
+                            continue;
+                        }
+                        // (steep rock: in its beds, each row a triangle of its own)
+                        if rock.is_some_and(|r| r.rows(tri, slope, b.colour, &mut rows)) {
+                            for r in rows.drain(..) {
+                                b.colour = r.colour;
+                                b.tri(r.tri[0], r.tri[1], r.tri[2], None);
                             }
                             continue;
                         }
@@ -2866,6 +2907,11 @@ fn terrain_mesh_on(
                 .enumerate()
                 {
                     if !need[k] {
+                        continue;
+                    }
+                    // (rows that have moved end on the same points in a neighbour of the same resolution: no crack, and
+                    // a skirt under the edge as it was would stand before them)
+                    if nres[k] == res && rock.is_some_and(|r| r.moved(pa, pb)) {
                         continue;
                     }
                     // (deep bed, its ground left out above: nothing there shows a crack)

@@ -745,6 +745,10 @@ pub(crate) fn brick_pictures_at(road: &RoadScene, sh: &road_view::Shared, f: &S2
 pub(crate) mod area_look_tests;
 
 #[cfg(test)]
+#[path = "rock_faces_tests.rs"]
+mod rock_faces_tests;
+
+#[cfg(test)]
 mod tests {
     use super::area_look_tests::{all_of, put};
     use super::*;

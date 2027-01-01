@@ -726,13 +726,13 @@ pub(crate) fn places(root: &Path) -> Result<Arc<Places>, String> {
 
 /// Says which of the areas lie nowhere in the set at `root`, nor beside its ground.
 fn say_outside(root: &Path, look: &Areas, places: &Places) {
-    // (those with colours are the look's)
+    // (those with colours or beds are the look's)
     let looks = places
         .files
         .iter()
         .flat_map(|(name, f)| f.1.look.iter().map(move |l| (name, l)));
     let kinds: Vec<_> = looks
-        .filter(|(_, l)| l.ground.is_some() && l.colours.is_empty())
+        .filter(|(_, l)| l.ground.is_some() && !crate::area_look::drawn(l))
         .collect();
     if look.is_empty() && places.rules.areas.is_empty() && kinds.is_empty() {
         return;
@@ -1777,15 +1777,27 @@ pub(crate) mod tests {
                 "{text}"
             );
         }
-        // A file of colours alone that comes, and goes again.
-        assert_eq!(
-            next(&|| save(&root, "open/pale.ron", &hill("FFFFFF", 50.0))),
-            taken
-        );
-        assert_eq!(
-            next(&|| std::fs::remove_file(root.join("overrides/open/pale.ron")).unwrap()),
-            taken
-        );
+        // A file of colours alone that comes, and goes again; and one of beds alone, which are changed between.
+        let beds = |slant: &str| {
+            hill("FFFFFF", 50.0).replace(
+                "colours: { \"rock\": \"FFFFFF\" }",
+                &format!("beds: (slant_deg: {slant})"),
+            )
+        };
+        assert!(m7_scene::placed::of(&beds("9.0")).unwrap().look[0].beds.is_some());
+        for texts in [vec![hill("FFFFFF", 50.0)], vec![beds("9.0"), beds("10.0")]] {
+            for text in texts {
+                assert_eq!(
+                    next(&|| save(&root, "open/pale.ron", &text)),
+                    taken,
+                    "{text}"
+                );
+            }
+            assert_eq!(
+                next(&|| std::fs::remove_file(root.join("overrides/open/pale.ron")).unwrap()),
+                taken
+            );
+        }
         // What waits: a place turned, a kind of ground, a place's file that goes.
         let waits = |name: &str| (vec![format!("overrides/{name}")], Ok(false), false);
         assert_eq!(
