@@ -295,57 +295,6 @@ fn cars_dropped_across_a_rail_a_barrier_and_a_low_wall_rest_on_them() {
     }
 }
 
-/// Every car driven head-on and at 45 degrees into a wall that holds 3 m of ground over a
-/// street, coasting in neutral from 8 m out at 6, 10, 15 and 22 m/s. The wall's top and the
-/// earth behind it are felt as ground: a body point pressed past the wall's face is pushed back
-/// out across it, and the car stops against the wall instead of being thrown up it. Regression
-/// band: the centre of mass rises under 1.2 m (0.04-0.27 m at a wall 3.7 m high; pushed straight
-/// up by the wall's height, cars rose 2-48 m) and the car ends upright.
-#[test]
-fn a_car_driven_into_a_wall_stops_against_it() {
-    let mut sim = Sim::on(&RoadScene::made(crate::made::town()));
-    let m = crate::made::middle(crate::made::cell());
-    // (the town's wall runs north to south 294 m east of its middle; into it from the street)
-    let n = [1.0f64, 0.0];
-    let at = [m[0] + 294.0 - 8.0, m[1] - 310.0];
-    let c = std::f64::consts::FRAC_1_SQRT_2;
-    let oblique = [c * (n[0] - n[1]), c * (n[0] + n[1])];
-    for kind in CarKind::ALL {
-        for (h, how) in [(n, "head-on"), (oblique, "at 45 deg")] {
-            for v in [6.0, 10.0, 15.0, 22.0] {
-                car_of(&mut sim, kind);
-                let ground = sim.terrain.height_near(at[0], at[1], 1e9);
-                sim.teleport_level(0, at, (-h[1]).atan2(h[0]), ground);
-                for _ in 0..1500 {
-                    sim.tick(&none());
-                }
-                sim.cars[0].contact_state = Default::default();
-                sim.changes.clear();
-                sim.cars[0]
-                    .car
-                    .set_motion(Vector3::new(v, 0.0, 0.0), Vector3::zeros());
-                let y0 = sim.cars[0].car.cg_position().y;
-                let mut rise = 0.0f64;
-                let name = format!("{kind:?} {how} into the wall at {v} m/s");
-                for _ in 0..(4.0 / DT) as usize {
-                    sim.tick(&none());
-                    assert!(
-                        sim.cars[0].fault.is_none() && sim.cars[0].car.fault().is_none(),
-                        "{name}: physics fault"
-                    );
-                    rise = rise.max(sim.cars[0].car.cg_position().y - y0);
-                }
-                let up = (sim.cars[0].car.chassis_pose().rotation * Vector3::y()).y;
-                println!(
-                    "{name}: centre of mass rose at most {rise:.2} m; ends with body up.y {up:.2}"
-                );
-                assert!(rise < 1.2, "{name}: thrown up {rise:.2} m");
-                assert!(up > 0.9, "{name}: ended tipped (up.y {up:.2})");
-            }
-        }
-    }
-}
-
 /// What a run into the wall did: how high the centre of mass rose above its start and how far
 /// it fell under it [m], how upright the body ends, and whether the physics failed.
 struct IntoWall {
@@ -383,32 +332,34 @@ fn into_the_wall(sim: &mut Sim, kind: CarKind, v: f64, oblique: bool) -> IntoWal
     run
 }
 
-/// Every car head-on and at 45 degrees into the same wall at 24, 26 and 30 m/s, fast enough
-/// that the front wheels' hubs get behind its face. The wall's top is not ground under such a
-/// wheel: it is pushed back out through the face (`Model::contact`), so the car is not thrown up
-/// the wall and its physics holds. (Pushed straight up by the wall's top, la Scheggia rose
-/// 1.07 m at 24 m/s and ended on her roof, other cars rose up to 2.2 m at 30 m/s, and la Piera's
-/// physics failed from 26 m/s.) Band: the one of `a_car_driven_into_a_wall_stops_against_it`,
-/// and no centre of mass falls by the smallest wheel's radius (25 cm: the front axle keeps no
-/// road to stand on once both its wheels are behind the face).
+/// A car that runs into a wall holding 3 m of ground over a street stops against it: it is not thrown up the wall, ends
+/// upright, and its physics holds. The wall's top and the earth behind it are felt as ground, so this is the ground's own
+/// push, on the body and on the wheels, not a crash with a box. Two faults of the past would show: the body pushed straight up
+/// by the wall's height (cars rose 2-48 m), and a wheel behind the face pushed up by the wall's top (la Scheggia ended on her
+/// roof, la Piera's physics failed).
+///
+/// Every car head-on at 30 m/s, the hardest of these hits, and two that differ: la Berta at 45 degrees, who showed every fault
+/// that any of 224 such drives showed in a trial, and la Scheggia at 15 m/s, a slower hit, which showed a push straight up in the first
+/// centimetres behind the face where her hit at 30 m/s did not. What pushes a car out of a face is tested for every car, in
+/// seconds, in `m7-physics/tests/body_drop.rs`; here it is the game's own wall and the game's car.
+///
+/// Band: the centre of mass rises under 1.2 m (found: up to 0.5 m) and falls by less than the smallest wheel's radius (25 cm: the
+/// front axle keeps no road to stand on once both its wheels are behind the face).
 #[test]
-fn a_wheel_behind_a_walls_face_does_not_throw_the_car_up() {
+fn a_car_driven_into_a_high_wall_stops_and_is_not_thrown_up() {
     let mut sim = Sim::on(&RoadScene::made(crate::made::town()));
     let mut bad = Vec::new();
-    for kind in CarKind::ALL {
-        for oblique in [false, true] {
-            for v in [24.0, 26.0, 30.0] {
-                let r = into_the_wall(&mut sim, kind, v, oblique);
-                let how = if oblique { "at 45 deg" } else { "head-on" };
-                let line = format!(
-                    "{kind:?} {how} at {v} m/s: rose {:.2} m, fell {:.2} m, ends with body up.y {:.2}, fault {}",
-                    r.rise, r.dip, r.up, r.fault
-                );
-                println!("{line}");
-                if r.fault || r.rise >= 1.2 || r.up <= 0.9 || r.dip >= 0.25 {
-                    bad.push(line);
-                }
-            }
+    let head_on = CarKind::ALL.into_iter().map(|kind| (kind, 30.0, false));
+    for (kind, v, oblique) in head_on.chain([(CarKind::Berta, 30.0, true), (CarKind::Scheggia, 15.0, false)]) {
+        let r = into_the_wall(&mut sim, kind, v, oblique);
+        let how = if oblique { "at 45 deg" } else { "head-on" };
+        let line = format!(
+            "{kind:?} {how} at {v} m/s: rose {:.2} m, fell {:.2} m, ends with body up.y {:.2}, fault {}",
+            r.rise, r.dip, r.up, r.fault
+        );
+        println!("{line}");
+        if r.fault || r.rise >= 1.2 || r.up <= 0.9 || r.dip >= 0.25 {
+            bad.push(line);
         }
     }
     assert!(bad.is_empty(), "{bad:#?}");
