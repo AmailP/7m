@@ -15,7 +15,8 @@ What nobody sees of her parked goes into a node of its own, `body_2`, which the 
 room behind her dark windows and what lies behind other parts. Driven she has it as before. Seen is a triangle of which more than SPECK shows, squared to the eye, in any of 1,200 views from 2.3 to 12 m and
 from 0.3 m over the ground up, past her own parts, with the windows closed, or more than SPECK_BELOW in any of 600 from under
 her: pushed over a ledge she leans with the ground. The distances and heights are assumptions: nearer, one drives past with the
-eye at about 1.1 m, which the views from 2.3 m cover.
+eye at about 1.1 m, which the views from 2.3 m cover. The joints of her doors and lids (JOINT) stay whole: in a line the gap of one
+triangle shows, small as it is.
 """
 import math
 import random
@@ -27,6 +28,7 @@ from mathutils.bvhtree import BVHTree
 
 SPECK = 20e-6  # m2: a square of 4.5 mm, about one point of the screen at 2.3 m (estimate)
 SPECK_BELOW = 1000e-6  # m2, from under her: a square of 32 mm (by eye: one sees her so only when she hangs over a ledge)
+JOINT = "paint_055"  # the joints' colour
 
 args = sys.argv[sys.argv.index("--") + 1 :]
 out, wear = args[0], set(args[1:] or ["nose_bar", "slot_band"])
@@ -128,8 +130,11 @@ def faces_seen(name, among):
 
 
 def split(name, seen, other):
-    """The faces of `name` that are not in `seen`, as the node `other`. Corners and normals stay as they are."""
+    """The faces of `name` that are neither in `seen` nor of a joint, as the node `other`. Corners and normals stay as they are."""
     o = obj[name]
+    joint = o.data.materials.find(JOINT)
+    assert joint >= 0, JOINT
+    seen = seen | {f.index for f in o.data.polygons if f.material_index == joint}
     new = o.copy()
     new.data = o.data.copy()
     new.name = new.data.name = other
@@ -154,6 +159,7 @@ def split(name, seen, other):
     new["m7_driven_only"] = True
     count = [sum(len(f.vertices) - 2 for f in p.data.polygons) for p in (o, new)]
     print("OUT %s: %d triangles; %d that a parked car does not show in %s" % (name, count[0], count[1], other))
+    assert count[1], name
 
 
 parked = ["body", "glass", "roof_fabric", "wheel_fl", "wheel_fr", "wheel_rl", "wheel_rr", "mirror_l", "plate_rear"]

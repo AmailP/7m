@@ -43,10 +43,18 @@ def panel(share, drop=0):
         return p + (V((0, p.y, .75)) - p).normalized() * drop if drop else p
     return [[at(c) for c in f] for f in top]
 
-# ---- the bar: a square rod on the front edge, its half thickness full when a fifth of the way is done; it ends inside the stack
+# ---- where the stack lies, behind the opening
+ACROSS = (-.409, -.3, -.15, 0, .15, .3, .409)
+REST = (1.2901, 1.3038, 1.3140, 1.3167, 1.3140, 1.3038, 1.2901)  # where the stack lies: 8 to 15 mm over the body's skin at the opening's rear edge
+def rest(x):
+    n = min(max([i for i, a in enumerate(ACROSS) if a <= x] or [0]), len(ACROSS) - 2)
+    return REST[n] + (REST[n + 1] - REST[n]) * (x - ACROSS[n]) / (ACROSS[n + 1] - ACROSS[n])
+
+# ---- the bar: a square rod on the front edge, its half thickness full when a fifth of the way is done; it ends inside the stack, its lower edge level with the stack's
 def bar(share):
     h = max(.0005, .011 * min(share / .2, 1))
-    line = [on_cloth(c, min(front(share), REAR)) + V((0, .015 * (share == 1), .4 * h)) for c in sorted(side)]
+    line = [on_cloth(c, min(front(share), REAR)) + V((0, 0, .4 * h)) for c in sorted(side)]
+    if share == 1: line = [V((p.x, p.y + .015, rest(p.x) + h)) for p in line]
     out = []
     for a, b in zip(line, line[1:]):
         d = (b - a).normalized(); u = d.cross(V((0, 0, 1))).normalized() * h; v = d.cross(u).normalized() * h
@@ -55,8 +63,6 @@ def bar(share):
     return out
 
 # ---- the folds: from the closed cloth's roll (step 001) to the stack behind the opening
-ACROSS = (-.409, -.3, -.15, 0, .15, .3, .409)
-REST = (1.2901, 1.3038, 1.3140, 1.3167, 1.3140, 1.3038, 1.2901)  # where the stack lies: 9 to 12 mm over the body's skin at the opening's rear edge
 roll = [v.co for p in closed.data.polygons if closed.data.materials[p.material_index].name == "c_232325"
         and all(closed.data.vertices[i].co.y > REAR + .003 for i in p.vertices) for v in (closed.data.vertices[i] for i in p.vertices)]
 r0, r1 = min(c.y for c in roll), max(c.y for c in roll)

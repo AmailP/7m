@@ -256,13 +256,13 @@ pub(crate) mod tests {
                 over.push((k, a.triangles()));
             }
         }
-        // A parked car within its kind's budget, but la Piera: her file gives 3,456
+        // A parked car within its kind's budget, but la Piera: her file gives 3,450
         // triangles parked against 3,000, which the run says at its start. A known miss,
         // held here so that it does not grow and no other joins it.
         let kinds: Vec<VehicleKind> = over.iter().map(|o| o.0).collect();
         assert_eq!(kinds, [VehicleKind::Piera], "over their budget: {over:?}");
         for (_, tris) in over {
-            assert!(tris <= 3456, "{tris}");
+            assert!(tris <= 3450, "{tris}");
         }
     }
 
