@@ -975,7 +975,7 @@ mod tests {
     #[test]
     fn berta_dials_and_fittings() {
         use crate::vehicle_kinds::PALETTE;
-        use crate::vehicles::CLASSIC_COLOURS;
+        use crate::vehicle_kinds::CLASSIC_COLOURS;
         let k = CarKind::Berta;
         assert_eq!((k.key(), k.label()), ("berta", "la Berta"));
         assert_eq!(CarKind::parse("berta"), Some(k));
@@ -1148,17 +1148,15 @@ mod tests {
 
     /// The saloon's paint: any palette colour, saved under its own key beside the city
     /// car's and read back; `--paint` is the saloon's when the saloon is driven and the
-    /// city car's otherwise; the odd colours come with the vinyl roof, as parked.
+    /// city car's otherwise.
     #[test]
     fn paciosa_paint_round_trip_and_flag() {
-        use crate::vehicle_kinds::{VehicleKind, PALETTE};
-        use crate::vehicles::vinyl_roof;
+        use crate::vehicle_kinds::PALETTE;
         let k = CarKind::Paciosa;
         let i = options::find(k, options::Role::Paint).unwrap();
         assert_eq!(k.options().len(), 1);
         let def = options::defaults(k)[i];
         assert_eq!(PALETTE[def].0, "mustard");
-        assert!(!vinyl_roof(VehicleKind::Paciosa, def) && vinyl_roof(VehicleKind::Paciosa, def + 1));
         let dir = std::env::temp_dir().join(format!("m7-paciosa-options-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let path = dir.join("car.json");

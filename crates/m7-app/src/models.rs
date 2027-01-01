@@ -8,10 +8,9 @@
 //! a folder given with `--models DIR` or `M7_MODELS`, the modeller's way to try a file before
 //! a build. The driven cars' files are read here too and drawn by `model_car`, and with them
 //! the figures' (`figure`), which are seated in the cars (`DrivenCar::seat`).
-//! `vehicles::build` and `build_body` ask here first, so whoever uses them draws the file.
+//! `vehicles::build` and `build_body` ask here, so whoever uses them draws the file.
 //! A file that is tried and has something wrong stops the run and says everything that is wrong with
-//! it; a car whose own file has is left out. (The tests that read no files draw the bodies built in
-//! code, `vehicles::in_code`.)
+//! it; a car whose own file has is left out.
 //!
 //! Read on the CPU, at once: the parked cars on `low` are merged into the buildings' mesh,
 //! and the checks need the triangles.
@@ -675,18 +674,6 @@ impl Pieces {
         self.piece.chunks(3).map(|t| t[0]).collect()
     }
 
-    /// For each triangle, whether its piece lies wholly between `lo` and `hi`. `pos`: the
-    /// corners it was made of. (For the export, which finds a model's attachments by it.)
-    #[cfg(test)]
-    pub fn inside(&self, pos: &[[f32; 3]], lo: Vec3, hi: Vec3) -> Vec<bool> {
-        let mut inside = vec![true; self.piece.len()];
-        for (&i, p) in self.piece.iter().zip(pos) {
-            let p = Vec3::from(*p);
-            inside[i] &= p.cmpge(lo).all() && p.cmple(hi).all();
-        }
-        self.piece.chunks(3).map(|t| inside[t[0]]).collect()
-    }
-
     /// For each triangle, whether its piece is a closed solid: no edge of it has a triangle on
     /// one side only.
     pub fn closed(&self) -> Vec<bool> {
@@ -940,8 +927,6 @@ impl Parked {
     fn bare(&self, paint: [f32; 4], wheels: bool) -> VehicleMesh {
         let mut vm = vehicles::new_mesh();
         self.body.append_to(&mut vm.body, paint);
-        #[cfg(test)]
-        (vm.wheels = wheels);
         if wheels {
             for w in &self.wheels {
                 w.append_to(&mut vm.body, paint);
@@ -978,15 +963,15 @@ const MIRROR: f32 = 0.30;
 const UPRIGHT: f32 = 0.0873;
 
 /// How deep the rim is that a parked car's glass gets where it stands off the body [m]
-/// (`rim`). An assumption: twice the largest step of the models built in code, the city car's
+/// (`rim`). An assumption: twice the largest step of the first models, the city car's
 /// rear window (10 mm).
 const RIM: f32 = 0.02;
 
 /// The triangles that the lot can still take on `low` with the game's own models, as last written
-/// down (`AGENTS.md`, "Adding a challenge": 381,425 of `bench::BUDGET_TRIS_TARGET` on 25 December
+/// down (`world::tests::lot_scene_triangles`: 381,921 of `bench::BUDGET_TRIS_TARGET` on 31 December
 /// 2026). For the line printed at the start only.
 #[cfg(not(target_arch = "wasm32"))]
-const LOT_ROOM: usize = 18_575;
+const LOT_ROOM: usize = 18_079;
 
 /// The body's corners without its door mirrors' (`MIRROR`), for a car `height` high. (A kind's
 /// own file has them left out by a height known for the kind: `vehicles::size_faults`.)
@@ -1010,7 +995,7 @@ fn without_mirrors(body: &[[f32; 3]], height: f32) -> Vec<Vec3> {
 /// A driven car's window is an opening in the body with a sheet of glass over it, some
 /// millimetres out. Parked, the glass is solid and casts the car's shadow with the body, and
 /// the sun shines through that step: lines of light in the shadow, along the windows. (The
-/// parked models built in code have the body going on behind their glass.) The rim closes it.
+/// first parked models had the body going on behind their glass.) The rim closes it.
 /// An edge the glass shares with the body (`body`: its corners) has no step, and a pane that
 /// is a closed solid has no open edge. Of a pane made of two sheets back to back only the one
 /// that faces out gets a rim, whether or not the two have their corners in common: inwards is
@@ -1076,7 +1061,7 @@ fn rim(glass: &Painted, body: &[[f32; 3]]) -> Painted {
     out
 }
 
-/// A wheel's node stood upright and straight, as the parked kinds built in code have theirs:
+/// A wheel's node stood upright and straight, as the first parked models had theirs:
 /// the file's carry the camber and the toe of the driven car.
 fn upright(at: Transform) -> Transform {
     match at.rotation.angle_between(Quat::IDENTITY) {
@@ -1257,7 +1242,7 @@ fn lot_said(files: &Registry) -> Option<String> {
     let more = now as i64 - games as i64;
     Some(format!(
         "{}the lot's {cars} parked cars have {now} triangles with these models, {games} with the \
-         game's own: {more:+}, and the lot has room for {LOT_ROOM} more on `low` (of {}, on 25 \
+         game's own: {more:+}, and the lot has room for {LOT_ROOM} more on `low` (of {}, on 31 \
          December 2026)",
         if more > LOT_ROOM as i64 {
             "WARNING: "
@@ -1305,8 +1290,7 @@ impl Registry {
     }
 }
 
-/// This run's. Set once, before anything is drawn; a test that does not set it builds every kind in
-/// code (`vehicles::in_code`).
+/// This run's. Set once, before anything is drawn. (A test sets none: `own`.)
 static FROM_FILES: OnceLock<Registry> = OnceLock::new();
 
 /// This run's models from files, if it has any (`vehicles::assemble`, `car_view::DrawnAs`).
@@ -1316,7 +1300,6 @@ pub fn in_use() -> Option<&'static Registry> {
 
 /// The models that the parked vehicles are drawn from: the run's, or the game's own where it has
 /// installed none (`check_own`).
-#[cfg(not(test))]
 pub fn of_this_run() -> &'static Registry {
     in_use().unwrap_or_else(|| own().unwrap_or_else(|e| panic!("{e}")))
 }
@@ -1849,18 +1832,71 @@ pub fn install(over: Option<&str>) -> Result<(), String> {
 pub(crate) mod tests {
     use super::*;
     use crate::glb;
-    use crate::model_export::{driven_scene, parked_scene};
+    use crate::model_files::driven_scene;
     use serde_json::{json, Value};
 
-    /// How far a colour may be from the code's [sRGB]: the file keeps the linear colour in
+    /// How far two colours may be apart and the same [sRGB]: a file keeps the linear colour in
     /// f32, and going there and back (and a shade found as a share of the paint) loses some
     /// of the last bits. A 2000th of a step of an 8-bit picture.
     const COLOUR: f32 = 2e-6;
 
-    fn parked_file(kind: VehicleKind, colour: usize) -> Parked {
-        let bytes = glb::write(&parked_scene(kind, colour));
-        let f = read("test.glb", &bytes, &contract::parked(kind)).unwrap_or_else(|e| panic!("{e}"));
+    /// The share of the paint that the upper half of `made_up`'s body has.
+    const SHADE: f32 = 0.6;
+
+    /// A parked kind's file as plain as the contract lets it be, for the tests of what is read,
+    /// refused and said: boxes of the kind's size on its wheel centres. In the body the lower half in
+    /// the paint, the upper half in a shade of it and a dark sill; the glass is a box in the
+    /// upper half, a little wider than it.
+    fn made_up(kind: VehicleKind) -> glb::Scene {
+        let (d, sp) = (kind.dims(), vehicle_kinds::spec(kind));
+        let mut s = glb::Scene::default();
+        for (name, colour) in [("paint", 0.5), ("paint_060", 0.2), ("dark", 0.01), ("glass", 0.02), ("tyre", 0.01)] {
+            s.materials.push(glb::Material {
+                name: name.into(),
+                colour: [colour, colour, colour, 1.0],
+                roughness: 0.5,
+                blend: false,
+                double_sided: false,
+                extras: None,
+            });
+        }
+        s.nodes.push(glb::Node::new(kind.name(), None));
+        // (glTF's axes: the car's width is X and its length Z. A box by its half width, its
+        // heights and its half length.)
+        let block = |material, x: f32, y: [f32; 2], z: f32| {
+            let (pos, nor) = a_box([-x, y[0], -z], [x, y[1], z]);
+            glb::Primitive { material, pos, nor, col: None }
+        };
+        let mut part = |name: &str, at: Vec3, primitives| {
+            let mut n = glb::Node::new(name, Some(0));
+            n.translation = axes::vector(at.to_array());
+            n.mesh = Some(s.meshes.len());
+            s.nodes.push(n);
+            s.meshes.push(glb::Mesh { name: name.into(), primitives });
+        };
+        let (x, z, middle) = (0.5 * d.z, 0.5 * d.x, 0.5 * d.y);
+        let body = vec![
+            block(0, x, [0.25, middle], z),
+            block(1, 0.8 * x, [middle, d.y], 0.5 * z),
+            block(2, 0.9 * x, [0.15, 0.25], 0.9 * z),
+        ];
+        part("body", Vec3::ZERO, body);
+        part("glass", Vec3::ZERO, vec![block(3, 0.85 * x, [1.1 * middle, 0.9 * d.y], 0.4 * z)]);
+        let r = sp.axle_height();
+        for (name, centre) in contract::WHEELS.iter().zip(sp.wheel_centres()) {
+            part(name, centre, vec![block(4, 0.5 * sp.tyre_section, [-r, r], r)]);
+        }
+        s
+    }
+
+    /// `s` as the kind's own file.
+    fn parked_from_scene(kind: VehicleKind, s: &glb::Scene) -> Parked {
+        let f = read("test.glb", &glb::write(s), &contract::parked(kind)).unwrap_or_else(|e| panic!("{e}"));
         Parked::new(kind, &f).unwrap_or_else(|e| panic!("{e}"))
+    }
+
+    fn parked_file(kind: VehicleKind) -> Parked {
+        parked_from_scene(kind, &made_up(kind))
     }
 
     /// The same triangles in any order: places and normals to the bit, colours within
@@ -1900,7 +1936,6 @@ pub(crate) mod tests {
     }
 
     fn same_vehicle(a: &VehicleMesh, b: &VehicleMesh, what: &str) -> f32 {
-        assert_eq!(a.wheels, b.wheels);
         same(&a.body, &b.body, &format!("{what} body")).max(same(
             &a.glass,
             &b.glass,
@@ -1908,85 +1943,30 @@ pub(crate) mod tests {
         ))
     }
 
-    /// The kinds whose size is still that of the body built in code: la Lepre's is of her model
-    /// file, which was drawn anew when she became a driven car.
-    fn as_in_code() -> impl Iterator<Item = VehicleKind> {
-        (VehicleKind::ALL.into_iter()).filter(|&k| k != VehicleKind::Lepre)
-    }
-
-    /// Written and read, every kind in every paint is the one built in code, with its
-    /// wheels and without.
-    #[test]
-    fn files_are_the_vehicles_built_in_code() {
-        let mut most = 0.0f32;
-        for kind in as_in_code() {
-            for colour in 0..PALETTE.len() {
-                let p = parked_file(kind, colour);
-                let n = format!("{} {}", kind.name(), PALETTE[colour].0);
-                most = most
-                    .max(same_vehicle(
-                        &p.vehicle(colour, true),
-                        &vehicles::build(kind, colour),
-                        &n,
-                    ))
-                    .max(same_vehicle(
-                        &p.vehicle(colour, false),
-                        &vehicles::build_body(kind, colour),
-                        &n,
-                    ));
-            }
-        }
-        println!("largest difference in colour {most:e} (sRGB)");
-    }
-
-    /// What of a kind follows the colour's number in code, beside the paint: a file has the
-    /// one it was written with.
-    fn variant(kind: VehicleKind, colour: usize) -> Vec<bool> {
-        match kind {
-            VehicleKind::Piera => {
-                let (a, b, c) = vehicles::piera_variant(colour);
-                vec![a, b, c]
-            }
-            VehicleKind::Paciosa => vec![vehicles::vinyl_roof(kind, colour)],
-            VehicleKind::Codamozza | VehicleKind::Camoscio => {
-                let (a, b, c) = vehicles::hatch_variant(colour);
-                vec![a, b, c]
-            }
-            VehicleKind::Peperina => {
-                let (front, first, _) = vehicles::peperina_livery(colour);
-                vec![front, first == PALETTE[colour].1]
-            }
-            VehicleKind::Bus => Vec::new(),
-            _ => unreachable!("{kind:?} is none of the game's"),
-        }
-    }
-
-    /// One file in every paint: written in one colour and painted in another of the same
-    /// variant, it is the vehicle built in that one.
+    /// One file takes every paint: what has a material of the paint is drawn in the colour asked
+    /// for or in its share of it, and nothing else changes with it, with the wheels and without.
     #[test]
     fn one_file_takes_every_paint() {
-        let mut most = 0.0f32;
-        for kind in as_in_code() {
-            let mut pairs = 0;
-            for a in 0..PALETTE.len() {
-                let p = parked_file(kind, a);
-                for b in (0..PALETTE.len()).filter(|&b| b != a) {
-                    if variant(kind, a) != variant(kind, b) {
-                        continue;
-                    }
-                    let n = format!("{} {} as {}", kind.name(), PALETTE[a].0, PALETTE[b].0);
-                    most = most.max(same_vehicle(
-                        &p.vehicle(b, true),
-                        &vehicles::build(kind, b),
-                        &n,
-                    ));
-                    pairs += 1;
+        let p = parked_file(VehicleKind::Paciosa);
+        for (colour, (name, paint)) in PALETTE.iter().enumerate() {
+            for wheels in [true, false] {
+                let vm = p.vehicle(colour, wheels);
+                // (A box is 36 corners; the wheels come last.)
+                assert_eq!(vm.body.col.len(), 36 * if wheels { 7 } else { 3 }, "{name}");
+                let shade = [paint[0] * SHADE, paint[1] * SHADE, paint[2] * SHADE, 1.0];
+                let fixed = |linear: f32| srgb([linear, linear, linear, 1.0]);
+                for (i, c) in vm.body.col.iter().enumerate() {
+                    let want = match i / 36 {
+                        0 => *paint,
+                        1 => shade,
+                        _ => fixed(0.01),
+                    };
+                    let off = (Vec4::from(*c) - Vec4::from(want)).abs().max_element();
+                    assert!(off <= COLOUR, "{name}, corner {i}: {c:?}, not {want:?}");
                 }
+                assert!(vm.glass.col.iter().all(|c| *c == vehicles::GLASS), "{name}");
             }
-            println!("{}: {pairs} pairs of paints", kind.name());
-            assert!(pairs > 0, "{}", kind.name());
         }
-        println!("largest difference in colour {most:e} (sRGB)");
     }
 
     /// The colours of the paint materials in the file are a preview: another colour on any
@@ -1994,7 +1974,7 @@ pub(crate) mod tests {
     #[test]
     fn paint_colours_in_the_file_change_nothing() {
         let kind = VehicleKind::Paciosa;
-        let mut s = parked_scene(kind, 0);
+        let mut s = made_up(kind);
         let painted = |m: &glb::Material| m.name.starts_with("paint");
         assert!(s.materials.iter().filter(|m| painted(m)).count() > 1);
         for only in ["paint", ""] {
@@ -2003,34 +1983,12 @@ pub(crate) mod tests {
                     m.colour = [0.9, 0.01, 0.4, 1.0];
                 }
             }
-            let f = read("t.glb", &glb::write(&s), &contract::parked(kind)).unwrap();
-            let p = Parked::new(kind, &f).unwrap();
-            same_vehicle(&p.vehicle(6, true), &vehicles::build(kind, 6), "recoloured");
+            let (p, plain) = (parked_from_scene(kind, &s), parked_file(kind));
+            same_vehicle(&p.vehicle(6, true), &plain.vehicle(6, true), "recoloured");
         }
     }
 
-    /// The shares the models built in code use, and that every colour of every file is
-    /// within glTF's range.
-    #[test]
-    fn shares_of_the_paint() {
-        let mut names = std::collections::BTreeSet::new();
-        for kind in VehicleKind::ALL {
-            for colour in 0..PALETTE.len() {
-                for m in parked_scene(kind, colour).materials {
-                    let n = format!("{} {}: {}", kind.name(), PALETTE[colour].0, m.name);
-                    assert!(m.colour.iter().all(|x| (0.0..=1.0).contains(x)), "{n}");
-                    if m.name.starts_with("paint") {
-                        names.insert(m.name);
-                    }
-                }
-            }
-        }
-        println!("parked: {names:?}");
-        let longest = names.iter().map(|n| n.len()).max();
-        assert_eq!(longest, Some("paint_000".len()), "{names:?}");
-    }
-
-    /// The driven cars' files keep to the contract too.
+    /// The driven cars' files keep to the contract.
     #[test]
     fn driven_files_keep_to_the_contract() {
         let _lock = crate::cars::SUNROOF_TEST_LOCK
@@ -2111,18 +2069,18 @@ pub(crate) mod tests {
                         p.pos.iter_mut().for_each(|v| v[2] *= 1.02);
                     }
                 },
-                &["length 4.430, the kind's is 4.340"],
+                &["length 4.427, the kind's is 4.340"],
             ),
             (
                 "too many triangles",
                 |s| {
                     let p = &mut s.meshes[0].primitives[0];
-                    for _ in 0..20 {
+                    for _ in 0..150 {
                         p.pos.extend_from_within(..30);
                         p.nor.extend_from_within(..30);
                     }
                 },
-                &["1602 triangles, the kind's budget is 1500"],
+                &["1596 triangles, the kind's budget is 1500"],
             ),
             (
                 "a material of Blender's",
@@ -2179,7 +2137,7 @@ pub(crate) mod tests {
             ),
         ];
         for (what, edit, want) in cases {
-            let mut s = parked_scene(kind, 0);
+            let mut s = made_up(kind);
             edit(&mut s);
             let bytes = glb::write(&s);
             if want.is_empty() {
@@ -2193,7 +2151,7 @@ pub(crate) mod tests {
                 assert!(said.contains(w), "{what}: no '{w}' in: {said}");
             }
         }
-        let good = glb::write(&parked_scene(kind, 0));
+        let good = glb::write(&made_up(kind));
         let picture = with_json(&good, |v| {
             v["images"] = json!([{ "mimeType": "image/png", "bufferView": 0 }]);
             v["textures"] = json!([{ "source": 0 }]);
@@ -2207,7 +2165,7 @@ pub(crate) mod tests {
     #[test]
     fn spoilt_files_are_refused_not_a_panic() {
         let kind = VehicleKind::Bus;
-        let good = glb::write(&parked_scene(kind, 0));
+        let good = glb::write(&made_up(kind));
         fn numbers(v: &Value, at: String, out: &mut Vec<String>) {
             match v {
                 Value::Number(_) => out.push(at),
@@ -2246,7 +2204,7 @@ pub(crate) mod tests {
                 tried += 1;
             }
         }
-        for n in (0..good.len()).step_by(997) {
+        for n in (0..good.len()).step_by(97) {
             assert!(
                 read("t.glb", &good[..n], &contract::parked(kind)).is_err(),
                 "{n}"
@@ -2314,7 +2272,7 @@ pub(crate) mod tests {
     #[test]
     fn wrong_data_says_what_is_wrong() {
         let kind = VehicleKind::Paciosa;
-        let mut s = parked_scene(kind, 0);
+        let mut s = made_up(kind);
         // (Colours on the first mesh, for the cases about them.)
         for p in &mut s.meshes[0].primitives {
             p.col = Some(vec![[1.0; 4]; p.pos.len()]);
@@ -2443,7 +2401,7 @@ pub(crate) mod tests {
         // Many primitives on the same data: the count is bounded, whatever the file's size.
         let many = with_json(&good, |v| {
             let p = v["meshes"][0]["primitives"][0].clone();
-            v["meshes"][0]["primitives"] = json!(vec![p; 20_000]);
+            v["meshes"][0]["primitives"] = json!(vec![p; 30_000]);
         });
         let said = refused(kind, &many);
         assert!(
@@ -2466,7 +2424,7 @@ pub(crate) mod tests {
             }),
         ];
         for (want, spoil) in cases {
-            let mut s = parked_scene(kind, 0);
+            let mut s = made_up(kind);
             let p = &mut s.meshes[0].primitives[0];
             p.col = Some(vec![[1.0; 4]; p.pos.len()]);
             spoil(p);
@@ -2479,7 +2437,7 @@ pub(crate) mod tests {
     #[test]
     fn wrong_nodes_say_what_is_wrong() {
         let kind = VehicleKind::Paciosa;
-        let good = glb::write(&parked_scene(kind, 0));
+        let good = glb::write(&made_up(kind));
         type Edit = fn(&mut Value);
         // (Node 0 is the root, 1 the body, 2 the glass.)
         let cases: [(&str, Edit); 9] = [
@@ -2563,9 +2521,8 @@ pub(crate) mod tests {
                 }
             }
         };
-        // (The plain file is the code's vehicle to the bit, `files_are_the_vehicles_...`; the
-        // triangles keep their order in the file, so corner is held against corner.)
-        let plain = made(&parked_scene(kind, 0)).vehicle(3, true);
+        // (The triangles keep their order in the file, so corner is held against corner.)
+        let plain = made(&made_up(kind)).vehicle(3, true);
         let near = |s: &glb::Scene, what: &str| {
             let vm = made(s).vehicle(3, true);
             for (a, b) in [(&vm.body, &plain.body), (&vm.glass, &plain.glass)] {
@@ -2579,14 +2536,14 @@ pub(crate) mod tests {
             }
         };
         // A wheel about its axle (the file's X).
-        let mut s = parked_scene(kind, 0);
+        let mut s = made_up(kind);
         let i = index(&s, "wheel_fr");
         let q = Quat::from_rotation_x(0.7);
         carry(&mut s, i, q.inverse(), Vec3::ZERO);
         s.nodes[i].rotation = q.to_array();
         near(&s, "a turned wheel");
         // The glass under the body, the body turned and moved, both meshes brought back.
-        let mut s = parked_scene(kind, 0);
+        let mut s = made_up(kind);
         let (body, glass) = (index(&s, "body"), index(&s, "glass"));
         let (q, t) = (
             Quat::from_euler(EulerRot::YXZ, 0.4, -0.2, 0.9),
@@ -2610,26 +2567,15 @@ pub(crate) mod tests {
         let none = load(&dir).err().unwrap();
         assert!(none.contains("no model in"), "{none}");
         std::fs::create_dir_all(&parked).unwrap();
-        // (A van a little higher than the code's, to be told from it.)
-        let mut bus = parked_scene(VehicleKind::Bus, 1);
-        bus.nodes[0].translation[1] = 0.004;
-        let bus = glb::write(&bus);
+        let bus = glb::write(&made_up(VehicleKind::Bus));
         std::fs::write(parked.join("bus.glb"), &bus).unwrap();
         std::fs::write(parked.join("notes.txt"), "not a model").unwrap();
         let got = load(&dir).unwrap();
+        // (Its own body, and no other kind's.)
         for wheels in [true, false] {
-            let with = |kind| vehicles::assemble_with(Some(&got), kind, 4, wheels);
-            let code = |kind| vehicles::assemble_with(None, kind, 4, wheels);
-            let (a, b) = (with(VehicleKind::Bus), code(VehicleKind::Bus));
-            assert_eq!(a.wheels, wheels);
-            assert_eq!(a.body.pos.len(), b.body.pos.len());
-            let low = |vm: &VehicleMesh| vm.body.pos.iter().fold(9.0f32, |l, p| l.min(p[1]));
-            assert!((low(&a) - low(&b) - 0.004).abs() < 1e-6, "the file's");
-            let kind = VehicleKind::Paciosa;
-            assert!(
-                with(kind).body.pos == code(kind).body.pos,
-                "no file: built in code"
-            );
+            let bus = got.vehicle(VehicleKind::Bus, 4, wheels).expect("the folder's");
+            same_vehicle(&bus, &parked_file(VehicleKind::Bus).vehicle(4, wheels), "the folder's van");
+            assert!(got.vehicle(VehicleKind::Paciosa, 4, wheels).is_none());
         }
         let says = |file: &Path, want: &[&str]| {
             let wrong = load(&dir).err().unwrap();
@@ -2666,7 +2612,7 @@ pub(crate) mod tests {
         }
         assert!(load(&dir).is_ok());
         std::fs::remove_dir_all(&dir).unwrap();
-        assert!(in_use().is_none(), "tests build in code");
+        assert!(in_use().is_none(), "a test installs no models");
     }
 
     fn cars_lock() -> std::sync::RwLockWriteGuard<'static, ()> {
@@ -2801,10 +2747,10 @@ pub(crate) mod tests {
                     got.glass.pos.truncate(n);
                     got.glass.nor.truncate(n);
                     got.glass.col.truncate(n);
-                    // Solid glass, in the colour of the kind built in code.
-                    let code = vehicles::build(kind, colour).glass.col[0];
-                    assert!(want[1].col.iter().any(|c| *c != code), "{kind:?}: a tint");
-                    want[1].col.fill(code);
+                    // Solid glass, in the one colour of every parked vehicle's.
+                    let solid = vehicles::GLASS;
+                    assert!(want[1].col.iter().any(|c| *c != solid), "{kind:?}: a tint");
+                    want[1].col.fill(solid);
                     for (a, b) in [(&got.body, &want[0]), (&got.glass, &want[1])] {
                         assert_eq!(a.pos.len(), b.pos.len(), "{kind:?}");
                         assert_eq!(a.col, b.col, "{kind:?}");
@@ -2817,6 +2763,34 @@ pub(crate) mod tests {
                 }
             }
         }
+    }
+
+    /// The cars' files are as large as their parked kinds' figures, which the colliders and the
+    /// parking places go by. Two known misses, held here so that no other joins them: la Peperina
+    /// is 3 cm wider than her figure, over the arches, and stands 35 mm behind the middle of her place. Catches: a
+    /// body made longer, wider or higher than the box that is parked for it.
+    #[test]
+    fn the_cars_files_have_their_kinds_size() {
+        let _lock = cars_lock();
+        let mut off = Vec::new();
+        // (The van's own file is refused when it is of another size.)
+        for (kind, car) in tied().filter(|(k, _)| k.folder().model.is_none()) {
+            let (_, said) = as_parked(kind, &driven_scene(car)).unwrap_or_else(|e| panic!("{e}"));
+            println!("{said}");
+            // ("length 3.828 (3.823), height 1.320 (1.320), ...": the file's, and the figure)
+            let list = said.split("figures (in brackets): ").nth(1).unwrap_or_default();
+            for size in list.split("; ").next().unwrap_or_default().split(", ") {
+                let mut numbers = size.split([' ', '(', ')']).filter_map(|w| w.parse::<f32>().ok());
+                let (Some(file), Some(figure)) = (numbers.next(), numbers.next()) else { continue };
+                if (file - figure).abs() > SIZE_OFF {
+                    off.push(format!("{}: {size}", kind.name()));
+                }
+            }
+            let place = said.split([';', ':']).map(str::trim).filter(|s| s.starts_with("stands ") || s.starts_with("its middle "));
+            off.extend(place.map(|s| format!("{}: {s}", kind.name())));
+        }
+        let known = ["peperina: width without door mirrors 1.664 (1.634)", "peperina: its middle is -0.035 m along and 0.000 m across from the origin"];
+        assert_eq!(off, known);
     }
 
     /// A body and glass in pieces are drawn whole, and a wheel turned with its mesh the other
@@ -2901,14 +2875,14 @@ pub(crate) mod tests {
                 p.pos.iter_mut().for_each(|v| v[2] *= 1.02);
             }
         };
-        let more = |s: &mut glb::Scene| {
+        let more = |s: &mut glb::Scene, times: usize| {
             let mesh = node(s, "body").mesh.unwrap();
             let p = &mut s.meshes[mesh].primitives[0];
-            (p.pos, p.nor) = (p.pos.repeat(20), p.nor.repeat(20));
+            (p.pos, p.nor) = (p.pos.repeat(times), p.nor.repeat(times));
         };
         let mut s = driven_scene(CarKind::Paciosa);
         longer(&mut s);
-        more(&mut s);
+        more(&mut s, 20);
         let (p, said) = as_parked(kind, &s).unwrap_or_else(|e| panic!("{e}"));
         println!("{said}");
         for want in [
@@ -2927,20 +2901,20 @@ pub(crate) mod tests {
         let line = lot_said(&files).unwrap();
         println!("{line}");
         assert!(
-            line.starts_with("WARNING: the lot's ") && line.contains("18575 more"),
+            line.starts_with("WARNING: the lot's ") && line.contains("18079 more"),
             "{line}"
         );
         let ((cars, now), (_, games)) = (lot_triangles(&files), lot_triangles(own().unwrap()));
         assert!(cars > 40 && now > games + LOT_ROOM);
         let plain = Registry {
-            parked: vec![(kind, parked_file(kind, 0))],
+            parked: vec![(kind, parked_file(kind))],
             ..Default::default()
         };
         assert_eq!(lot_said(&plain), None);
 
-        let mut s = parked_scene(kind, 0);
+        let mut s = made_up(kind);
         longer(&mut s);
-        more(&mut s);
+        more(&mut s, 200);
         let said = as_parked(kind, &s).err().expect("taken").to_string();
         assert_eq!(
             said.replace("full.glb", "paciosa.glb"),
@@ -3058,8 +3032,8 @@ pub(crate) mod tests {
             add_part(s, "aerial", [-0.5, 1.3, -0.5], [-0.49, 1.8, -0.49]);
             add_part(s, "rack_bar", [-1.0, 1.4, -0.3], [1.0, 1.45, -0.2]);
         };
-        let mut s = parked_scene(kind, 0);
-        let plain = parked_file(kind, 0).triangles();
+        let mut s = made_up(kind);
+        let plain = parked_file(kind).triangles();
         far(&mut s);
         let f = read("t.glb", &glb::write(&s), &contract::parked(kind)).unwrap();
         let p = Parked::new(kind, &f).unwrap_or_else(|e| panic!("{e}"));
@@ -3083,19 +3057,19 @@ pub(crate) mod tests {
             // (The file's X is across the car.)
             add_part(s, "trim_strip", [-half, 0.5, -0.5], [half, 0.55, 0.5]);
         };
-        let mut s = parked_scene(kind, 0);
-        let plain = parked_file(kind, 0).triangles();
+        let mut s = made_up(kind);
+        let plain = parked_file(kind).triangles();
         strip(&mut s, 0.3);
         let f = read("t.glb", &glb::write(&s), &contract::parked(kind)).unwrap();
         let p = Parked::new(kind, &f).unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(p.triangles(), plain + 12);
         // Drawn with the body: its mesh has the strip's corners.
         let corners = |p: &Parked| p.vehicle(6, true).body.pos.len();
-        assert_eq!(corners(&p), corners(&parked_file(kind, 0)) + 3 * 12);
+        assert_eq!(corners(&p), corners(&parked_file(kind)) + 3 * 12);
         let said = says(kind, &|s| strip(s, 0.3));
         assert!(!said.contains("figures"), "{said}");
         let half = vehicle_kinds::spec(kind).width / 2.0 + 0.2;
-        let mut s = parked_scene(kind, 0);
+        let mut s = made_up(kind);
         strip(&mut s, half);
         let f = read("t.glb", &glb::write(&s), &contract::parked(kind)).unwrap();
         let said = Parked::new(kind, &f).err().expect("taken").to_string();
@@ -3175,12 +3149,12 @@ pub(crate) mod tests {
     #[test]
     fn with_mirror_nodes_all_the_body_is_the_width() {
         for (kind, y) in [(VehicleKind::Camoscio, 1.0), (VehicleKind::Peperina, 0.95)] {
-            let mut s = parked_scene(kind, 0);
+            let mut s = made_up(kind);
+            add_part(&mut s, "mirror_l", [0.7, 0.9, 0.5], [0.95, 1.0, 0.6]);
             let made = |s: &glb::Scene| {
                 read("test.glb", &glb::write(s), &contract::parked(kind))
                     .and_then(|f| Parked::new(kind, &f))
             };
-            assert!(s.nodes.iter().any(|n| n.name == "mirror_l"), "{kind:?}");
             made(&s).unwrap_or_else(|e| panic!("{e}"));
             let side = kind.dims().z / 2.0 + 0.05;
             // (glTF's axes: the car's width is X.)
@@ -3258,17 +3232,17 @@ pub(crate) mod tests {
             let got = load(dir).unwrap_or_else(|e| panic!("{e}"));
             assert_eq!(got.parked.len(), 1);
             assert!(got.car(CarKind::Berta).is_some());
-            vehicles::assemble_with(Some(&got), VehicleKind::Bus, 2, true)
+            got.vehicle(VehicleKind::Bus, 2, true).expect("the van's")
         };
-        let code = vehicles::build(VehicleKind::Bus, 2);
+        let plain = parked_file(VehicleKind::Bus).vehicle(2, true);
         let from_car = bus(&dir);
-        assert!(from_car.triangles() != code.triangles());
+        assert!(from_car.triangles() != plain.triangles());
         // The full file, as the parked one: the same vehicle.
         let own = dir.join("parked/bus.glb");
         std::fs::write(&own, &berta).unwrap();
         same_vehicle(&bus(&dir), &from_car, "the minibus in parked/");
-        std::fs::write(&own, glb::write(&parked_scene(VehicleKind::Bus, 0))).unwrap();
-        same_vehicle(&bus(&dir), &code, "its own");
+        std::fs::write(&own, glb::write(&made_up(VehicleKind::Bus))).unwrap();
+        same_vehicle(&bus(&dir), &plain, "its own");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -3314,6 +3288,6 @@ pub(crate) mod tests {
         }
         assert!(load(&dir).is_ok());
         std::fs::remove_dir_all(&dir).unwrap();
-        assert!(in_use().is_none(), "tests build in code");
+        assert!(in_use().is_none(), "a test installs no models");
     }
 }

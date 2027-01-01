@@ -192,7 +192,7 @@ pub struct DrivenCar {
     paint: Option<[f32; 4]>,
     /// Its cabin is lit as if the roof cast no shadow into it, and has materials of its own.
     unshadowed: bool,
-    /// The rods tied to the rigid axles, as `vehicles::VehicleMesh::tied`: from the body (the
+    /// The rods tied to the rigid axles: from the body (the
     /// model's frame) to the axle (its own), the radius, and which axle.
     rods: Vec<(Vec3, Vec3, f32, usize)>,
     /// The wheels whose springs are not drawn.
@@ -1369,7 +1369,7 @@ mod tests {
     use crate::figure::{self, Dressed};
     use crate::figure_contract::End;
     use crate::glb::{self, axes};
-    use crate::model_export::driven_scene;
+    use crate::model_files::driven_scene;
     use crate::model_extras::{DIAL_DEG, DIAL_VALUES, GATE, SEE_THROUGH};
     use crate::models::{linear, read};
     use crate::models::{tests::a_box, tests::same, Parked, Registry};

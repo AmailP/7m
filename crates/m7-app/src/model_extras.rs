@@ -1,6 +1,6 @@
 //! What a driven car's file says beside its shapes: the custom properties ("extras") of its
 //! nodes and of its glass, and the places without faces that rods are tied to. One table of
-//! their names for the file written (`model_export`) and the file read (`model_car`);
+//! their names for the file written and the file read (`model_car`);
 //! `models/shared/game.py` writes the same from Blender, and `models/README.md` lists them for
 //! whoever makes a car.
 //!
@@ -47,7 +47,7 @@ pub const UNSHADOWED: &str = "m7_unshadowed";
 /// material's own opacity times `FAINTER`.
 pub const SEE_THROUGH: &str = "m7_see_through";
 /// How much fainter the glass is in the see-through body modes, to show the frame: the share
-/// of the dark glass built in code (`GlassTint::DARK`, 0.15 of 0.62, by eye).
+/// of the dark glass that the first cars had (0.15 of 0.62, by eye).
 const FAINTER: f32 = 0.15 / 0.62;
 
 /// On the root: the wheels, by their nodes' names with a space between, whose springs are not

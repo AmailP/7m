@@ -27,7 +27,7 @@ pub(crate) const LANDMARKS: [&str; 1] = ["arco-castle"];
 const PART_TRIANGLES: usize = 3000;
 
 /// The most triangles the parts of a model may have together, seen from near. (Our choice: drawn
-/// twice on `low`, in the picture and in the shadow, they are 12,000, which goes into the 18,575 that
+/// twice on `low`, in the picture and in the shadow, they are 12,000, which goes into the 18,079 that
 /// the parking lot leaves of `bench::BUDGET_TRIS_TARGET`. Four of Arco's castle. No frame rate was
 /// measured for it. A lighter version has fewer than its part, so from far it holds too.)
 const MODEL_TRIANGLES: usize = 6000;

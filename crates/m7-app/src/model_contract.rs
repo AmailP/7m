@@ -1,5 +1,5 @@
-//! The names in a car model's GLB file: one table for the file written (`model_export`) and
-//! the file read (`models`). `docs/developing.md` ("Car models as GLB files") lists them for
+//! The names in a car model's GLB file: one table for whoever
+//! writes a file and for the reader (`models`). `docs/developing.md` ("Car models as GLB files") lists them for
 //! whoever edits the files; a name outside it is refused when a file is read.
 
 use crate::cars::CarKind;
@@ -303,19 +303,6 @@ fn share(digits: &str) -> Option<f32> {
         .ok()
 }
 
-/// The name of a share of the paint: the fewest digits (at least three) whose share `fits`.
-/// None: none does.
-#[cfg(test)]
-pub fn paint_name(near: f32, fits: impl Fn(f32) -> bool) -> Option<String> {
-    if fits(1.0) {
-        return Some(PAINT.into());
-    }
-    (2..=8)
-        .map(|places| format!("{near:.places$}").replacen('.', "", 1))
-        .find(|digits| near < 9.0 && share(digits).is_some_and(&fits))
-        .map(|digits| format!("{PAINT}_{digits}"))
-}
-
 /// A material's name read; the error says what is wrong with it.
 pub fn material(name: &str) -> Result<MaterialIs, String> {
     let unknown = || format!("material \"{name}\" is not in the contract");
@@ -439,25 +426,6 @@ mod tests {
             let e = material(name).unwrap_err();
             assert!(e.contains("is not in the contract"), "{name}: {e}");
         }
-    }
-
-    /// Every share comes back from its name to the bit, in the fewest digits.
-    #[test]
-    fn shares_and_their_names() {
-        for (k, name) in [
-            (1.0, "paint"),
-            (0.7, "paint_070"),
-            (0.55, "paint_055"),
-            (0.925, "paint_0925"),
-            (1.1, "paint_110"),
-            (0.05, "paint_005"),
-            (0.1234567, "paint_01234567"),
-        ] {
-            let got = paint_name(k, |x| x == k).unwrap();
-            assert_eq!(got, name);
-            assert_eq!(material(&got), Ok(MaterialIs::Paint(k)));
-        }
-        assert_eq!(paint_name(0.7, |_| false), None);
     }
 
     #[test]

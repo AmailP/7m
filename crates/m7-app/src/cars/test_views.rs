@@ -81,7 +81,7 @@ impl PieraOptions {
 }
 
 /// The saved options (the defaults for anything missing or unreadable). A paint outside
-/// the city car's period colours (`vehicles::CLASSIC_COLOURS`) is not taken.
+/// the city car's period colours (`vehicle_kinds::CLASSIC_COLOURS`) is not taken.
 pub fn load_options_from(path: &std::path::Path) -> PieraOptions {
     PieraOptions::from_values(&options::load_from(path, CarKind::Piera))
 }

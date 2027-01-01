@@ -2,7 +2,7 @@
 # vehicles' that are only parked too, and the figures' in models/ (compiled into the game).
 #
 # The cars' files are built from their sources by `models/build.sh` (each car's built.txt says
-# from what); cars/bus/bus.glb is the model once built in code (`vehicles/in_code.rs`).
+# from what); cars/bus/bus.glb was once written from code that is gone: the file is its only source.
 # people/ holds the figures in the cars' seats, made in Blender, whose files are their source.
 # A test holds this list to the files. After a build or a new export:
 #

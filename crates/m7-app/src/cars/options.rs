@@ -771,7 +771,7 @@ mod tests {
                         ]),
                     ),
                     ("Tyres", false, fixed(&[("125 R 12 radial", piera_tyres), ("125-12 cross-ply", piera_tyres)])),
-                    ("Paint", true, palette(crate::vehicles::CLASSIC_COLOURS, None)),
+                    ("Paint", true, palette(crate::vehicle_kinds::CLASSIC_COLOURS, None)),
                     (
                         "Sunroof",
                         false,
@@ -835,7 +835,7 @@ mod tests {
         assert_eq!(current(&s.cars[0], row(piera, Role::Tyres)), Some(1));
         assert!(!s.cars[0].kept.changed(piera), "la Piera keeps no parts");
         let was = paint(piera).unwrap();
-        let other = (was + 1) % crate::vehicles::CLASSIC_COLOURS;
+        let other = (was + 1) % crate::vehicle_kinds::CLASSIC_COLOURS;
         assert_eq!(
             choose(&mut s.cars[0], row(piera, Role::Paint), other),
             Ok(true)

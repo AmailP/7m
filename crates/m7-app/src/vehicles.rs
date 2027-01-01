@@ -4,9 +4,6 @@
 //! Each vehicle is two meshes from its model file (`models`), in the frame of `vehicle_kinds`: the painted
 //! body (wheels, lamps, bumpers included) and the dark glass (glossier material), so a parked vehicle
 //! costs two draw calls.
-//!
-//! The tests also have bodies built in code (`in_code`): what the first models were, held by their
-//! hashes, and what a test draws that reads no file.
 
 use crate::layout::ObstacleGrid;
 use crate::meshes::MeshBuilder;
@@ -14,34 +11,12 @@ use crate::vehicle_kinds::{obstacle, VehicleKind};
 use bevy::prelude::*;
 
 #[cfg(test)]
-mod in_code;
-#[cfg(test)]
-pub use in_code::*;
+mod shape_tests;
 
 /// The two meshes of a vehicle, before upload.
 pub struct VehicleMesh {
     pub body: MeshBuilder,
     pub glass: MeshBuilder,
-    /// Whether the four wheels are merged into `body` (`build`) or left out (`build_body`): the tests' models built in code.
-    #[cfg(test)]
-    pub wheels: bool,
-    /// The tests' models built in code: a rigid rear axle (beam and differential) as a part of its
-    /// own, in a frame centred between the rear wheel centres (`build_driven`); None: merged into `body`.
-    #[cfg(test)]
-    pub axle: Option<MeshBuilder>,
-    /// Parts tied between the body and that axle (leaf springs, propeller shaft), drawn
-    /// as rods by the driven car: (end on the body in the model frame, end in the axle's
-    /// frame, radius). Empty unless `axle` is a part of its own.
-    #[cfg(test)]
-    pub tied: Vec<(Vec3, Vec3, f32)>,
-    /// How the glass material is tinted over the glass' own vertex colours when the
-    /// model is driven.
-    #[cfg(test)]
-    pub tint: GlassTint,
-    /// Suspension links of the physics (`m7_physics::Car::links`, by index) that the
-    /// driven car does not draw as rods: ones that stand for no part of the car as drawn.
-    #[cfg(test)]
-    pub hidden_links: &'static [usize],
 }
 
 /// The colour of a driven model's glass material, which multiplies the glass' vertex
@@ -54,14 +29,6 @@ pub struct GlassTint {
 }
 
 impl GlassTint {
-    /// Dark glass: the colour is the model's own (its vertex colours), about two thirds
-    /// opaque. (For the tests alone, with `VehicleMesh::tint`.)
-    #[cfg(test)]
-    pub const DARK: GlassTint = GlassTint {
-        solid: Color::srgba(1.0, 1.0, 1.0, 0.62),
-        see_through: Color::srgba(1.0, 1.0, 1.0, 0.15),
-    };
-
     /// The material's colour in body `mode`.
     pub fn colour(self, mode: crate::car_view::BodyMode) -> Color {
         if mode == crate::car_view::BodyMode::Solid {
@@ -94,39 +61,27 @@ pub(crate) fn new_mesh() -> VehicleMesh {
     VehicleMesh {
         body: MeshBuilder::new(),
         glass: MeshBuilder::new(),
-        #[cfg(test)]
-        wheels: false,
-        #[cfg(test)]
-        axle: None,
-        #[cfg(test)]
-        tied: Vec::new(),
-        #[cfg(test)]
-        tint: GlassTint::DARK,
-        #[cfg(test)]
-        hidden_links: &[],
     }
 }
 
 /// The vehicle from this run's model files. (A kind whose file was refused is left out of the run
 /// and never drawn.)
-#[cfg(not(test))]
 fn assemble(kind: VehicleKind, colour: usize, wheels: bool) -> VehicleMesh {
     let files = crate::models::of_this_run();
     files.vehicle(kind, colour, wheels).unwrap_or_else(new_mesh)
 }
 
 /// The most triangles a parked vehicle of the kind may have: its file's figure, held by
-/// `vehicles_within_budget_and_size`.
+/// `models::Parked` and `model_files`' tests.
 pub(crate) fn budget(kind: VehicleKind) -> usize {
     kind.folder().figures.triangles
 }
 
 /// Where a parked vehicle, wheels included, misses the kind's figures: its size (2 cm), the
 /// ground under it (1 cm) and its middle (2.5 cm along, 5 mm across). The limits are
-/// regression bands, set round the models built in code (`vehicles_within_budget_and_size`):
-/// what those keep to, not a tolerance taken from anywhere. `mirrors_in_body`: the door
-/// mirrors are part of `vm`'s body, as in the models built in code, and are left out of the
-/// width by a height for each kind. (A file's own mirror nodes are not in `vm`, and all of the
+/// regression bands, set round the first models: what those kept to, not a tolerance taken
+/// from anywhere. `mirrors_in_body`: the door mirrors are part of `vm`'s body, and are left
+/// out of the width by a height for each kind. (A file's own mirror nodes are not in `vm`, and all of the
 /// body is its width; a car's full file without them, whose mirrors may be anywhere in its
 /// body, has them left out by their size: `models::without_mirrors`.)
 pub(crate) fn size_faults(
@@ -353,7 +308,7 @@ const RED: [f32; 4] = [0.80, 0.08, 0.06, 1.0];
 const PLATE: [f32; 4] = [0.90, 0.90, 0.86, 1.0];
 const WHITE: [f32; 4] = [0.94, 0.93, 0.89, 1.0];
 
-/// The shared colours by role, as `model_export` names their materials.
+/// The shared colours by role, as a file names their materials.
 pub(crate) const ROLE_COLOURS: [(&str, [f32; 4]); 8] = [
     ("tyre", TYRE),
     ("dark", DARK),
@@ -364,82 +319,3 @@ pub(crate) const ROLE_COLOURS: [(&str, [f32; 4]); 8] = [
     ("plate", PLATE),
     ("white", WHITE),
 ];
-
-#[cfg(test)]
-pub(crate) fn shade(c: [f32; 4], k: f32) -> [f32; 4] {
-    [c[0] * k, c[1] * k, c[2] * k, c[3]]
-}
-
-#[cfg(test)]
-/// Smooth (area-weighted, welded by position) normals over the triangles in `range` of `b`:
-/// each corner takes the mean of the faces round it that are within `crease_deg` of its
-/// own face, so real creases stay sharp and the rest shades as one soft surface.
-pub(crate) fn smooth_normals(b: &mut MeshBuilder, range: std::ops::Range<usize>, crease_deg: f32) {
-    smooth_normals_grouped(b, range, crease_deg, &|_| Some(0));
-}
-
-#[cfg(test)]
-/// [`smooth_normals`] with the triangles sorted into groups by their corners: a corner
-/// takes only faces of its own group, and a triangle with no group (`None`) keeps its
-/// flat normal and lends it to none (a lip under a panel that must shade clean to its
-/// edge).
-fn smooth_normals_grouped(
-    b: &mut MeshBuilder,
-    range: std::ops::Range<usize>,
-    crease_deg: f32,
-    group: &dyn Fn([Vec3; 3]) -> Option<u8>,
-) {
-    use std::collections::HashMap;
-    let key = |p: [f32; 3]| {
-        (
-            (p[0] * 2e3).round() as i32,
-            (p[1] * 2e3).round() as i32,
-            (p[2] * 2e3).round() as i32,
-        )
-    };
-    let tris: Vec<usize> = range.step_by(3).collect();
-    let face: Vec<Vec3> = tris
-        .iter()
-        .map(|&t| {
-            let [a, bb, c] = [b.pos[t], b.pos[t + 1], b.pos[t + 2]].map(Vec3::from);
-            let n = (bb - a).cross(c - a);
-            // Area-weighted, oriented as stored.
-            if n.dot(Vec3::from(b.nor[t])) < 0.0 {
-                -n
-            } else {
-                n
-            }
-        })
-        .collect();
-    let groups: Vec<Option<u8>> = tris
-        .iter()
-        .map(|&t| group([b.pos[t], b.pos[t + 1], b.pos[t + 2]].map(Vec3::from)))
-        .collect();
-    let mut at: HashMap<(i32, i32, i32), Vec<usize>> = HashMap::new();
-    for (f, &t) in tris.iter().enumerate() {
-        if groups[f].is_none() {
-            continue;
-        }
-        for k in 0..3 {
-            at.entry(key(b.pos[t + k])).or_default().push(f);
-        }
-    }
-    let cos_max = crease_deg.to_radians().cos();
-    for (f, &t) in tris.iter().enumerate() {
-        if groups[f].is_none() {
-            continue;
-        }
-        let own = face[f].normalize_or_zero();
-        for k in 0..3 {
-            let mut n = Vec3::ZERO;
-            for &g in &at[&key(b.pos[t + k])] {
-                if groups[g] == groups[f] && face[g].normalize_or_zero().dot(own) >= cos_max {
-                    n += face[g];
-                }
-            }
-            if let Some(n) = n.try_normalize() {
-                b.nor[t + k] = n.into();
-            }
-        }
-    }
-}
