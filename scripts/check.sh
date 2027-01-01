@@ -86,6 +86,9 @@ begin test cargo test --release --workspace --no-fail-fast
 finish test $!
 finish web $web
 
+# (What the test that counts the physics' work could not do, which a passing step would keep to itself.)
+grep -o "step counts: .*" "$logs/test.log"
+
 begin selftest selftest
 finish selftest $!
 

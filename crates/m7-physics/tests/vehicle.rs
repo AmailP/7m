@@ -270,22 +270,6 @@ fn flex_changes_diagonal_load_transfer() {
     assert!((rigid - flex).abs() > 20.0, "flex makes no measurable difference: {rigid} vs {flex}");
 }
 
-#[test]
-fn performance_well_above_real_time() {
-    let mut car = car();
-    let c = Controls { throttle: 0.6, steer: 0.2, ..Default::default() };
-    // (20 s timed when the throughput is asserted, 2 s otherwise.)
-    let n = if std::env::var_os("M7_PERF_ASSERT").is_some() { 20_000 } else { 2_000 };
-    let t0 = std::time::Instant::now();
-    for _ in 0..n {
-        car.step(DT, &c);
-    }
-    let sps = n as f64 / t0.elapsed().as_secs_f64();
-    println!("{sps:.0} steps/s");
-    // (A timing: asserted only with M7_PERF_ASSERT set, on an idle machine.)
-    assert!(std::env::var_os("M7_PERF_ASSERT").is_none() || sps > 5_000.0, "only {sps} steps/s");
-}
-
 // ---- Throttle balance regressions ------------------------------------------------------
 
 /// Body sideslip at the chassis origin [deg].

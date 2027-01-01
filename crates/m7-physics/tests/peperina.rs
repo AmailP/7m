@@ -1,7 +1,7 @@
 //! The cup hatchback (`assets/cars/peperina/car.ron`, the race car) and its road trim
 //! (`data/peperina-road.ron`, the car as sold): rest state, hardware, the engines,
 //! performance against published road-car figures, the race car's performance and
-//! handling, the twist-beam rear axle's kinematics and energy, and the step cost. Every
+//! handling, the twist-beam rear axle's kinematics and energy. Every
 //! test prints its numbers (`-- --nocapture`); the tolerances are stated at each check.
 //!
 //! Published figures for the road car (see the files' heads for their sources and how
@@ -1563,28 +1563,6 @@ fn energy_is_conserved_with_the_twist_beam() {
     println!("with strut friction: {start:.3} J -> {end:.3} J (highest {:+.4} J above the start)", top - start);
     assert!(top - start <= err + 1e-3);
     assert!(end < start);
-}
-
-#[test]
-fn step_cost_against_the_other_cars() {
-    let of = |key: &str| Car::new(CarFile::of_the_repository(key).params());
-    let run = |mut car: Car| {
-        let c = Controls { throttle: 0.6, steer: 0.2, ..Default::default() };
-        // (20 s timed, and checked for faults, when the cost is asserted; 2 s otherwise.)
-        let n = if std::env::var_os("M7_PERF_ASSERT").is_some() { 20_000 } else { 2_000 };
-        let t0 = std::time::Instant::now();
-        for _ in 0..n {
-            car.step(DT, &c);
-        }
-        assert_eq!(car.fault(), None);
-        t0.elapsed().as_secs_f64() / n as f64 * 1e6
-    };
-    let scheggia = run(of("scheggia"));
-    let camoscio = run(of("camoscio"));
-    let piera = run(of("piera"));
-    let this = run(cup());
-    println!("step cost: la Scheggia {scheggia:.1} µs, il Camoscio {camoscio:.1} µs, la Piera {piera:.1} µs, la Peperina {this:.1} µs; 1 kHz real time needs < 1000 µs");
-    assert!(std::env::var_os("M7_PERF_ASSERT").is_none() || this < 200.0);
 }
 
 #[test]

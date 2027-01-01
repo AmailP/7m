@@ -1,6 +1,6 @@
 //! La Tozza, the short, wide hatchback with her engine behind the seats (`assets/cars/tozza/car.ron`): masses and rest state, the
-//! file's worked-out figures, steering, performance beside its published figures, engines and tyres, braking, handling, energy,
-//! step cost. Every test prints its numbers (`-- --nocapture`). The sources are at the head of the car's file.
+//! file's worked-out figures, steering, performance beside its published figures, engines and tyres, braking, handling, energy.
+//! Every test prints its numbers (`-- --nocapture`). The sources are at the head of the car's file.
 //!
 //! What only a run can tell is held to a band of the list below. A band is a regression band around what the model gives, with the
 //! published figure beside it: a miss stays a miss, and neither the band nor the car's file is moved to hide it.
@@ -967,35 +967,6 @@ fn energy_is_conserved() {
     );
     assert!(apart > 0.005, "the front bar never worked: {apart}");
     assert!(hi - e0 < 1e-4 * swing, "energy gained: {}", hi - e0);
-}
-
-#[test]
-fn step_cost_against_scheggia() {
-    let run = |mut car: Car| {
-        let n = if std::env::var_os("M7_PERF_ASSERT").is_some() {
-            20_000
-        } else {
-            2_000
-        };
-        let t0 = std::time::Instant::now();
-        for _ in 0..n {
-            car.step(
-                DT,
-                &Controls {
-                    throttle: 0.6,
-                    steer: 0.2,
-                    ..Default::default()
-                },
-            );
-        }
-        assert_eq!(car.fault(), None);
-        t0.elapsed().as_secs_f64() / n as f64 * 1e6
-    };
-    let roadster = run(Car::new(CarFile::of_the_repository("scheggia").params()));
-    let out = run(car());
-    println!("step cost: la Scheggia {roadster:.1} us, la Tozza {out:.1} us; 1 kHz real time needs < 1000 us");
-    // (A timing: asserted only with M7_PERF_ASSERT set, on an idle machine. The bound is la Gipippa's.)
-    assert!(std::env::var_os("M7_PERF_ASSERT").is_none() || out < 200.0);
 }
 
 #[test]

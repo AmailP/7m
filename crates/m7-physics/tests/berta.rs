@@ -2,7 +2,7 @@
 //! engine, the twin-trailing-arm front's and the swing-axle rear's kinematic curves
 //! against their geometry, the hub gears' lift under power, performance and climbing
 //! against the published figures, braking, handling (constant radius, the rear's
-//! jacking, lift-off, trail braking), energy and the step cost. Every test prints its
+//! jacking, lift-off, trail braking) and energy. Every test prints its
 //! numbers (`-- --nocapture`); the bands are stated at each check, with the period figure
 //! beside them where one was found, and set before the first run from the period figure
 //! or a hand calculation. A result outside its period figure is printed as a MISS.
@@ -1658,34 +1658,6 @@ fn energy_is_conserved_with_the_torsion_springs() {
             );
         }
     }
-}
-
-#[test]
-fn step_cost_against_the_other_cars() {
-    let run = |mut car: Car| {
-        let c = Controls {
-            throttle: 0.6,
-            steer: 0.2,
-            ..Default::default()
-        };
-        // (20 s timed, and checked for faults, when the cost is asserted; 2 s otherwise.)
-        let n = if std::env::var_os("M7_PERF_ASSERT").is_some() { 20_000 } else { 2_000 };
-        let t0 = std::time::Instant::now();
-        for _ in 0..n {
-            car.step(DT, &c);
-        }
-        assert_eq!(car.fault(), None);
-        t0.elapsed().as_secs_f64() / n as f64 * 1e6
-    };
-    let of = |key: &str| Car::new(CarFile::of_the_repository(key).params());
-    let scheggia = run(of("scheggia"));
-    let camoscio = run(of("camoscio"));
-    let piera = run(of("piera"));
-    let peperina = run(of("peperina"));
-    let paciosa = run(of("paciosa"));
-    let this = run(car());
-    println!("step cost: la Scheggia {scheggia:.1} µs, il Camoscio {camoscio:.1} µs, la Piera {piera:.1} µs, la Peperina {peperina:.1} µs, la Paciosa {paciosa:.1} µs, berta {this:.1} µs; 1 kHz real time needs < 1000 µs");
-    assert!(std::env::var_os("M7_PERF_ASSERT").is_none() || this < 200.0);
 }
 
 #[test]

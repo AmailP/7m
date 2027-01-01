@@ -1,6 +1,6 @@
 //! La Briciola, the smallest car (`assets/cars/briciola/car.ron`): masses and rest state, the rubber cones against their published
 //! loads, the arms' curves, the file's worked-out figures, steering, performance beside its published figures, engines and tyres,
-//! braking, handling, energy, step cost. Every test prints its numbers (`-- --nocapture`). The sources are at the head of the car's
+//! braking, handling, energy. Every test prints its numbers (`-- --nocapture`). The sources are at the head of the car's
 //! file.
 //!
 //! What only a run can tell is held to a band of the list below. A band is a regression band around what the model gives, with the
@@ -642,24 +642,6 @@ fn energy_is_conserved() {
     assert_eq!(car.fault(), None);
     println!("{e0:.1} J, range {:.4} J, stored up to {swing:.1} J; rear wheels up to {:.1} mm apart", hi - lo, 1e3 * apart);
     assert!(hi - lo < 1e-4 * swing, "energy gained or lost: {}", hi - lo);
-}
-
-#[test]
-fn step_cost_against_scheggia() {
-    let run = |mut car: Car| {
-        let n = if std::env::var_os("M7_PERF_ASSERT").is_some() { 20_000 } else { 2_000 };
-        let t0 = std::time::Instant::now();
-        for _ in 0..n {
-            car.step(DT, &Controls { throttle: 0.6, steer: 0.2, ..Default::default() });
-        }
-        assert_eq!(car.fault(), None);
-        t0.elapsed().as_secs_f64() / n as f64 * 1e6
-    };
-    let roadster = run(Car::new(CarFile::of_the_repository("scheggia").params()));
-    let out = run(car());
-    println!("step cost: la Scheggia {roadster:.1} us, la Briciola {out:.1} us; 1 kHz real time needs < 1000 us");
-    // (A timing: asserted only with M7_PERF_ASSERT set, on an idle machine. The bound is la Gipippa's.)
-    assert!(std::env::var_os("M7_PERF_ASSERT").is_none() || out < 200.0);
 }
 
 #[test]
