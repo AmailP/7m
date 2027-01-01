@@ -12,7 +12,8 @@
 //! again for each place (`car_view::update_arms`).
 
 use crate::figure_contract::{self as contract, Bend, End, Range, Reference, Side, CONTRACT};
-use crate::models::{self, linear, Material, ModelError, ModelFile, Node, Painted, Triangles};
+use crate::model_read::{linear, Material, ModelError, ModelFile, Node, Triangles};
+use crate::models::Painted;
 use bevy::prelude::*;
 use serde_json::Value;
 use std::collections::BTreeSet;
@@ -881,7 +882,7 @@ impl Figure {
 
 /// The figure in the file `bytes` (named `file` in messages), and what to print of it.
 pub fn read(file: &str, bytes: &[u8]) -> Result<(Figure, String), ModelError> {
-    Figure::new(&models::read(file, bytes, &contract::file())?)
+    Figure::new(&crate::model_read::read(file, bytes, &contract::file())?)
 }
 
 // ---- Where the files are ---------------------------------------------------------------------
@@ -891,14 +892,14 @@ pub fn read(file: &str, bytes: &[u8]) -> Result<(Figure, String), ModelError> {
 #[cfg(not(target_arch = "wasm32"))]
 pub fn files(models: &Path) -> Result<Vec<PathBuf>, String> {
     let dir = models.join(contract::FOLDER);
-    let names = models::glb_names(&dir)?;
+    let names = crate::models::glb_names(&dir)?;
     Ok(names.iter().map(|n| dir.join(n)).collect())
 }
 
 /// Those compiled into the game, in name order, read.
 #[cfg(test)]
 pub(crate) fn in_the_game() -> impl Iterator<Item = (String, &'static [u8])> {
-    let name = |n: &str| format!("{}/{}/{n}", models::BUILT_IN, contract::FOLDER);
+    let name = |n: &str| format!("{}/{}/{n}", crate::models::BUILT_IN, contract::FOLDER);
     (crate::model_files::PEOPLE.into_iter()).map(move |(n, b)| (name(n), b))
 }
 

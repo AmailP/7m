@@ -1483,7 +1483,7 @@ has none. How the game's own files are held to their seats is
 **Attachments** are what is fixed on the body and gives way before the body touches anything,
 and what a trim adds on its surface (`trim_`: added lamps, a stripe).
 Each is a node of its own, on driven cars and parked kinds alike
-(`model_contract::ATTACHMENTS`), so that code that needs the body alone, its size first, has
+(`model_names::ATTACHMENTS`), so that code that needs the body alone, its size first, has
 it without them:
 
 - Any of them may be on any model, none is needed, and each may come in pieces
@@ -1634,7 +1634,8 @@ a tried model with the same `--models`. `--selftest` reads the game's own model 
 start does (its `models:` line, near the end), and drives with their outlines, whatever `--models`
 or `M7_MODELS` says; a package whose files are refused fails it. The
 colliders and the wheels' places come from the kind's figures (`vehicle_kinds::spec`), not from the file.
-The code is `crates/m7-app/src/models.rs`; the names are `model_contract.rs`'s.
+The code is in `crates/m7-app/src/`: `model_read.rs` reads a file, `models.rs` makes the cars of it, and the
+names are `model_contract.rs`'s and `model_names.rs`'s.
 
 The files are read once at the start, a line each with the triangles and the time taken. A
 `.glb` in `DIR/parked` that is not a kind's name (`salon.glb`, `Paciosa.glb`) or in

@@ -15,7 +15,7 @@ use crate::dusk::Dusk;
 use crate::lamp_file::{lamps, light, says, Cone, Head, Says, Table, LIGHTS, WIDEST};
 use crate::lamp_supply::{Bulb, Fed, Filament, Supply, Turning};
 use crate::lamp_switches::{Flash, Side, Switches};
-use crate::models::{Material, ModelFile, Node, Pieces};
+use crate::model_read::{Material, ModelFile, Node, Pieces};
 use crate::SimRes;
 use bevy::prelude::*;
 use bevy::render::renderer::RenderAdapterInfo;
@@ -761,7 +761,7 @@ mod tests {
     /// A car's file of the game's, as read.
     fn file(kind: crate::cars::CarKind) -> ModelFile {
         let contract = crate::model_contract::driven(kind);
-        crate::models::read("test", crate::model_files::car(kind), &contract).unwrap()
+        crate::model_read::read("test", crate::model_files::car(kind), &contract).unwrap()
     }
 
     /// Every car's own file says how its lamps shine, each lamp stands at its glass, and it has

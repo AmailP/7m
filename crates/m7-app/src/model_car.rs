@@ -33,7 +33,8 @@ use crate::meshes::MeshBuilder;
 use crate::model_contract::{self as contract, MaterialIs, WHEELS};
 use crate::model_extras::{self as extras, Glass};
 use crate::model_outline::{self, Tyre};
-use crate::models::{srgb, ModelError, ModelFile, Painted, Pieces, Triangles, WHEEL_OFF};
+use crate::model_read::{srgb, ModelError, ModelFile, Pieces, Triangles};
+use crate::models::{Painted, WHEEL_OFF};
 use crate::opening_roof::{between, eased, Opens, When};
 use crate::sim_car::SimCar;
 use bevy::light::NotShadowReceiver;
@@ -47,7 +48,7 @@ pub const STAYS_CODE: &str = "driven cars from files: code draws the suspension 
 // ---- The parts of a file ---------------------------------------------------------------------
 
 /// What a node is, by its name (`model_contract::driven`). What stands on the body
-/// (`model_contract::ATTACHMENTS`) is of the body.
+/// (`model_names::ATTACHMENTS`) is of the body.
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Is {
     Body,
@@ -319,7 +320,7 @@ const MOVED: f32 = 1e-4;
 /// only the faces that the driver's eye (`eye`, in the model's frame) is behind are kept: the
 /// eye is inside of every window. (So `glass` holds windows only: `model_contract`.) A sheet is
 /// taken as it is. And how many were left out.
-fn panes(n: &crate::models::Node, eye: Vec3) -> (Triangles, usize) {
+fn panes(n: &crate::model_read::Node, eye: Vec3) -> (Triangles, usize) {
     let place = |i: usize| n.at.transform_point(n.mesh.pos[i].into());
     let closed = Pieces::of(&n.mesh.pos).closed();
     let inner = |t: usize| {
@@ -332,7 +333,7 @@ fn panes(n: &crate::models::Node, eye: Vec3) -> (Triangles, usize) {
 }
 
 /// A node's own frame in the frame `rest` that the physics moves.
-fn own_frame(n: &crate::models::Node, rest: Transform, offset: Vec3) -> Transform {
+fn own_frame(n: &crate::model_read::Node, rest: Transform, offset: Vec3) -> Transform {
     let back = rest.rotation.inverse();
     let mut own = Transform {
         translation: back * (n.at.translation + offset - rest.translation),
@@ -347,15 +348,15 @@ fn own_frame(n: &crate::models::Node, rest: Transform, offset: Vec3) -> Transfor
 }
 
 /// A node's mesh in the frame `rest` that the physics moves.
-fn carried(f: &ModelFile, n: &crate::models::Node, rest: Transform, offset: Vec3) -> Painted {
+fn carried(f: &ModelFile, n: &crate::model_read::Node, rest: Transform, offset: Vec3) -> Painted {
     Painted::new(&n.mesh, &f.materials, own_frame(n, rest, offset))
 }
 
 /// What is wrong with a node's faces: only the glass is glass, and only it is see-through
 /// (anything else is drawn opaque).
 pub(crate) fn faces_off(
-    n: &crate::models::Node,
-    materials: &[crate::models::Material],
+    n: &crate::model_read::Node,
+    materials: &[crate::model_read::Material],
 ) -> Vec<String> {
     let name = &n.name;
     let glass = what_is(name) == Some(Is::Glass);
@@ -382,7 +383,7 @@ pub(crate) fn faces_off(
 
 /// A text among a node's extras. None: it has none of that name, or it is no text, which is
 /// noted.
-fn text(n: &crate::models::Node, key: &str, bad: &mut Vec<String>) -> Option<String> {
+fn text(n: &crate::model_read::Node, key: &str, bad: &mut Vec<String>) -> Option<String> {
     let v = n.extras.as_ref()?.get(key)?;
     let text = v.as_str().map(String::from);
     if text.is_none() {
@@ -529,7 +530,7 @@ impl DrivenCar {
         });
 
         let mut parts: Vec<Part> = Vec::new();
-        let mut attached: Vec<(&crate::models::Node, f32)> = Vec::new();
+        let mut attached: Vec<(&crate::model_read::Node, f32)> = Vec::new();
         let mut said = Vec::new();
         let mut triangles = 0;
         let mut inner = 0;
@@ -768,7 +769,7 @@ impl DrivenCar {
                 own.map(|m| srgb(m.colour))
             }
         };
-        let body = |n: &crate::models::Node| what_is(&n.name) == Some(Is::Body);
+        let body = |n: &crate::model_read::Node| what_is(&n.name) == Some(Is::Body);
         let lamps_lit = crate::lamps::CarLamps::of(f, body).map_err(|e| bad.extend(e));
         let (Ok(unshadowed), Ok(springs_hidden), Ok(links), Ok(opens), Ok(glass), Ok(lamps_lit), true) =
             (unshadowed, springs_hidden, links, opens, glass, lamps_lit, bad.is_empty())
@@ -998,7 +999,7 @@ fn contact_said(f: &ModelFile, s: &CarShape) -> Vec<String> {
 /// put down. (Blender may drop the marks, and nothing here needs them.)
 fn hidden_said(f: &ModelFile) -> Vec<String> {
     let mut said = Vec::new();
-    let hidden = |n: &crate::models::Node| {
+    let hidden = |n: &crate::model_read::Node| {
         let e = n.extras.as_ref()?;
         e.get("m7_hidden")?.as_bool()
     };
@@ -1371,7 +1372,7 @@ mod tests {
     use crate::glb::{self, axes};
     use crate::model_files::driven_scene;
     use crate::model_extras::{DIAL_DEG, DIAL_VALUES, GATE, SEE_THROUGH};
-    use crate::models::{linear, read};
+    use crate::model_read::{linear, read};
     use crate::models::{tests::a_box, tests::same, Parked, Registry};
     use crate::rewind::ch;
     use crate::sim::Sim;

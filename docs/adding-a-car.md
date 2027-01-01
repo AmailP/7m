@@ -77,8 +77,8 @@ those cars' tests, first and follow them; "A car's folder" in `docs/developing.m
    - `car_view.rs`: only when the car has a part that moves in a way the others lack: a marker
      component and the system that moves it. The needles, the steering wheel, the lever, the
      shift lamps and the rods tied to the axle are there, each moved by what its node says.
-   - The nodes its model must have: `model: (needs: ...)`. A part of a new name: in `model_contract.rs`, in
-     `what_is` of `model_car.rs` and in the node table of `docs/developing.md` ("Car models as GLB
+   - The nodes its model must have: `model: (needs: ...)`. A part of a new name: in `PARTS` of `model_names.rs`,
+     in `what_is` of `model_car.rs` and in the node table of `docs/developing.md` ("Car models as GLB
      files"); what its node says beside its shape: in `model_extras.rs` and `models/README.md`.
    - `rewind.rs`: `NLINK` if it draws more suspension links than the cars before it.
    - `incidents.rs`: the comment listing the cars whose contact it has been checked on.

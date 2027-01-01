@@ -231,7 +231,7 @@ The core and the bricks in memory are to name nothing above them: nothing that d
 listens, nor the engine. They still do in places, the engine's log, clock and key names among
 them. `crates/m7-app/tests/module_directions.ron` says which modules these are and lists what they
 still name above them; a test (`module_directions.rs`) reads the code, fails on a new name and says what to
-do about it. The list only gets shorter.
+do about it. The list gets shorter; a name may take the place of another that hid it.
 
 ```mermaid
 flowchart TB
@@ -258,7 +258,7 @@ flowchart TB
         auto["autodrive<br/>the scripted driver:<br/>one per drive"]
         replayed["replay · rewind<br/>the recording, the cursor in it<br/>and the car it shows"]
         places["layout · training · circuit<br/>landing (where a car is put down<br/>in the world)<br/>test_yard · field (a place's ground<br/>as one height field)<br/>lot_record (the lot and its places<br/>as one record, read by layout)<br/>lot_brick (a brick's exact ground<br/>and fixed obstacles: the lot at sea)<br/>courses · road_course · laps · results<br/>(timed runs, best times, a visit's laps)<br/>challenge_file (a challenge read from<br/>assets/challenges, put on the scene's roads<br/>or on the lot's ground)<br/>challenge_list (every challenge's start box<br/>and flag, drawn before it is accepted;<br/>read by the globe and the records pane)"]
-        cars["car_files · cars: the folders found<br/>vehicle_kinds · parking (which vehicles<br/>stand parked, and where)<br/>lamp_switches (a car's lamp switches<br/>and its turn signal's stalk)<br/>tuning registry · setups (which a car has,<br/>read and applied) · scene"]
+        cars["car_files · cars: the folders found<br/>vehicle_kinds · parking (which vehicles<br/>stand parked, and where)<br/>lamp_switches (a car's lamp switches<br/>and its turn signal's stalk)<br/>tuning registry · setups (which a car has,<br/>read and applied) · scene<br/>glb · model_read · model_names (a model's<br/>file read into plain nodes and triangles)"]
     end
 
     subgraph views["Views (Bevy plugins, egui)"]
@@ -266,7 +266,7 @@ flowchart TB
         v1["world · road_view · scenery_view<br/>rails_view (guard rails as bent)<br/>pushed_view (parked cars moved)<br/>structures_view · junction_view<br/>training/circuit/yard/course views · sky<br/>dusk (the night over the day's light)<br/>engine_fixes (three faults of the engine's<br/>drawing, mended from outside)"]
         v3["stream: 256 m chunks on<br/>worker threads, far field<br/>place (a chunk cut in bricks,<br/>near and mid detail)<br/>brick_pictures (a region's pictures,<br/>near and from far)<br/>choice · sight (what each view shows<br/>and what casts in it)<br/>origin · view_place · meshes"]
         v4["car_view · vehicles · parking_view<br/>lamps (the cars' lights, said by the<br/>model files; assets/beams, lamps.json)<br/>lamp_supply (what feeds them: the engine<br/>is read, nothing goes back to it)<br/>opening_roof (moves the roof that a model<br/>file has, and its daylight)"]
-        v6["glb · models<br/>model_contract · model_car<br/>model_extras (what a file says<br/>beside its shapes)<br/>(car models as GLB files, written<br/>by --export-models, read by --models)<br/>model_files (the cars' from their<br/>folders; people, compiled in)<br/>overrides · tree_models (the trees' models<br/>of a set of bricks)<br/>area_look (the ground's colours by<br/>area, of the same files)<br/>region_trees (which trees grow where,<br/>of the same files, for the join)<br/>region_ground (which ground is of what<br/>kind, of the same files, for the join)<br/>figure · figure_contract<br/>(the people in the cars: read,<br/>checked and seated)<br/>landmark_models · placed (a landmark's<br/>parts at their places)"]
+        v6["models<br/>model_contract · model_car<br/>model_extras (what a file says<br/>beside its shapes)<br/>(car models as GLB files, written<br/>by --export-models, read by --models)<br/>model_files (the cars' from their<br/>folders; people, compiled in)<br/>overrides · tree_models (the trees' models<br/>of a set of bricks)<br/>area_look (the ground's colours by<br/>area, of the same files)<br/>region_trees (which trees grow where,<br/>of the same files, for the join)<br/>region_ground (which ground is of what<br/>kind, of the same files, for the join)<br/>figure · figure_contract<br/>(the people in the cars: read,<br/>checked and seated)<br/>landmark_models · placed (a landmark's<br/>parts at their places)"]
         v5["course_map (its camera, course and notes)<br/>hud · toasts (messages for a few seconds)<br/>instruments · dash · minimap · help<br/>drawer (gamepad_page) · effects<br/>camera · views<br/>course_run · run_hud · name_prompt<br/>ghost (the best run, recorded and raced)<br/>start_arrow (the run HUD, its start<br/>and the way to it)<br/>try_card (the Try this card,<br/>on qr::card_frame)<br/>records_pane · road_board<br/>(the challenges and their halls of fame)<br/>esc (one Esc stack, the quit card,<br/>a card's own pause)"]
     end
 
@@ -437,7 +437,7 @@ Points that hold the design together:
   writes the game's own files, byte for byte, for Blender (`model_files`). `glb` holds the one
   step between the game's axes and glTF's (`glb::axes`). The names are a contract with whoever edits the files, listed in
   [developing.md](developing.md#car-models-as-glb-files); `model_contract` is the one table of
-  them.
+  them, over the words any model shares (`model_names`), and `model_read` reads a file by it.
 - **Every run draws the cars from their files.** `models` reads the game's own files once
   at the start (and a folder's over them, `--models DIR` or `M7_MODELS`, to try a model),
   checks each against the contract and the kind's `VehicleSpec`, and keeps them for the run;
@@ -464,7 +464,7 @@ Points that hold the design together:
   into tracked GLBs under `assets/overrides/ours/models/`, which is no part of `model_files`' library: they
   reach the game with a set of bricks.
 - **A kind of tree is drawn from the model its set has.** `overrides` reads `models/<kind>.glb` of a set's
-  `overrides/` through `tree_models` and the shared `models::read`, once for each set, and names what does not
+  `overrides/` through `tree_models` and the shared `model_read::read`, once for each set, and names what does not
   read in the log. A brick's picture holds a tree as a record; where the records are drawn
   (`world_view::whole_read`, `cut_read`) the set's models are in force for that thread
   (`road_view::with_overrides`), and `road_view::tree` takes the model of the tree's kind or, without one, builds the
@@ -497,7 +497,7 @@ Points that hold the design together:
 - **What stands in a place is read by the brick that needs it.** `m7-scene`'s `placed` reads a place's
   file (RON: a landmark's parts and where each stands, listed trees, ground kept from far) and the
   sheet of heights it names (JSON), with every fault named. `landmark_models` reads a landmark's
-  model through the shared `models::read` into parts, the lighter version of each for far away
+  model through the shared `model_read::read` into parts, the lighter version of each for far away
   and the upright shapes a car hits, any landmark by what its file is. The game's `placed` stands a part in a region's frame, with true
   north read off a meridian there, and gives its triangles, with their normals and which are seen from
   both sides, and its obstacles: the sides of its shapes that are the part's outside, as
@@ -534,7 +534,7 @@ Points that hold the design together:
   (`car_view::hide_heads`), view by view.
 - **What stands on a body is apart from it.** Mirrors, wipers, aerials, tailpipes, racks, a
   roll-over hoop and what a trim adds (`trim_`) are nodes of their own
-  (`model_contract::ATTACHMENTS`), each apart in the file. The
+  (`model_names::ATTACHMENTS`), each apart in the file. The
   readers join them to the body to draw it and leave what gives way out of its size; a
   trim's parts are measured with it.
 - **So can a driven car.** `DIR/cars/CAR.glb` is read and checked at the same time, against

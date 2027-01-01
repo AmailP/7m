@@ -1,7 +1,7 @@
 //! The simulation and the bricks in memory stand below the rest of the game: they name nothing that
 //! draws, shows or listens, nor the engine. This test reads the code of the modules under `below` in
 //! `module_directions.ron` and compares what they name above them with the list `still_named` there,
-//! which only gets shorter. Comments and tests may name what they like.
+//! which gets shorter. Comments and tests may name what they like.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -208,7 +208,7 @@ fn the_simulation_names_nothing_above_it() {
                 - Its module is new or has a new name, and is part of the simulation: write it under `below` in\n  \
                   crates/m7-app/tests/module_directions.ron.\n\
                 - It is an old one under a new name: change the name under `still_named` in the same file.\n\
-                The list `still_named` there is what is left from before; it only gets shorter.\n";
+                The list `still_named` there is what is left from before; it gets shorter.\n";
     }
     if !gone.is_empty() {
         say += "\nWell done: the simulation names these no more. Take them off `still_named` in\n\
