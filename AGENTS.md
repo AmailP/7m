@@ -153,6 +153,10 @@ M7_WORLD=<bricks> VILLAGE_NEAR=<place> scripts/check.sh    # the street drives t
   - `alone`: a timing (`--bench`, `M7_PERF_ASSERT=1`, a comparison of build times). It has
     the machine to itself, so it is for timings only, one command at a time.
   - `scripts/slot.py status` says what runs and what waits.
+- **Suggested: the compiler cache kache**, when you work in more than one checkout: cargo then takes from it
+  what another checkout has compiled, and the commands stay as they are. Nothing needs it. It is installed and
+  switched on in the user's own cargo settings, so ask them first
+  ([`docs/developing.md`](docs/developing.md), "A compiler cache").
 - **Targeted tests of `m7-app` run with `--profile quick`** (`Cargo.toml`): it compiles again
   only what an edit reaches. It builds nothing into `target/release`, so the game there stays
   as it was last built. Use it also where the docs show such a test with `--release`,

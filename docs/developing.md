@@ -964,6 +964,38 @@ all checkouts of one user (`~/.cache/7m-slots`, or `M7_SLOTS`); a killed run giv
 slot back by itself, and stopping the script stops all that its command started.
 `tools/test-slot.py` tests both scripts without building anything.
 
+**A compiler cache, if you like.** With several checkouts on one machine the same crates are compiled
+again in each. [kache](https://github.com/kunobi-ninja/kache) (Apache-2.0; macOS, Linux and Windows)
+keeps what was compiled and hands it to the next checkout. Nothing here needs it. Install it
+(Rust 1.95 or later):
+
+```sh
+cargo install kache --locked
+```
+
+and switch it on in your own cargo settings, `~/.cargo/config.toml` (not in the repository's folder: a
+build there would then fail for whoever does not have it):
+
+```toml
+[build]
+rustc-wrapper = "kache"
+```
+
+All cargo commands stay as they are, and each checkout keeps its own `target` folder. `kache stats` says
+what it saved and how much disk it holds. The cache stays on your machine and needs no account; a shared one
+exists only if you set it up.
+
+By default kache keeps the cache to about 5 % of the disk (5 GiB at least, 100 GiB at most), and over that while
+`target` folders still share its files; `kache config set --global cache.local_max_size 20GiB` sets another limit.
+kache also tidies the `target` folders it has built in: what no build has used for 30 days goes, and what belongs to
+dependency versions no longer in `Cargo.lock`. Copy out a test program you want to keep.
+
+- `RUSTC_WRAPPER= ` in front of a command builds without it, for a release package and for a build time. What is
+  already in the `target` folder is used again, so start from an empty one: `--target-dir` with a new
+  folder each time (before the `--` of a `cargo test`), or for a package delete the folder it builds in first.
+- If its background process is cut off during a compile, the build stops with "daemon compilation did not
+  complete". Start the same command again.
+
 A car takes a fifth to a third of a second to build, more than many a test's drive. The game's tests therefore build
 each car once in a run and drive copies of it: `sim_car::built(params)`, which `Sim` uses too. A copy is the car as
 built, to the last bit, and `sim_car::tests::a_copy_is_the_car_as_built` holds that for every car. A test that is about
