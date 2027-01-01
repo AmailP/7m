@@ -446,8 +446,7 @@ Known:
 
 **Getting the data.** A clone has `data/busa/window.json`, the lake outlines
 (`osm_water.json`) and the Overpass queries, `data/busa/*.overpassql`. `tools/fetch-data.sh` fetches the old square, with the two queries `osm.overpassql` and
-`osm_extra.overpassql`; what came on 1 January 2027 is fetched with the bakers' other files, by `scripts/fetch-sources.sh`, once it is in the
-project's store (not yet on that day):
+`osm_extra.overpassql`; what came on 1 January 2027 is fetched with the bakers' other files, by `scripts/fetch-sources.sh`:
 
 ```sh
 tools/fetch-data.sh --dry-run busa   # what is missing, from where, how big (no network)

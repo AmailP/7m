@@ -239,7 +239,7 @@ Workspace:
 - `crates/m7-open`: the CC Baker, from open elevation data and outlines of houses to the folder `open/`:
   `cargo run --release -p m7-open -- OUT_DIR OPEN_SOURCES packaging/inputs/open.txt packaging/inputs/open-sources.ron packaging/inputs/open-rules.ron [BRICK...]`.
   `OSM_SOURCES` and `OPEN_SOURCES` are the bakers' input folders (`sources/osm`, `sources/open`), which
-  `scripts/fetch-sources.sh sources [AREA]` downloads (3.6 GB in all, 3.4 GB of it the area `busa`, of which 2.7 GB were not in the store yet on 1 January 2027; `--list` names the areas; the area `coast` comes without `hill`, the map that
+  `scripts/fetch-sources.sh sources [AREA]` downloads (3.6 GB in all, 3.4 GB of it the area `busa`; `--list` names the areas; the area `coast` comes without `hill`, the map that
   the ground behind it is made from: fetch both; `--check` compares a folder
   with the lists; `tools/test-fetch-sources.sh` tests it without the network). A `BRICK` is a cell's token (`13173bc`); without one all are baked (heights, the area `busa` alone: 104 s and 13 GB of
   memory on eighteen cores that had other work too; one brick of it 84 s). A brick is the same bytes either way.
