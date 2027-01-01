@@ -2,8 +2,8 @@
 #   game    builds the game without warnings and its tests;
 #   crates  builds the tests of the physics, the scene crates (cells, the two bakers, scene) and the MCP server, and
 #           checks that the web build compiles;
-#   tests   four machines, each with every fourth test of them all (on made-up places: the tests that need a baked
-#           set of bricks skip without one). The self-test is one of them.
+#   tests   four machines, which share the tests by how long each works (scripts/test-times.json), on made-up places:
+#           the tests that need a baked set of bricks skip without one. The self-test is one of them.
 # scripts/test-parts.py builds, says what goes to the other machines, and runs a part.
 #
 # A pull request that changes documents alone builds and tests nothing: a first small job, "what changed",
@@ -192,8 +192,8 @@ jobs:
         run: cargo check --release --target wasm32-unknown-unknown -p m7-app --bin 7m
       - *save
 
-  # Every test of both builds, shared out: each machine takes every fourth test. More tests, or a new car, make each
-  # machine's share a little longer; when it is too long, add a part here.
+  # Every test of both builds, shared out so that the machines take about equally long. More tests, or a new car, make each
+  # machine's share a little longer; when it is too long, add a part here, and its line under `outputs`.
   tests:
     name: tests (${{ matrix.part }} of ${{ strategy.job-total }})
     needs: [game, crates]
@@ -204,6 +204,13 @@ jobs:
         part: [1, 2, 3, 4]
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
+    # (How many tests each part had, of how many, and the sum over the whole sharing: the last job
+    # checks with them that no test was lost.)
+    outputs:
+      part1: ${{ steps.run.outputs.part1 }}
+      part2: ${{ steps.run.outputs.part2 }}
+      part3: ${{ steps.run.outputs.part3 }}
+      part4: ${{ steps.run.outputs.part4 }}
     defaults:
       run:
         shell: bash
@@ -221,9 +228,11 @@ jobs:
       # Settings, setups and notes of the run go to a scratch folder. The self-test is one of the tests:
       # `the_self_test_prints_the_saved_lines` runs it whole, and its last line must be SELFTEST PASSED.
       - name: Tests
+        id: run
         run: >
           M7_HOME="$RUNNER_TEMP/m7home"
-          scripts/test-parts.py run game.json crates.json --part ${{ matrix.part }}/${{ strategy.job-total }} --skip
+          scripts/test-parts.py run game.json crates.json --part ${{ matrix.part }}/${{ strategy.job-total }}
+          --tell "$GITHUB_OUTPUT" --skip
           course_tests::cutting_across_the_land
           loop_tests::the_trial_beside_the_carousel
           loop_tests::the_bowls_berm_gives_a_car_back
@@ -256,3 +265,12 @@ jobs:
             "success true skipped skipped skipped") echo "documents alone: nothing to build or test" ;;
             *) exit 1 ;;
           esac
+      # The parts' tests add up to all there are, and every machine shared them out alike.
+      - name: No test lost between the machines
+        if: needs.tests.result == 'success'
+        env:
+          PARTS: ${{ toJSON(needs.tests.outputs) }}
+        run: |
+          echo "$PARTS"
+          jq -e '[.[] | select(. != "") | split(" ")] | (map(.[0] | tonumber) | add) == (.[0][1] | tonumber)
+            and (map(.[1:]) | unique | length) == 1' <<< "$PARTS"

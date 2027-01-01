@@ -97,9 +97,10 @@ Packages:
   the macOS job stops at 70 minutes.
 - Pull requests into main are checked by `.github/workflows/ci.yml` on Linux ARM machines. Two of them build side by
   side, with warnings as errors: `game` the game and its tests, `crates` the tests of the physics, the scene crates
-  and the MCP server; `crates` checks too that the web build compiles. Then four machines share the tests: each runs every
-  fourth test, in the order of their names, so a new test or car finds its place by itself. `scripts/test-parts.py`
-  does the building and the sharing, and `tools/test-test-parts.py` tests it. The self-test is one of the tests
+  and the MCP server; `crates` checks too that the web build compiles. Then four machines share the tests so that each works
+  about equally long: the longest test goes first, each to the machine with the least so far. `scripts/test-parts.py`
+  does the building and the sharing, and `tools/test-test-parts.py` tests it. A new test or car finds its place by itself; the
+  last job checks that the machines' tests add up to all there are. The self-test is one of the tests
   (`the_self_test_prints_the_saved_lines`; its last line must be `SELFTEST PASSED`). A test that
   failed there is run here by its name. To try the sharing itself:
 
@@ -107,6 +108,22 @@ Packages:
   scripts/slot.py small scripts/test-parts.py build target/game.json --release -p m7-app
   scripts/slot.py small scripts/test-parts.py run target/game.json --part 2/4
   ```
+
+  How long a test works is in `scripts/test-times.json`: processor time, all cores added up, of the tests of 5 s and
+  more. A test without a time there counts as a quick one. A wrong or missing time makes one machine finish later and
+  nothing worse. So renew the times when the slowest machine takes some minutes longer than the quickest (they differ a
+  little in any case, as GitHub's machines come in two speeds). Give a new long test its own time, here `a_new_test`;
+  for a new car's tests write `--only m7-physics/KEY`:
+
+  ```sh
+  export M7_HOME=<a scratch folder>
+  scripts/slot.py small scripts/test-parts.py build target/game.json --release -p m7-app
+  scripts/slot.py small scripts/test-parts.py build target/crates.json --release --workspace --exclude m7-app
+  scripts/slot.py small scripts/test-parts.py times target/game.json target/crates.json --only a_new_test
+  ```
+
+  Without `--only` it measures them all: give it the workflow's `--skip` list then, and `--at-once 4`. That took half an
+  hour on a fast Mac beside other work; the times need no quiet machine.
 
   A pull request that changes documents alone has none of this: a first small job reads the
   list of its files, and the last job then passes in a minute or so ($0.01). A document is a `.md` file in the

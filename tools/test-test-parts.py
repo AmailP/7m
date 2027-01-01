@@ -3,7 +3,7 @@
 
     tools/test-test-parts.py
 
-Standard library only; a few seconds.
+Standard library only; some twenty seconds, most of them for starting Python.
 """
 import json
 import os
@@ -50,11 +50,17 @@ class Parts(unittest.TestCase):
         exe.chmod(0o755)
         self.programs.append({"name": name, "folder": str(folder), "program": str(exe)})
 
+    def times(self, others=1.0, **tests):
+        (self.at / "times").write_text(json.dumps({"others": others, "tests": {k.replace("__", " "): s for k, s in tests.items()}}))
+
     def run_part(self, *more):
+        if not (self.at / "times").exists():
+            self.times()
         (self.at / "list").write_text(json.dumps({"tests": self.programs[1:], "started": []}))
         (self.at / "list2").write_text(json.dumps({"tests": self.programs[:1], "started": []}))
         self.ran.write_text("")
-        r = subprocess.run([sys.executable, SCRIPT, "run", self.at / "list", self.at / "list2", *more], capture_output=True, text=True)
+        r = subprocess.run([sys.executable, SCRIPT, "run", self.at / "list", self.at / "list2", "--times", self.at / "times", *more],
+                           capture_output=True, text=True)
         self.said = r.stdout + r.stderr
         return r.returncode, sorted(tuple(l.split()[:2]) for l in self.ran.read_text().splitlines())
 
@@ -70,6 +76,52 @@ class Parts(unittest.TestCase):
             self.assertEqual(sorted(t for _, ts in parts for t in ts), every, f"{n} parts")
             sizes = [len(ts) for _, ts in parts]
             self.assertLessEqual(max(sizes) - min(sizes), 1)
+
+    def test_the_parts_work_equally_long(self):
+        self.program("a", ["long", "half", "other_half", *(f"q{i}" for i in range(10))])
+        self.program("b", ["new"])
+        # (A test that is gone, or was never measured, changes nothing but the balance.)
+        self.times(others=1.0, a__long=10, a__half=6, a__other_half=5, a__gone=50)
+        parts = [self.run_part("--part", f"{k}/3")[1] for k in (1, 2, 3)]
+        self.assertIn("working time of the parts [s]: 11, 11, 10", self.said)
+        self.assertEqual([len([t for _, t in p if t in ("long", "half", "other_half")]) for p in parts], [1, 1, 1])
+        self.assertEqual(sum(map(len, parts)), 14)
+
+    def test_what_the_parts_tell(self):
+        self.program("a", [f"t{i}" for i in range(11)])
+        told = self.at / "told"
+        for k in (1, 2, 3):
+            self.run_part("--part", f"{k}/3", "--tell", told)
+        lines = [l.split("=") for l in told.read_text().splitlines()]
+        self.assertEqual([k for k, _ in lines], ["part1", "part2", "part3"])
+        said = [v.split() for _, v in lines]
+        self.assertEqual(sum(int(s[0]) for s in said), 11)
+        self.assertEqual(len({(s[1], s[2]) for s in said}), 1)
+        # Another sharing of the same tests has another sum.
+        self.times(a__t3=7)
+        self.run_part("--part", "1/3", "--tell", told)
+        self.assertNotEqual(told.read_text().split()[-1], said[0][2])
+
+    def test_the_times_are_measured(self):
+        self.program("a", ["works", "quick"])
+        self.program("b", ["bad"], code=101)
+        exe = Path(self.programs[0]["program"])
+        exe.write_text(exe.read_text().replace(
+            'if code:', 'import time\nwhile "works" in sys.argv and time.process_time() < 0.6: pass\nif code:', 1))
+        def times(*more):
+            (self.at / "list").write_text(json.dumps({"tests": self.programs, "started": []}))
+            r = subprocess.run([sys.executable, SCRIPT, "times", self.at / "list", "--times", self.at / "times", "--listed-from", "0.5", *more],
+                               capture_output=True, text=True)
+            return r.returncode, json.loads((self.at / "times").read_text())
+        self.times(others=0.5, a__other=9, b__bad=8)
+        code, after = times("--only", "works")
+        self.assertEqual((code, after["others"], sorted(after["tests"])), (0, 0.5, ["a other", "a works", "b bad"]))
+        self.assertGreaterEqual(after["tests"]["a works"], 0.5)
+        # All of them: the test that is gone goes, the one that fails keeps its time.
+        code, after = times()
+        self.assertEqual((code, sorted(after["tests"]), after["tests"]["b bad"]), (1, ["a works", "b bad"], 8))
+        self.assertLess(after["others"], 0.5)
+        self.assertEqual(times("--skip", "bad")[0], 0)
 
     def test_what_is_left_out(self):
         self.program("a", ["x::long_one", "x::long_two", "y"])
