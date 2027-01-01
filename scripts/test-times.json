@@ -16,7 +16,6 @@
   "m7-app/7m course_tests::every_car_enters_both_places": 35.4,
   "m7-app/7m course_tests::r_along_the_lap_and_the_trial": 17.5,
   "m7-app/7m course_tests::r_off_the_track_with_a_run_going": 11.4,
-  "m7-app/7m course_tests::step_cost_on_the_courses": 5.7,
   "m7-app/7m course_tests::the_handbrake_holds_every_car_where_r_puts_it": 31.4,
   "m7-app/7m course_tests::wet_pad_grip_against_its_source": 5.1,
   "m7-app/7m course_tests::windrows_are_crossed_and_climbed": 207.3,

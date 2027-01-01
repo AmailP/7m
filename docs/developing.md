@@ -1055,8 +1055,15 @@ cargo test --release -p m7-app -- course_tests --nocapture
     # going, out of the bog (a_car_stuck_in_the_bog_gets_out_with_r); the handbrake on
     # R's steepest spots (the_handbrake_holds_every_car_where_r_puts_it); the cuts
     # across the land (cutting_across_the_land); the windrows
-    # (windrows_are_crossed_and_climbed, a_car_left_on_a_windrow_gets_off); the step
-    # cost (step_cost_on_the_courses, step_cost_stuck_in_the_mud)
+    # (windrows_are_crossed_and_climbed, a_car_left_on_a_windrow_gets_off)
+```
+
+What a tick of the 4x4 costs by the clock is printed by three ignored tests, which check nothing: on the courses
+(`step_cost_on_the_courses`), stuck in the bog (`step_cost_stuck_in_the_mud`), in the training area
+(`step_cost_in_the_area`). A timing has the machine to itself:
+
+```sh
+scripts/slot.py alone cargo test --release -p m7-app -- step_cost_ --ignored --nocapture --test-threads=1
 ```
 
 To follow one car round the lap, `one_car_traced` (ignored) drives the row `M7_LAP_CAR`

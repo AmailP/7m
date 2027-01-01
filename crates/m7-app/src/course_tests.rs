@@ -296,6 +296,7 @@ fn wet_pad_grip_against_its_source() {
 }
 
 #[test]
+#[ignore = "prints what a tick costs, by the clock: a tool, run by hand"]
 fn step_cost_on_the_courses() {
     // Wall time per tick of the 4x4 (lever in) driving on the lot's asphalt, along the
     // Scrub Loop from its stations' start points and from the Trial's bog, and at the
@@ -358,6 +359,7 @@ fn step_cost_on_the_courses() {
 }
 
 #[test]
+#[ignore = "prints what a tick costs, by the clock: a tool, run by hand"]
 fn step_cost_stuck_in_the_mud() {
     // The worst case on the courses: a car stuck flat out with every wheel spinning (the
     // soil model at every contact), in the Trial's bog. Wall time per tick and per frame
