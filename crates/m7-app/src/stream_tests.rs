@@ -2228,8 +2228,8 @@ fn tiles() -> [(&'static Made, [f64; 2]); 3] {
 }
 
 /// Round a car on `low` stands what `high` draws: a chunk's near bricks hold its triangles, each once;
-/// of the ground and the shallow water, whose triangles are clipped to the cells, the same area. But for the beds of steep rock, which
-/// `low` leaves out: its ground is held to that of the next smaller cells, which has none either.
+/// of the ground and the shallow water, whose triangles are clipped to the cells, the same area. (No file
+/// names a rock in these bricks: its beds are in `high`'s ground alone.)
 #[test]
 fn the_near_bricks_are_the_near_chunk() {
     let mut n = 0;
@@ -2244,8 +2244,7 @@ fn the_near_bricks_are_the_near_chunk() {
             by.values_mut().for_each(|e| e.1.sort_unstable());
             by
         };
-        let [mut whole, mut plain, bricks] = [0, 1, crate::place::LEVELS].map(|l| all(crate::world_bricks::CHUNK_LEVEL + l));
-        whole.insert(0, plain.remove(&0).expect("ground"));
+        let (whole, bricks) = (all(crate::world_bricks::CHUNK_LEVEL), all(crate::world_bricks::CHUNK_LEVEL + crate::place::LEVELS));
         for (g, (area, tris)) in &whole {
             let b = &bricks[g];
             let same = if [0, road_view::LAYER_WATER].contains(g) { (area - b.0).abs() < 1.0 } else { *tris == b.1 };

@@ -301,9 +301,15 @@ impl AreaLook {
     }
 
     /// The number of the area whose rock the steep ground at the place (x, z) of the frame has: the smallest that holds it and gives
-    /// some, up to its outline. None: the beds of everywhere.
+    /// some, up to its outline. None: no area gives it any.
     pub fn rock_at(&self, p: P2) -> Option<usize> {
         self.all.iter().rposition(|a| a.rock.is_some() && self.stands(a, p).is_some_and(|s| s.0))
+    }
+
+    /// Whether an area that gives the steep ground a rock may reach into the box [x0, x1, z0, z1].
+    pub fn rock_near(&self, [x0, x1, z0, z1]: [f64; 4]) -> bool {
+        let meets = |b: [f64; 4]| b[0] <= x1 && x0 <= b[1] && b[2] <= z1 && z0 <= b[3];
+        self.all.iter().any(|a| a.rock.is_some() && meets(a.bounds))
     }
 
     /// By the area's number, its rock and the place that a slant is measured from, its outline's first corner.
@@ -312,7 +318,7 @@ impl AreaLook {
     }
 
     /// What is to be said of area `n`, whose outline crosses steep rock at the place `p`, the first time that is asked: the lines of
-    /// its beds and of those beside it break off there.
+    /// its beds break off there, against another area's or plain rock.
     pub fn seam(&self, n: usize, p: P2) -> Option<String> {
         let a = &self.all[n];
         if a.seam_said.swap(true, Ordering::Relaxed) {

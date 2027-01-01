@@ -2696,7 +2696,7 @@ fn terrain_mesh_on(
     let portals = &sh.portals;
     let (kx0, kz0) = (key.0 as f64 * CHUNK, key.1 as f64 * CHUNK);
     let per = (CHUNK / PIECE) as i64;
-    let rock = tiles.rows().then(|| crate::rock_faces::Nodes::new(t, sh, ground));
+    let rock = if tiles.rows() { crate::rock_faces::Nodes::new(t, sh, ground) } else { None };
     let mut rows = Vec::new();
     for pz in 0..per {
         for px in 0..per {

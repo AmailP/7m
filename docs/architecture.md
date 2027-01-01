@@ -489,7 +489,7 @@ Points that hold the design together:
   their thread (`road_view::with_area_look`); there a place is asked once (`tint_at`), and `ground_colour` takes the code's colour, which decides, and the one shown. The lot and a scene of no set never enter that scope.
   Whatever keeps ground that is drawn has the look's stamp: the pictures of the chunks in their keys, the middle and far objects beside them. When
   `overrides::generation` moves, `WorldView` asks for its chunks again, and `Pictures::renew` has a thread of its own look at the distant ground again, so that nothing else waits for it. The main thread asks for that number alone.
-  The beds of steep rock come the same way: `terrain_mesh_on` gives a steep triangle to `rock_faces`, which asks the look in force for the area's settings.
+  The beds of steep rock come the same way: where the look in force gives an area a rock, `terrain_mesh_on` gives the ground's triangles to `rock_faces`, which asks it for the settings. Elsewhere steep ground is drawn as all other.
 - **Which trees grow where is the join's to say, and reaches it beside the bricks.** `m7_scene::tree_rules` reads the rules and the lists, `overrides::Places` keeps
   them, `region_trees` has them in a region's metres (as `region_ground` has the areas of a kind of ground, which `Folders::base` and `Folders::coarse`
   give to the join, for a brick and its neighbours alike), and `Folders::brick` gives those that reach a brick to `join::Base::with_trees`. They are asked for with the

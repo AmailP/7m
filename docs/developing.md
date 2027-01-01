@@ -2210,16 +2210,16 @@ refuses a places' file with a `look` whole, so an area's look is best a file of 
 
 `rock: Layered(slant_deg: 33.0, falls_to_deg: 261.0)` in an entry of `look` sets how steep rock is drawn inside its outline
 ([the note](superpowers/specs/2026-12-31-rock-faces-design.md); [how it is drawn](design.md#the-beds-of-steep-rock)). A change saved while the game runs is
-drawn as a colour's is. What is left out is as everywhere:
+drawn as a colour's is. Steep rock in no such outline is drawn plain. What is left out has its default:
 
-| Field | everywhere | |
+| Field | default | |
 |---|---:|---|
 | `thick_m` | 18 | the height of a thick bed, now and then among thin ones: 0 for none, or 6 to 18 m (our choice of bounds; a bed is 6 m high on the mean). With 0 all beds are laid out nearly alike in height, 4 to 8 m, before thin ones give way to a thicker one here and there, and their ledges have the same share of each. Any other value, a low one too, makes the beds uneven, and their ledges' share with them: at 6 many of the others are higher than the thick one |
 | `slant_deg`, `falls_to_deg` | 0, 0 | how far the beds lie aslant, 0 to 60, and the bearing they fall towards, from the north of the region's metres, which is within about a degree of true north (0.9 at Arco). The slant is measured from the outline's first corner: another first corner moves the beds up or down |
 | `jagged_m` | 1 | how far an edge goes up or down in small teeth, 0 to 5 m; in blocks it goes twice as far |
 | `lift_m` | 0 | how far the beds are moved up the face, −500 to 500 m: to have a ledge where a photograph shows it |
 
-The values of everywhere are by eye. What the rows cost a brick is `what_a_bricks_pictures_cost` (`M7_WORLD`, `M7_AT=45.925,10.886`), `--ignored`, in an `alone` slot. Beds do not fade in: a place has those of the smallest area that holds it and gives some, so an outline
+The defaults are by eye. What the rows cost a brick is `what_a_bricks_pictures_cost` (`M7_WORLD`, `M7_AT=45.925,10.886`), `--ignored`, in an `alone` slot. Beds do not fade in: a place has those of the smallest area that holds it and gives some, so an outline
 is best drawn over ground that is not steep: across a face the lines of the two sides break off along an upright seam, and the log names the area once with a place on it. A game older than this refuses a file with `rock` whole.
 
 ### Landmark model sources

@@ -13,7 +13,7 @@ use m7_scene::placed::{self, Beds};
 use m7_scene::SceneTerrain;
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::sync::{Arc, LazyLock};
+use std::sync::Arc;
 
 type P2 = [f64; 2];
 type Rgba = [f32; 4];
@@ -363,9 +363,6 @@ impl Rock {
     }
 }
 
-/// The beds of everywhere no area gives any.
-static EVERYWHERE: LazyLock<Rock> = LazyLock::new(|| Rock::of(Beds::default(), [0.0; 2]));
-
 /// Within the first distance of a road's formation the ground has nothing of the look, from the second on all of it [m]: the
 /// road's meshes end on the ground's own edges. (Our choice: the finest ground has a node every 2 m.)
 const ROAD: [f32; 2] = [2.0, 5.0];
@@ -383,10 +380,13 @@ fn rise(t: &SceneTerrain, x: f64, z: f64) -> Vec2 {
     Vec2::new(of(h(3.0, 0.0), h(-3.0, 0.0)), of(h(0.0, 3.0), h(0.0, -3.0)))
 }
 
-/// How far from a point of the drawn ground a skirt under it hangs, into the rock: nothing where the ground is not steep. It sinks as
-/// the ground behind the point does, so that it stays under a cliff's top that falls away from the edge.
+/// How far from a point of the drawn ground a skirt under it hangs, into the rock: nothing where the ground is not steep, or no area
+/// gives it a rock. It sinks as the ground behind the point does, so that it stays under a cliff's top that falls away from the edge.
 pub(crate) fn behind(t: &SceneTerrain, sh: &Shared, v: Vec3) -> Vec3 {
     let (x, z) = (crate::meshes::wx(v.x), crate::meshes::wz(v.z));
+    if road_view::area_look().is_none_or(|l| l.rock_at([x, z]).is_none()) {
+        return Vec3::ZERO;
+    }
     let r = rise(t, x, z);
     let slope = r.length();
     let w = Rock::weight(slope);
@@ -410,17 +410,18 @@ pub(crate) struct Nodes<'a> {
     t: &'a SceneTerrain,
     sh: &'a Shared,
     ground: &'a ChunkGround,
-    look: Option<Arc<AreaLook>>,
+    look: Arc<AreaLook>,
     /// The rock of each of its areas, by the area's number.
     rocks: Vec<Option<Rock>>,
     kept: RefCell<HashMap<(i64, i64), Corner>>,
 }
 
 impl<'a> Nodes<'a> {
-    pub fn new(t: &'a SceneTerrain, sh: &'a Shared, ground: &'a ChunkGround) -> Nodes<'a> {
-        let look = road_view::area_look();
-        let rocks = look.iter().flat_map(|l| l.rocks()).map(|r| r.map(|(placed::Rock::Layered(b), from)| Rock::of(b, from))).collect();
-        Nodes { t, sh, ground, look, rocks, kept: Default::default() }
+    /// None where no area gives a rock: steep ground is drawn as all ground is.
+    pub fn new(t: &'a SceneTerrain, sh: &'a Shared, ground: &'a ChunkGround) -> Option<Nodes<'a>> {
+        let look = road_view::area_look().filter(|l| l.rocks().any(|r| r.is_some()))?;
+        let rocks = look.rocks().map(|r| r.map(|(placed::Rock::Layered(b), from)| Rock::of(b, from))).collect();
+        Some(Nodes { t, sh, ground, look, rocks, kept: Default::default() })
     }
 
     /// The node drawn at `at`.
@@ -432,9 +433,12 @@ impl<'a> Nodes<'a> {
     }
 
     fn made(&self, at: Vec3, x: f64, z: f64) -> Corner {
+        let none = Corner { at, x, z, out: Vec3::ZERO, share: 0.0, push: 0.0 };
+        if self.look.rock_at([x, z]).is_none() {
+            return none;
+        }
         let rise = rise(self.t, x, z);
         let slope = rise.length();
-        let none = Corner { at, x, z, out: Vec3::ZERO, share: 0.0, push: 0.0 };
         let steep = Rock::weight(slope);
         if steep == 0.0 {
             return none;
@@ -446,7 +450,8 @@ impl<'a> Nodes<'a> {
     }
 
     /// Whether a node stays where it is, as the triangles round it would part: where pieces of ground of different resolution
-    /// meet, near a tunnel's mouth, by a wall that cuts them, and where the beds of two areas meet.
+    /// meet, near a tunnel's mouth, by a wall that cuts them, and along an area's outline, where its beds
+    /// meet another area's or plain rock.
     fn still(&self, x: f64, z: f64) -> bool {
         let res = |(px, pz): (f64, f64)| self.ground.lod(px, pz).map_or_else(|| road_view::piece_res(self.t, self.sh, px, pz), |l| l.res);
         let mut all = road_view::pieces_at(x, z).map(res);
@@ -454,16 +459,15 @@ impl<'a> Nodes<'a> {
         if all.any(|o| o != r) || road_view::near_portal(self.sh, x, z) || road_view::wall_by(self.sh, x, z, r) {
             return true;
         }
-        let Some(look) = &self.look else { return false };
         // (the middles of the six triangles that meet in a node: a triangle has the beds of its middle)
         const MIDDLES: [P2; 6] = [[2.0, 1.0], [1.0, 2.0], [-1.0, 1.0], [-2.0, -1.0], [-1.0, -2.0], [1.0, -1.0]];
-        let of = |m: P2| look.rock_at([x + m[0] * r / 3.0, z + m[1] * r / 3.0]);
+        let of = |m: P2| self.look.rock_at([x + m[0] * r / 3.0, z + m[1] * r / 3.0]);
         let areas = MIDDLES.map(of);
         if areas[1..].iter().all(|a| *a == areas[0]) {
             return false;
         }
         // (said once for each area, by the first node of its seam that is drawn)
-        for says in areas.into_iter().flatten().filter_map(|n| look.seam(n, [x, z])) {
+        for says in areas.into_iter().flatten().filter_map(|n| self.look.seam(n, [x, z])) {
             bevy::log::info!("{says}");
         }
         true
@@ -473,15 +477,17 @@ impl<'a> Nodes<'a> {
     /// beside one that is.
     pub fn in_piece(&self, [ax, az]: P2, res: f64, n: usize) -> bool {
         let at = |i: usize| (i as f64 - 1.0) * res;
+        if !self.look.rock_near([ax + at(0), ax + at(n + 2), az + at(0), az + at(n + 2)]) {
+            return false;
+        }
         (0..n + 3).any(|k| (0..n + 3).any(|i| self.corner(road_view::v3(ax + at(i), 0.0, az + at(k))).share > 0.0))
     }
 
-    /// The rock of a triangle: that of its middle. With the middle's place.
-    fn rock(&self, tri: [Vec3; 3]) -> (&Rock, P2) {
+    /// The rock of a triangle: that of its middle, where an area gives one. With the middle's place.
+    fn rock(&self, tri: [Vec3; 3]) -> Option<(&Rock, P2)> {
         let m = (tri[0] + tri[1] + tri[2]) / 3.0;
         let p = [crate::meshes::wx(m.x), crate::meshes::wz(m.z)];
-        let mine = self.look.as_ref().and_then(|l| l.rock_at(p)).and_then(|n| self.rocks[n].as_ref());
-        (mine.unwrap_or(&EVERYWHERE), p)
+        Some((self.rocks[self.look.rock_at(p)?].as_ref()?, p))
     }
 
     /// The triangle of the ground in rows, added to `out`, each wound with its front out of the rock; false: nothing of it is
@@ -492,10 +498,9 @@ impl<'a> Nodes<'a> {
             return false;
         }
         let c = [tri[0], tri[2], tri[1]].map(|v| self.corner(v));
-        if c.iter().all(|c| c.share == 0.0) {
+        let Some((rock, p)) = self.rock(tri).filter(|_| c.iter().any(|c| c.share > 0.0)) else {
             return self.beside(&c.map(|c| c.at), tri, own, out);
-        }
-        let (rock, p) = self.rock(tri);
+        };
         rock.rows(c, slope, own, road_view::steep_earth(p), out)
     }
 
@@ -517,7 +522,7 @@ impl<'a> Nodes<'a> {
         if road_view::wall_cut_tri(self.t, self.sh, [a, b, over]).is_some() {
             return Vec::new();
         }
-        self.rock([a, b, over]).0.crossed(c[0], c[1])
+        self.rock([a, b, over]).map_or(Vec::new(), |(r, _)| r.crossed(c[0], c[1]))
     }
 
     /// A polygon of the ground, all of the triangle `tri` or a part of it that a wall has cut off, with the points that the triangles
@@ -575,7 +580,7 @@ mod tests {
         Beds { thick_m: 0.0, slant_deg: 33.0, falls_to_deg: 261.0, jagged_m: 1.5, ..Beds::default() }
     }
 
-    /// The settings of everywhere, the castle rock's, and every setting at an end of its bounds.
+    /// The default settings, the castle rock's, and every setting at an end of its bounds.
     fn all() -> Vec<Rock> {
         let least = Beds { thick_m: 0.0, slant_deg: 0.0, falls_to_deg: 0.0, jagged_m: 0.0, lift_m: -500.0 };
         let most = Beds { thick_m: 18.0, slant_deg: 60.0, falls_to_deg: 359.0, jagged_m: 5.0, lift_m: 500.0 };

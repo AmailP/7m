@@ -6065,43 +6065,47 @@ A place's file in a set's `overrides/` may give the ground its colours in an are
 
 ### The beds of steep rock
 
-Ground steeper than 60 degrees, measured over 6 m, is drawn in beds, all of the look from 68 (`rock_faces.rs`; the settings an area may give are in
+Where a place's file gives an area beds, ground steeper than 60 degrees, measured over 6 m, is drawn in them, all of the look from 68 (`rock_faces.rs`; the settings are in
 [developing.md](developing.md#the-beds-of-steep-rock), the reasons in [the note](superpowers/specs/2026-12-31-rock-faces-design.md)). Drawing alone: what a car
-drives on, where trees and landmarks stand and what the join does are as they were. A crag too low to keep that slope over 6 m stays smooth.
+drives on, where trees and landmarks stand and what the join does are as they were. A crag too low to keep that slope over 6 m stays smooth. Steep ground that no file names is drawn as all other.
 
 - *Rows.* A steep triangle is cut where the beds' lines cross it. A bed is a face and the ledge over it. A line's height is worked out at each node from the
   node's place alone and runs straight between two, so every triangle, chunk and brick that shares an edge cuts it at the same points.
 - *The lines* wander by some 8 m along a face, lie aslant where an area says so, pinch out here and there, and are jittered up and down in small teeth and in
   blocks some 9 m wide. How far is held at knots of height three times its size apart, so that no line passes another.
 - *The push.* A row stands up to 0.72 m out of the ground or in it: a bed leans out to its top, its ledge goes back in. None where the ground's triangles would
-  part: at a node where pieces of different resolution meet, by a wall that cuts them, near a tunnel's mouth, and where the beds of two areas meet. Within 2 m of a
+  part: at a node where pieces of different resolution meet, by a wall that cuts them, near a tunnel's mouth, and along an area's outline, where its beds meet another area's or plain rock. Within 2 m of a
   road's formation there is no rock, from 5 m on all of it.
 - *Tones*: pale, ochre and grey laid over the ground's own colour, darker ledges, streaks down the face. Each is a share of the steep ground's colour there (`steep` of an area, else
   the code's), so brown rock has brown beds; over the Busa's they are the photographs' own.
 - *Skirts.* Under a pushed edge a skirt hangs 1.5 m inside the rock, farther than from the outmost row to the inmost, and is joined to the edge. It sinks as the ground behind the edge does, so
   that it stays under a cliff's top that falls away (`no_skirt_stands_over_a_top_that_falls_away`; `how_far_a_skirt_stands_over_real_ground` measures a set's bricks). Hung from the edge it stood before the beds
   pushed in below it, a dark slit up the face at the chunks' borders. Between two pieces of one resolution there is none: both end on the same points.
-- *The Busa* (`assets/overrides/open/busa-rock.ron`, in `open/` as its outlines were led by the measured heights): the cliff over Linfano has the settings of everywhere, lying 3 degrees aslant; the castle rock has no thick beds, a slant of 33
+- *The Busa* (`assets/overrides/open/busa-rock.ron`, in `open/` as its outlines were led by the measured heights): the cliff over Linfano has the default settings, lying 3 degrees aslant; the castle rock has no thick beds, a slant of 33
   degrees and stronger jitter. The first outline is a box on the valley's floor. The second has to cross the ridge to the next cliff, where a short seam shows and the log says so.
-- *Between two areas* the lines break off along an upright seam, as beds do not fade from one setting to another. An outline is best drawn over ground that is not steep.
+- *Along an area's outline* the lines break off in an upright seam, against another area's beds or plain rock, as beds do not fade. An outline is best drawn over ground that is not steep.
 - *Where*: in the full ground of `medium` and `high`. On `low` nothing, round the car neither (above, "Near and mid bricks"). From far the ground is as it was.
 - *No sky between two triangles.* Where one is cut in rows, the one beside it takes the same points on their common side, though it is no rock itself, and so do the parts of one that a
   wall cuts. A point lies a hair off a straight side otherwise, and single pixels of what is behind come and go there as the camera moves (`the_cliff_has_no_hole` holds
-  every side, point for point). It is not so along the seam between two areas and at a wall's two ends, which had it before. Assumed: a brick builds every square of
+  every side, point for point). It is not so along an area's outline and at a wall's two ends, which had it before. Assumed: a brick builds every square of
   250 m that comes within 0.72 m of its cells; it builds those that meet their box.
-- *What it costs* (31 December 2026, Apple M5 Max, macOS 27.2.1, a build with `codegen-units=16`, nothing else run through the queue; `what_a_bricks_pictures_cost`: a brick's
-  pictures one after the other on one thread, the mean of three rounds; before and after are two runs). `medium` and `high` draw the full ground. `low` has the same triangles as before:
+- *What it costs* (1 January 2027, `what_a_bricks_pictures_cost`, a brick's pictures with the repository's files): the brick north of Arco (45.925, 10.886), drawn in full, has 20,147,742 triangles, 10,120,057 of them the ground's,
+  and 20,096,137 without `busa-rock.ron` (+0.3 %), kept in 317 MB for 314; the valley at Arco (45.919, 10.885) 28,582,432 for 28,444,985 (+0.5 %), 623 MB for 613; the coast at Cefalù (38.036, 14.024) 13,819,350 both ways, as no file
+  names a rock there. The times were not measured anew.
+- *What beds on every cliff cost*, which the game drew before only named rock had them, and so a measure of what naming more can come to (31 December 2026, Apple M5 Max, macOS 27.2.1, a build with `codegen-units=16`, nothing else run through the queue; `what_a_bricks_pictures_cost`: a brick's
+  pictures one after the other on one thread, the mean of three rounds; before and after are two runs). `medium` and `high` draw the full ground. `low` has the same triangles as before. The triangles are
+  all that is drawn in the brick, houses and trees too. They were counted on an earlier version, so these totals are not to be compared with the ones above:
 
-  | the full ground of a brick | triangles before | with the rows | built before [s] | with the rows [s] | kept before [MB] | with the rows [MB] |
+  | a brick, drawn in full | triangles before | with the rows | built before [s] | with the rows [s] | kept before [MB] | with the rows [MB] |
   |---|---:|---:|---:|---:|---:|---:|
   | north of Arco (45.925, 10.886), the most rock | 20,078,785 | 21,630,648 (+7.7 %) | 7.34 | 9.31 (+27 %) | 313 | 414 (+32 %) |
   | the valley at Arco (45.919, 10.885) | 28,367,276 | 28,652,593 (+1.0 %) | 15.96 | 16.76 (+5 %) | 609 | 629 (+3 %) |
   | the coast at Cefalù (38.036, 14.024) | 13,775,209 | 13,905,705 (+0.9 %) | 9.82 | 9.93 (+1 %) | 371 | 380 (+2 %) |
 
   The memory is that of the pictures as they are kept, for as long as their tile is among the last 32 built (`CHUNKS_HELD`), for a whole brick; a car has some 60 cells round it, of
-  one brick or of several. It grows more than the triangles do: one of the plain ground is a number and a colour in its piece's record, a row a triangle of 51 bytes. The Busa's two
-  bricks were measured with the settings of everywhere.
-- *The frame rate*, offscreen at 1920x1080 on the same machine, three still views (the castle rock from 400 m, the cliff over Linfano from the road, the foot of the castle rock), two
+  one brick or of several. It grows more than the triangles do: one of the plain ground is a number and a colour in its piece's record, a row a triangle of 51 bytes. All three
+  bricks were measured with the default settings on all of their steep ground.
+- *The frame rate*, with beds on every cliff, offscreen at 1920x1080 on the same machine, three still views (the castle rock from 400 m, the cliff over Linfano from the road, the foot of the castle rock), two
   runs each, in turn: 85 to 95 frames a second on `high` where it was 87 to 113, 115 to 123 on `medium` where it was 120 to 127. Worked out from the frames between two
   lines of the log, the pauses for taking pictures in them; without those a view loses 1 to 6 %, but for one run of the first view that its own repeat did not bear out.
 - *Where the full ground ends*, 700 m from the car on `medium` and 900 m on `high`, a cliff goes over into the 64 m cells of the ground seen from far: its shape breaks there as before, and
