@@ -1694,6 +1694,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "prints what a tick costs, by the clock: a tool, run by hand"]
     fn step_cost_in_the_area() {
         // Wall time per tick of the 4x4 driving on the lot's asphalt, the yard, the dry
         // sand and the twister (printed; the lot's own figure is the self-test's).

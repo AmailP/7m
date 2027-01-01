@@ -296,6 +296,7 @@ fn wet_pad_grip_against_its_source() {
 }
 
 #[test]
+#[ignore = "prints what a tick costs, by the clock: a tool, run by hand"]
 fn step_cost_on_the_courses() {
     // Wall time per tick of the 4x4 (lever in) driving on the lot's asphalt, along the
     // Scrub Loop from its stations' start points and from the Trial's bog, and at the
@@ -358,6 +359,7 @@ fn step_cost_on_the_courses() {
 }
 
 #[test]
+#[ignore = "prints what a tick costs, by the clock: a tool, run by hand"]
 fn step_cost_stuck_in_the_mud() {
     // The worst case on the courses: a car stuck flat out with every wheel spinning (the
     // soil model at every contact), in the Trial's bog. Wall time per tick and per frame
@@ -1727,57 +1729,4 @@ fn r_off_the_track_with_a_run_going() {
     assert_eq!(phase, Phase::Running);
     assert_eq!(resets, 1);
     assert!((pen - pen0 - 5.0).abs() < 1e-9);
-}
-
-/// A lap of the loop through the run's own timing is its car's ghost, and the next lap is
-/// being recorded. With `M7_KEEP_GHOST` set the ghost is saved in the tests'
-/// scratch folder and its path printed, for pictures.
-#[test]
-fn a_lap_driven_is_a_ghost() {
-    let lap = &Circuit::shared().geo.ways[0];
-    let mut sim = sim_for(CarKind::Camoscio, true);
-    let (p, yaw) = crate::challenges::lot_start("circuit").unwrap();
-    sim.teleport(0, p, yaw);
-    settle(&mut sim);
-    let mut r = runs();
-    crate::course_run::arm_here(&mut r, &mut sim);
-    let mut g = crate::ghost::Ghosts::default();
-    // (At 9 m/s towards the line 8 m ahead, looked at 60 times a second, as in the game.)
-    let mut s = lap.along(pos(&sim)) - lap.len;
-    let mut st = (0.0, 1.0);
-    for tick in 0.. {
-        let near = lap.along(pos(&sim));
-        s += (near - s + 0.5 * lap.len).rem_euclid(lap.len) - 0.5 * lap.len;
-        if s > lap.len + 6.0 {
-            break;
-        }
-        assert!((tick as f64) * DT < 300.0, "stuck at {s:.0} m");
-        sim.aids.traction = (40.0..42.0).contains(&s);
-        let raw = drive(&sim, lap.at((s + 8.0).rem_euclid(lap.len)).p, 9.0, &mut st);
-        sim.tick(&raw);
-        step(&mut r, &mut sim, false);
-        if tick % 16 == 0 {
-            crate::ghost::step(&mut g, &mut r, &sim);
-        }
-    }
-    let best = r.bests.get(Place::Circuit, "camoscio").total.expect("a best lap");
-    let ghost = g.best().expect("a ghost");
-    assert_eq!(ghost.total(), best);
-    let entry = &ghost.entry;
-    assert_eq!(entry["challenge"], "circuit");
-    assert_eq!(entry["version"], r.ghost_key(&sim).unwrap().course);
-    assert_eq!(entry["class"]["car"], "camoscio");
-    // (The aid was on for a moment of the lap only: it is a lap with the aid.)
-    assert_eq!(entry["class"]["aid"], true);
-    let splits = entry["splits_s"].as_array().unwrap();
-    let steps = r.courses.iter().find(|c| c.place == Place::Circuit).unwrap().steps.len();
-    assert_eq!(splits.len(), steps - 1, "the finish is the total");
-    assert!(splits.iter().all(|s| s.as_f64().is_some_and(|s| s < best)), "{splits:?} {best}");
-    let o = [0.0; 2];
-    assert!(ghost.view(best - 0.05, o).is_some() && ghost.view(best + 0.05, o).is_none());
-    assert!(g.recording(), "the next lap");
-    println!("a lap: {best:.1} s");
-    if std::env::var_os("M7_KEEP_GHOST").is_some() {
-        g.save();
-    }
 }

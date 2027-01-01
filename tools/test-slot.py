@@ -350,7 +350,8 @@ class FullRound(Scratch):
         self.assertEqual(code, 0, said)
         self.assertEqual(said.splitlines()[-1], "CHECK PASSED")
         log = self.log()
-        self.assertEqual((log[:2], log[-1]), (["+build", "-build"], "+selftest"))
+        # (The self-test before the tests: they build the game again with what they ask of its crates.)
+        self.assertEqual(log[:3], ["+build", "-build", "+selftest"])
         self.assertNotIn("not", log)
         self.assertEqual(sorted(asked), ["build", "test", "web"])
         self.assertTrue(asked["build"].startswith("build --release --workspace |"), asked["build"])
@@ -393,7 +394,8 @@ class FullRound(Scratch):
             with self.subTest(fail):
                 code, said, _ = self.check(FAIL=fail)
                 self.assertEqual((code, said.splitlines()[-1]), (1, "CHECK FAILED: " + fail))
-                self.assertEqual(self.log()[-1], "+selftest")
+                for step in ("+selftest", "-test", "-web"):
+                    self.assertIn(step, self.log()[-5:])
 
     def test_a_self_test_that_does_not_say_passed_fails(self):
         code, said, _ = self.check(SELFTEST="FAILED")

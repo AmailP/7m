@@ -225,7 +225,7 @@ fn yard(on: On) -> (Seen, Option<f64>) {
 /// microsecond: the deck's physics runs 50 km from the frame's origin, where a metre's last
 /// bits are coarser than at the lot's, so the crossing times differ in their last bits
 /// (measured on 24 December 2026: 7e-11 s over a 174 s lap; printed).
-fn same(what: &str, lot: (Seen, Option<f64>), deck: (Seen, Option<f64>)) {
+fn same(what: &str, lot: &(Seen, Option<f64>), deck: &(Seen, Option<f64>)) {
     println!(
         "{what}: lot {:?} {:?}\n{what}: deck {:?} {:?}",
         lot.0, lot.1, deck.0, deck.1
@@ -255,7 +255,7 @@ fn yard_on(at: Placement) {
         lot.0.step
     );
     assert_eq!(lot.1, None);
-    same("yard", lot, yard(Some(at)));
+    same("yard", &lot, &yard(Some(at)));
 }
 
 #[test]
@@ -269,9 +269,44 @@ fn deck_elsewhere_the_yard_runs_as_on_the_lot() {
     yard_on(placement(elsewhere()));
 }
 
-/// A lap of the Scrub Loop from its start line (as `course_tests::a_lap_driven_is_a_ghost`)
-/// and on 6 m past the line: what the run comes to, and the ghost kept.
-fn lap(on: On) -> ((Seen, Option<f64>), Arc<crate::ghost::Ghost>, Runs, Sim) {
+/// A lap with what was made of it on the way: what the run comes to, and its ghost.
+struct Lap {
+    seen: (Seen, Option<f64>),
+    ghosts: crate::ghost::Ghosts,
+    runs: Runs,
+    sim: Sim,
+}
+
+impl Lap {
+    fn ghost(&self) -> &crate::ghost::Ghost {
+        self.ghosts.best().expect("a ghost")
+    }
+
+    /// Through the run's own timing it is its car's ghost, with the lap's result and splits,
+    /// and the next lap is being recorded.
+    fn is_kept(&self, on: On) {
+        let (r, ghost) = (&self.runs, self.ghost());
+        let best = r.bests.get(Place::Circuit, "camoscio").total.expect("a best lap");
+        assert_eq!(ghost.total(), best, "{on:?}");
+        let entry = &ghost.entry;
+        assert_eq!(entry["challenge"], "circuit", "{on:?}");
+        assert_eq!(entry["version"], r.ghost_key(&self.sim).unwrap().course, "{on:?}");
+        assert_eq!(entry["class"]["car"], "camoscio", "{on:?}");
+        // (The aid was on for a moment of the lap only: it is a lap with the aid.)
+        assert_eq!(entry["class"]["aid"], true, "{on:?}");
+        let splits = entry["splits_s"].as_array().unwrap();
+        let steps = r.courses.iter().find(|c| c.place == Place::Circuit).unwrap().steps.len();
+        assert_eq!(splits.len(), steps - 1, "{on:?}: the finish is the total");
+        assert!(splits.iter().all(|s| s.as_f64().is_some_and(|s| s < best)), "{on:?}: {splits:?} {best}");
+        let o = [0.0; 2];
+        assert!(ghost.view(best - 0.05, o).is_some() && ghost.view(best + 0.05, o).is_none(), "{on:?}");
+        assert!(self.ghosts.recording(), "{on:?}: the next lap");
+    }
+}
+
+/// A lap of the Scrub Loop in the 4x4 from its start line and on 6 m past the line, at 9 m/s
+/// towards the line 8 m ahead, the run's ghost looked at 60 times a second, as in the game.
+fn lap(on: On) -> Lap {
     let c = Circuit::shared();
     let way = &c.geo.ways[0];
     let (p, yaw) = crate::challenges::lot_start("circuit").unwrap();
@@ -290,6 +325,7 @@ fn lap(on: On) -> ((Seen, Option<f64>), Arc<crate::ghost::Ghost>, Runs, Sim) {
             break;
         }
         assert!((tick as f64) * DT < 300.0, "{on:?}: stuck at {s:.0} m");
+        sim.aids.traction = (40.0..42.0).contains(&s);
         let raw = drive(
             &sim,
             on,
@@ -304,31 +340,41 @@ fn lap(on: On) -> ((Seen, Option<f64>), Arc<crate::ghost::Ghost>, Runs, Sim) {
             crate::ghost::step(&mut g, &mut r, &sim);
         }
     }
-    let ghost = g.best().expect("a ghost").clone();
-    (seen(&r, pen, cards), ghost, r, sim)
+    Lap {
+        seen: seen(&r, pen, cards),
+        ghosts: g,
+        runs: r,
+        sim,
+    }
 }
 
-/// A lap of the loop on the deck is seen as on the lot, and its ghost is kept in the
+/// A lap of the loop on the lot, on its deck, and with the lot at another point: the run sees
+/// the same on all three, each lap is its car's ghost, and the deck's ghost is kept in the
 /// lot's own metres: it lies where the lot's lap's ghost lies, and drawn on the deck
-/// (`Ghost::view_placed`) it is there, placed.
+/// (`Ghost::view_placed`) it is there, placed. One lap on the lot serves both decks; the
+/// second deck's lap alone sees a placement fixed to the lot's usual place. Three laps one after
+/// the other are about a minute's work: fewer would miss one of these. With `M7_KEEP_GHOST` set
+/// the lot's ghost is saved in the tests' scratch folder and the path printed, for pictures.
 #[test]
-fn deck_a_loop_lap_runs_as_on_the_lot_and_is_a_ghost() {
-    lap_on(placement(here()));
+fn a_loop_lap_is_a_ghost_on_the_lot_and_on_its_deck() {
+    let lot = lap(None);
+    lot.is_kept(None);
+    for at in [placement(here()), placement(elsewhere())] {
+        let deck = lap(Some(at));
+        deck.is_kept(Some(at));
+        as_on_the_lot(&lot, &deck, at);
+    }
+    // (Last: a ghost on disk would be the next lap's to beat.)
+    if std::env::var_os("M7_KEEP_GHOST").is_some() {
+        lot.ghosts.save();
+    }
 }
 
-/// The same with the lot at another point.
-#[test]
-fn deck_elsewhere_a_loop_lap_runs_as_on_the_lot_and_is_a_ghost() {
-    lap_on(placement(elsewhere()));
-}
-
-fn lap_on(at: Placement) {
-    let (lot, g_lot, r_lot, sim_lot) = lap(None);
-    let (deck, g_deck, r, sim) = lap(Some(at));
-    same("loop lap", lot, deck);
-    let key = r.ghost_key(&sim).unwrap();
-    assert_eq!(key.place, "circuit");
-    assert_eq!(Some(key), r_lot.ghost_key(&sim_lot), "the deck's ghost is the lot's record");
+fn as_on_the_lot(lot: &Lap, deck: &Lap, at: Placement) {
+    same(&format!("loop lap, {at:?}"), &lot.seen, &deck.seen);
+    let key = |l: &Lap| l.runs.ghost_key(&l.sim).unwrap();
+    assert_eq!(key(deck), key(lot), "{at:?}: the deck's ghost is the lot's record");
+    let (g_lot, g_deck) = (lot.ghost(), deck.ghost());
     let o = [0.0; 2];
     let end = g_deck.total().min(g_lot.total());
     let mut far: f64 = 0.0;
@@ -347,7 +393,7 @@ fn lap_on(at: Placement) {
         for i in 0..3 {
             assert!(
                 (placed.world[i] - want[i]).abs() < 1e-6,
-                "{t}: {:?} {want:?}",
+                "{at:?} {t}: {:?} {want:?}",
                 placed.world
             );
         }
@@ -356,11 +402,11 @@ fn lap_on(at: Placement) {
             (render.x as f64 + ro[0] - want[0]).abs() < 1e-3
                 && (render.y as f64 - want[1]).abs() < 1e-3
                 && (render.z as f64 + ro[1] - want[2]).abs() < 1e-3,
-            "{t}: drawn at {render:?} about {ro:?}, {want:?}"
+            "{at:?} {t}: drawn at {render:?} about {ro:?}, {want:?}"
         );
     }
-    println!("the ghosts of the lot's lap and the deck's: {far:.4} m apart at most");
-    assert!(far < 0.05, "{far} m");
+    println!("{at:?}, the ghosts of the lot's lap and the deck's: {far:.4} m apart at most");
+    assert!(far < 0.05, "{at:?}: {far} m");
 }
 
 /// R on a place of the deck puts the car where it puts it on the lot, placed: off the

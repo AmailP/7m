@@ -699,7 +699,7 @@ driver (`mesa-vulkan-drivers`, and `libxkbcommon-x11-0` for the X11 window), at 
 4 frames a second: two minutes a picture.
 
 Environment: `M7_ARM_AT=S` (for pictures: from `S` seconds of sim time on, a run standing
-ready in its start box is started under no name, so its cones come out; without it a picture of the Test Yard shows no challenge cones, as in the game before a start), `M7_HOME` (user files), `M7_MODELS=DIR` (as `--models DIR`, which wins over it), `M7_OVERRIDES=DIR` (as `--overrides DIR`, which wins over it), `M7_KEEP_GHOST` (for pictures of a ghost: `cargo test --profile quick -p m7-app a_lap_driven_is_a_ghost -- --nocapture` prints the path of the Scrub Loop lap it saves, to be put into `$M7_HOME/ghosts/`), `M7_TRACE` (verbose `--replay` / `--selftest`
+ready in its start box is started under no name, so its cones come out; without it a picture of the Test Yard shows no challenge cones, as in the game before a start), `M7_HOME` (user files), `M7_MODELS=DIR` (as `--models DIR`, which wins over it), `M7_OVERRIDES=DIR` (as `--overrides DIR`, which wins over it), `M7_KEEP_GHOST` (for pictures of a ghost: `cargo test --profile quick -p m7-app a_loop_lap_is_a_ghost -- --nocapture` prints the path of the Scrub Loop lap it saves, to be put into `$M7_HOME/ghosts/`), `M7_TRACE` (verbose `--replay` / `--selftest`
 output), `M7_AUTO_PICK=low|medium|high` (what `auto` quality picks for this machine, to
 see another machine's first choice; the governor still steps from there), `M7_QUALITY=FILE`
 (the quality levels' settings from this file instead of the built-in one, below),
@@ -1055,9 +1055,27 @@ cargo test --release -p m7-app -- course_tests --nocapture
     # going, out of the bog (a_car_stuck_in_the_bog_gets_out_with_r); the handbrake on
     # R's steepest spots (the_handbrake_holds_every_car_where_r_puts_it); the cuts
     # across the land (cutting_across_the_land); the windrows
-    # (windrows_are_crossed_and_climbed, a_car_left_on_a_windrow_gets_off); the step
-    # cost (step_cost_on_the_courses, step_cost_stuck_in_the_mud)
+    # (windrows_are_crossed_and_climbed, a_car_left_on_a_windrow_gets_off)
 ```
+
+What a tick of the 4x4 costs by the clock is printed by three ignored tests, which check nothing: on the courses
+(`step_cost_on_the_courses`), stuck in the bog (`step_cost_stuck_in_the_mud`), in the training area
+(`step_cost_in_the_area`). A timing has the machine to itself:
+
+```sh
+scripts/slot.py alone cargo test --release -p m7-app -- step_cost_ --ignored --nocapture --test-threads=1
+```
+
+How far every car climbs from rest on sand and sandy loam, and how far she gets on the flat of the other soils, are two tables
+in `docs/design.md`. `climb_tables` (ignored) prints their figures and checks nothing; about 20 minutes of processor time:
+
+```sh
+scripts/slot.py small cargo test --release -p m7-physics --test soil climb_tables -- --ignored --nocapture
+```
+
+The tests `climb_on_dry_sand`, `climb_on_wet_sand` and `climb_on_sandy_loam` drive each car on at most two slopes of
+their soil: one that her own figures say she climbs, with 6 points or more to spare, and the first one more than 5 points over them,
+where she only makes a start. Where there is no such slope between 5 and 30 %, that run is left out.
 
 To follow one car round the lap, `one_car_traced` (ignored) drives the row `M7_LAP_CAR`
 of `loop_tests::LAPS` at the careful pace: a car by the name it is shown by, with ", lever out" or ", lever in" where
