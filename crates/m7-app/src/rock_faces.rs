@@ -389,14 +389,26 @@ fn rise(t: &SceneTerrain, x: f64, z: f64) -> Vec2 {
     Vec2::new(of(h(3.0, 0.0), h(-3.0, 0.0)), of(h(0.0, 3.0), h(0.0, -3.0)))
 }
 
-/// How far from a point of the drawn ground a skirt under it hangs, into the rock: nothing where the ground is not steep.
-pub(crate) fn behind(t: &SceneTerrain, v: Vec3) -> Vec3 {
-    let r = rise(t, crate::meshes::wx(v.x), crate::meshes::wz(v.z));
+/// How far from a point of the drawn ground a skirt under it hangs, into the rock: nothing where the ground is not steep. It sinks as
+/// the ground behind the point does, so that it stays under a cliff's top that falls away from the edge.
+pub(crate) fn behind(t: &SceneTerrain, sh: &Shared, v: Vec3) -> Vec3 {
+    let (x, z) = (crate::meshes::wx(v.x), crate::meshes::wz(v.z));
+    let r = rise(t, x, z);
     let slope = r.length();
-    match Rock::weight(slope) {
-        0.0 => Vec3::ZERO,
-        w => Vec3::new(r.x, 0.0, r.y) / slope * (BEHIND * w),
+    let w = Rock::weight(slope);
+    if w == 0.0 {
+        return Vec3::ZERO;
     }
+    let (way, far) = (r / slope, BEHIND * w);
+    let over = |d: f32| road_view::terrain_y(t, sh, x + (way.x * d) as f64, z + (way.y * d) as f64) as f32 - road_view::GROUND_BOUND as f32;
+    // (the point stands on a row, out of the ground or in it: from where the ground has its height)
+    let from = ((v.y - over(0.0)) / slope).clamp(-DEEPEST, DEEPEST);
+    // The steepest fall from there to the ground over the way in. (The rows behind are pushed too: the ground that much farther on counts
+    // with it, and a tenth is the margin.)
+    const STEPS: usize = 6;
+    let sinks = |d: f32| (over(from + d).min(over(from + d + DEEPEST)) - v.y) / d - 0.1;
+    let falls = (1..=STEPS).map(|n| sinks(far * n as f32 / STEPS as f32)).fold(0.0, f32::min);
+    Vec3::new(way.x, falls, way.y) * far
 }
 
 /// The nodes of the ground of one chunk as corners of its rock, each worked out once.
@@ -481,6 +493,10 @@ impl<'a> Nodes<'a> {
     /// The triangle of the ground in rows, added to `out`, each wound with its front out of the rock; false: nothing of it is
     /// rock, nor cut by any beside it. `tri` is wound as the ground's are, its front down.
     pub fn rows(&self, tri: [Vec3; 3], slope: f32, own: Rgba, out: &mut Vec<Row>) -> bool {
+        // (no row could be found for a corner without a height)
+        if tri.iter().any(|v| !v.is_finite()) {
+            return false;
+        }
         let c = [tri[0], tri[2], tri[1]].map(|v| self.corner(v));
         if c.iter().all(|c| c.share == 0.0) {
             return self.beside(&c.map(|c| c.at), tri, own, out);
@@ -501,6 +517,9 @@ impl<'a> Nodes<'a> {
         }
         // (a wall's cut, which has no rows, goes before them)
         over.y = self.ground.drawn_y(self.t, self.sh, c[2].x, c[2].z) as f32;
+        if !over.is_finite() {
+            return Vec::new();
+        }
         if road_view::wall_cut_tri(self.t, self.sh, [a, b, over]).is_some() {
             return Vec::new();
         }

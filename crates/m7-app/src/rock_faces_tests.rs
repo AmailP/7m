@@ -15,17 +15,35 @@ use std::path::PathBuf;
 /// middle. Level ground before it and over it, a street 6 m from its foot, and for 200 m
 /// 3 m of ground held by a wall right before the foot.
 fn cliff(name: &str) -> PathBuf {
-    cliff_of(name, 22.0, 1.0, STEEP)
+    cliff_of(name, Shape::default())
 }
 
 /// The rise of the cliff's face over its run: 75 degrees.
 const STEEP: f64 = 3.7;
 
-/// The same cliff `wide` metres from foot to edge seen from above, its nodes up to `rough` metres off the plane, which rises by
-/// `steep`.
-fn cliff_of(name: &str, wide: f64, rough: f64, steep: f64) -> PathBuf {
+/// A cliff of another shape.
+#[derive(Clone, Copy)]
+struct Shape {
+    /// From its foot to its edge seen from above [m].
+    wide: f64,
+    /// How far its nodes stand off the plane of its face [m].
+    rough: f64,
+    steep: f64,
+    /// How much the ground over it falls behind its edge: a share.
+    falls: f64,
+    /// How far south of the middle the street runs [m].
+    street: f64,
+}
+
+impl Default for Shape {
+    fn default() -> Shape {
+        Shape { wide: 22.0, rough: 1.0, steep: STEEP, falls: 0.0, street: 194.0 }
+    }
+}
+
+fn cliff_of(name: &str, Shape { wide, rough, steep, falls, street: at }: Shape) -> PathBuf {
     let m = middle(cell());
-    let mut street = crate::made::through(7, &(0..=30).map(|i| [m[0] - 300.0 + 20.0 * i as f64, m[1] + 194.0]).collect::<Vec<_>>());
+    let mut street = crate::made::through(7, &(0..=30).map(|i| [m[0] - 300.0 + 20.0 * i as f64, m[1] + at]).collect::<Vec<_>>());
     street.ways = vec![Stretch { from: 0, id: 7, kind: way::RESIDENTIAL, tags: crate::made::tags(&[(key::WIDTH, 500)]) }];
     let wall = [-100.0, 100.0].map(|x| [m[0] + x, m[1] + 198.9].map(|v| (v * 100.0).round() as i32));
     let map = m7_osm_format::Brick {
@@ -39,7 +57,7 @@ fn cliff_of(name: &str, wide: f64, rough: f64, steep: f64) -> PathBuf {
         // (rough, as a surveyed face is: up to a metre from node to node)
         let rough = rough * crate::blend::hash(p[0] as i64, p[1] as i64) as f64;
         let face = (z - 200.0).clamp(0.0, wide);
-        Some(30.0 + held + steep * face + if face > 0.0 && face < wide { rough } else { 0.0 })
+        Some(30.0 + held + steep * face - falls * (z - 200.0 - wide).max(0.0) + if face > 0.0 && face < wide { rough } else { 0.0 })
     };
     crate::world_folders::set_of(name, map, crate::made::ground(cell(), height, |_| 0.0, |_| None))
 }
@@ -84,6 +102,10 @@ fn low_has_no_rows() {
     let now = [sum(&drawn(&b, true, CHUNK_LEVEL)), sum(&drawn(&b, false, CHUNK_LEVEL + LEVELS))];
     assert!(now.iter().all(|n| n.1 > 1000), "{now:?}");
     assert!(!EXACT_HERE || now == LOW, "{now:#x?}");
+    // (and on every system: its steep ground has no more corners off the nodes than the cells' sides cut)
+    let few = [drawn(&b, true, CHUNK_LEVEL), drawn(&b, false, CHUNK_LEVEL + LEVELS)].map(|all| off_the_nodes(&all));
+    let rows = off_the_nodes(&drawn(&b, false, CHUNK_LEVEL));
+    assert!(few.iter().all(|n| 5 * n < rows), "{few:?} corners off the nodes on low, {rows} with rows");
     std::fs::remove_dir_all(root).unwrap();
 }
 
@@ -124,6 +146,15 @@ fn what_a_bricks_pictures_cost() {
     }
 }
 
+/// How many corners of the steep triangles of these pictures stand on no node of the ground. (Some do where a cell's side cuts the
+/// ground, with rows and without.)
+fn off_the_nodes(all: &[MeshObject]) -> usize {
+    let skirt = m7_scene::picture::quantise_colour(road_view::SKIRT);
+    let all = all.iter().flat_map(|o| o.parts.iter().filter(|p| p.group == 0)).flat_map(|p| p.nor.iter().zip(p.col.chunks(3)).zip(p.pos.chunks(3)));
+    let steep = all.filter(|((n, c), _)| (n[1] as f32 / 32767.0).abs() < 0.45 && c[0] != skirt);
+    steep.flat_map(|(_, t)| t).filter(|p| (p[0] / 2.0).fract().abs() > 0.01 && (p[2] / 2.0).fract().abs() > 0.01).count()
+}
+
 /// The square chunks that the middle 200 m of the cliff crosses.
 fn squares() -> Vec<(i32, i32)> {
     let m = middle(cell());
@@ -142,15 +173,7 @@ fn a_cliff_is_drawn_in_rows() {
     let b = Pictures::open_uncached(&root).unwrap();
     // The same ground with the rows and without: the near bricks have none.
     let [with, without] = [0, LEVELS].map(|l| drawn(&b, false, CHUNK_LEVEL + l));
-    // Corners of its steep triangles that stand on no node of the ground, away from the cells' sides (some 2 m to either side of the
-    // squares' own lines would count too: the ground is cut there in both).
-    let off = |all: &[MeshObject]| {
-        let skirt = m7_scene::picture::quantise_colour(road_view::SKIRT);
-        let all = all.iter().flat_map(|o| o.parts.iter().filter(|p| p.group == 0)).flat_map(|p| p.nor.iter().zip(p.col.chunks(3)).zip(p.pos.chunks(3)));
-        let steep = all.filter(|((n, c), _)| (n[1] as f32 / 32767.0).abs() < 0.45 && c[0] != skirt);
-        steep.flat_map(|(_, t)| t).filter(|p| (p[0] / 2.0).fract().abs() > 0.01 && (p[2] / 2.0).fract().abs() > 0.01).count()
-    };
-    let [with, without] = [off(&with), off(&without)];
+    let [with, without] = [off_the_nodes(&with), off_the_nodes(&without)];
     assert!(with > 20_000 && with > 5 * without, "{with} corners off the nodes with rows, {without} without");
     std::fs::remove_dir_all(root).unwrap();
 }
@@ -196,7 +219,7 @@ fn an_outline_over_steep_rock_is_said_once() {
 #[test]
 fn nothing_is_pushed_where_it_would_tear() {
     // (smooth and wide enough to have coarse pieces beside fine ones on the face itself)
-    let root = cliff_of("rock-nodes", 90.0, 0.0, STEEP);
+    let root = cliff_of("rock-nodes", Shape { wide: 90.0, rough: 0.0, ..Shape::default() });
     let b = Pictures::open_uncached(&root).unwrap();
     let (mut pushed, mut road, mut meets) = (0, 0, 0);
     each(&b, |d, k| {
@@ -208,6 +231,12 @@ fn nothing_is_pushed_where_it_would_tear() {
             let (x, z) = (x0 + 2.0 * i as f64, z0 + 2.0 * j as f64);
             let c = nodes.corner(road_view::v3(x, t.ground_at(x, z), z));
             assert!((0.0..=1.0).contains(&c.push) && c.push <= c.share);
+            // (steep as it may be, a triangle with a corner that has no height is no rock, and is not searched for ever)
+            let on = |dx: f64, dz: f64| road_view::v3(x + dx, t.ground_at(x + dx, z + dz), z + dz);
+            if c.share > 0.0 {
+                let tri = [on(0.0, 0.0), on(2.0, 2.0).with_y(f32::INFINITY), on(2.0, 0.0)];
+                assert!(!nodes.rows(tri, 9.0, [0.5; 4], &mut Vec::new()));
+            }
             let res: Vec<f64> = road_view::pieces_at(x, z).map(|(a, b)| road_view::piece_res(t, sh, a, b)).collect();
             let apart = res.iter().any(|r| *r != res[0]);
             let beside = t.formation_gap(x, z) < 2.0;
@@ -226,7 +255,7 @@ fn nothing_is_pushed_where_it_would_tear() {
 #[test]
 fn the_cliff_has_no_hole() {
     for (name, wide, rough, file) in [("rock-holes", 22.0, 1.0, None), ("rock-seam", 22.0, 1.0, Some(seam())), ("rock-coarse", 90.0, 0.0, None)] {
-        let root = cliff_of(name, wide, rough, STEEP);
+        let root = cliff_of(name, Shape { wide, rough, ..Shape::default() });
         if let Some(text) = &file {
             super::area_look_tests::put(&root, "west.ron", text);
         }
@@ -317,7 +346,7 @@ fn no_skirt_stands_before_a_face() {
     // (83 degrees: beds that lean out overhang there, and hardly do at 75)
     let steep = 8.0;
     for (name, wide, rough) in [("rock-skirts", 22.0, 1.0), ("rock-skirts-coarse", 66.0, 0.0)] {
-        let root = cliff_of(name, wide, rough, steep);
+        let root = cliff_of(name, Shape { wide, rough, steep, ..Shape::default() });
         let b = Pictures::open_uncached(&root).unwrap();
         let all = drawn(&b, false, CHUNK_LEVEL);
         let wrong: Vec<String> = [-1.0, 0.0, 1.0].into_iter().filter_map(|aside| looked_at(&all, aside, steep, wide)).collect();
@@ -420,4 +449,78 @@ fn a_skirt_begins_at_the_edge_it_is_under() {
     }
     assert!(edges > 200, "{edges} edges");
     std::fs::remove_dir_all(root).unwrap();
+}
+
+/// The highest that a skirt stands over the ground drawn at its place [m], and where (metres of the region): a skirt under the edge of
+/// a cell is there to close cracks, and seen anywhere else it is a brown sheet on a cliff's top.
+fn skirt_over_the_ground(all: &[MeshObject]) -> (f64, [f64; 3]) {
+    type Tri = [[f64; 3]; 3];
+    let skirt = m7_scene::picture::quantise_colour(road_view::SKIRT);
+    let square = |x: f64, z: f64| ((x / 2.0).floor() as i64, (z / 2.0).floor() as i64);
+    let (mut ground, mut hung): (Map<(i64, i64), Vec<Tri>>, Vec<Tri>) = Default::default();
+    for o in all {
+        for p in o.parts.iter().filter(|p| p.group == 0) {
+            for (t, c) in p.pos.chunks(3).zip(p.col.chunks(3)) {
+                let t: Tri = std::array::from_fn(|e| std::array::from_fn(|k| t[e][k] as f64 + o.reference[k]));
+                if c[0] == skirt {
+                    hung.push(t);
+                    continue;
+                }
+                let ends = |k: usize| t.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |w, p| (w.0.min(p[k]), w.1.max(p[k])));
+                let (from, to) = (square(ends(0).0, ends(2).0), square(ends(0).1, ends(2).1));
+                (from.0..=to.0).for_each(|i| (from.1..=to.1).for_each(|k| ground.entry((i, k)).or_default().push(t)));
+            }
+        }
+    }
+    let top = |[x, _, z]: [f64; 3]| {
+        let over = |t: &Tri| {
+            let side = |a: [f64; 3], b: [f64; 3]| (b[0] - a[0]) * (z - a[2]) - (b[2] - a[2]) * (x - a[0]);
+            let d = [side(t[1], t[2]), side(t[2], t[0]), side(t[0], t[1])];
+            let all = d[0] + d[1] + d[2];
+            (all.abs() > 1e-6 && d.iter().all(|v| v / all > -1e-3)).then(|| (0..3).map(|e| d[e] / all * t[e][1]).sum::<f64>())
+        };
+        ground.get(&square(x, z)).and_then(|l| l.iter().filter_map(over).max_by(f64::total_cmp))
+    };
+    let mut worst = (f64::NEG_INFINITY, [0.0; 3]);
+    for t in &hung {
+        for (a, b) in (0..=4).flat_map(|a| (0..=4 - a).map(move |b| (a as f64 / 4.0, b as f64 / 4.0))) {
+            let p = std::array::from_fn(|k| a * t[0][k] + b * t[1][k] + (1.0 - a - b) * t[2][k]);
+            // (the highest ground within a hand's breadth or two: on a wall a hair aside is metres of height)
+            let round = [[0.0, 0.0], [0.25, 0.0], [-0.25, 0.0], [0.0, 0.25], [0.0, -0.25]];
+            let y = top(p).and_then(|_| round.iter().filter_map(|d| top([p[0] + d[0], p[1], p[2] + d[1]])).max_by(f64::total_cmp));
+            if let Some(y) = y.filter(|y| p[1] - y > worst.0) {
+                worst = (p[1] - y, p);
+            }
+        }
+    }
+    worst
+}
+
+/// On a cliff whose top falls away behind its edge no skirt stands over the ground: looked at from above it would be a brown sheet.
+#[test]
+fn no_skirt_stands_over_a_top_that_falls_away() {
+    for (name, steep, falls) in [("rock-top-level", 8.0, 0.0), ("rock-top-tenth", 8.0, 0.1), ("rock-top-fifth", 8.0, 0.2), ("rock-ridge", 8.0, 1.0), ("rock-top-75", STEEP, 0.2)] {
+        let root = cliff_of(name, Shape { steep, falls, ..Shape::default() });
+        let b = Pictures::open_uncached(&root).unwrap();
+        let (by, at) = skirt_over_the_ground(&drawn(&b, false, CHUNK_LEVEL));
+        assert!(by.is_finite() && by < 0.05, "{name}: a skirt stands {by:.2} m over the ground at {at:?}");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+}
+
+/// The same on real ground: printed for the brick that holds `M7_AT` (latitude, longitude) of the set of `M7_WORLD`.
+#[test]
+#[ignore = "reads a set of bricks: M7_WORLD, M7_AT"]
+fn how_far_a_skirt_stands_over_real_ground() {
+    let root = crate::world_fetch::home().expect("M7_WORLD: a set of bricks");
+    let at: Vec<f64> = std::env::var("M7_AT").expect("M7_AT").split(',').map(|v| v.parse().unwrap()).collect();
+    let brick = Cell::of_latlon(at[0], at[1], BRICK_LEVEL);
+    let b = of(&crate::world_bricks::of(&root, brick).unwrap());
+    for c in brick.children(TILE_LEVEL - BRICK_LEVEL) {
+        let mut all: Vec<MeshObject> = b.cells(c, false, CHUNK_LEVEL).unwrap().values().cloned().collect();
+        all.iter_mut().for_each(|o| assert_eq!(world_bake::expand(o, world_bake::build_origin(&b.frame, c)), 0));
+        let (by, [x, y, z]) = skirt_over_the_ground(&all);
+        let p = m7_scene::s2cell::latlon_of_xyz(b.frame.xyz(x, z));
+        println!("tile {}: {by:.2} m over the ground at {:.5}, {:.5}, {y:.0} m up", c.token(), p[0], p[1]);
+    }
 }

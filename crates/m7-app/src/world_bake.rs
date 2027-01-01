@@ -241,7 +241,7 @@ fn skirts(ground: &MeshBuilder, o: &Outline, beside: impl Fn(bevy::math::Vec3, b
                     let low = beside(va, vc);
                     let down = |v: Vec3| Vec3::new(v.x, (v.y.min(low) - SKIRT_DEPTH as f32).max(foot.min(v.y)), v.z);
                     let (ba, bc) = (back(va), back(vc));
-                    let (va2, vc2) = (down(va) + ba, down(vc) + bc);
+                    let (va2, vc2) = (down(va + ba), down(vc + bc));
                     // (set back, it is joined to the edge: beside ground that has another, seen from far, a slot would open there)
                     let lid = (ba, bc) != (Vec3::ZERO, Vec3::ZERO);
                     let edge = (va, vc);
@@ -393,7 +393,7 @@ pub(crate) fn cell_object(f: &S2Frame, cell: Cell, kind: Kind, mut c: CellOut, t
         let mut sk = MeshBuilder::new();
         // (where the ground is drawn in rows, `Tiles::rows`, a skirt right under its edge would stand before those pushed in)
         let rows = kind == Kind::ChunkFull && cell.level <= crate::world_bricks::CHUNK_LEVEL;
-        let back = |v| if rows { crate::rock_faces::behind(t, v) } else { bevy::math::Vec3::ZERO };
+        let back = |v| if rows { crate::rock_faces::behind(t, sh, v) } else { bevy::math::Vec3::ZERO };
         skirts(gb, &Outline::new(f, cell), |_, _| f32::INFINITY, |a, c| road_view::strip_foot(t, sh, a, c), back, &mut sk);
         let g0 = c.layers.get_mut(&0).unwrap();
         g0.pos.extend(sk.pos);
