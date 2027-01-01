@@ -1,0 +1,8 @@
+// Buildings, walls, land cover, waterways and sign nodes of the valley north of the Busa window, to Sarche (three
+// boxes, as the lidar's tiles there lie), as OpenStreetMap had them at
+// the date below, that of osm_extra.overpassql; sent to the Overpass API.
+[out:json][timeout:180][date:"2026-12-16T22:22:12Z"];
+(way[building](45.946,10.857,46.002,10.951);way[barrier](45.946,10.857,46.002,10.951);way[natural](45.946,10.857,46.002,10.951);way[landuse](45.946,10.857,46.002,10.951);way[waterway](45.946,10.857,46.002,10.951);way[man_made](45.946,10.857,46.002,10.951);node[place](45.946,10.857,46.002,10.951);node[highway](45.946,10.857,46.002,10.951);node[traffic_sign](45.946,10.857,46.002,10.951);node[crossing](45.946,10.857,46.002,10.951);
+ way[building](46.002,10.857,46.042,10.964);way[barrier](46.002,10.857,46.042,10.964);way[natural](46.002,10.857,46.042,10.964);way[landuse](46.002,10.857,46.042,10.964);way[waterway](46.002,10.857,46.042,10.964);way[man_made](46.002,10.857,46.042,10.964);node[place](46.002,10.857,46.042,10.964);node[highway](46.002,10.857,46.042,10.964);node[traffic_sign](46.002,10.857,46.042,10.964);node[crossing](46.002,10.857,46.042,10.964);
+ way[building](46.042,10.857,46.070,10.991);way[barrier](46.042,10.857,46.070,10.991);way[natural](46.042,10.857,46.070,10.991);way[landuse](46.042,10.857,46.070,10.991);way[waterway](46.042,10.857,46.070,10.991);way[man_made](46.042,10.857,46.070,10.991);node[place](46.042,10.857,46.070,10.991);node[highway](46.042,10.857,46.070,10.991);node[traffic_sign](46.042,10.857,46.070,10.991);node[crossing](46.042,10.857,46.070,10.991););
+out tags geom;

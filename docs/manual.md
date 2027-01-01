@@ -1484,11 +1484,14 @@ training area's pieces (`ramp-20`, ...), `circuit` and the Scrub Loop's stations
 coast road `lampare` is the long race's start box and `tusa-milianni` the short one's. `7m
 --help` lists the names each scene knows (not those of bricks read from an address).
 
-The Busa, the plain at the head of Lake Garda, is in the world scene too, still in the
+The Busa, the land round the head of Lake Garda, is in the world scene too, still in the
 making (`--scene world --at arco`; on Windows, "Play - Busa, Riva to Arco";
 [real-roads.md](real-roads.md#the-busa-in-the-making) describes it). It has no timed run; the
 centres of Riva and Arco are drivable, every lane of Arco's old town included (a few too
-tight to get through yet). Where the scene bricks carry its model, Arco's castle stands on its rock
+tight to get through yet). Where the scene bricks carry them, the shore roads go on south along both sides of the
+lake to the province's border and a little past it, and the valley road goes on north by `--at Dro` and
+`--at Pietramurata` to `--at Sarche` and Lago di Toblino. East of it lie the villages of the Cavedine valley (`--at Cavedine`,
+`--at Lasino`) and Monte Bondone: its mountain road climbs from the edge of Trento (`--at Sardagna`) over the top and down to the valley. (High on the mountain the game does not draw houses and trees yet.) Where the scene bricks carry its model, Arco's castle stands on its rock
 with its towers and walls, which are solid, and shows from 5 km away. Its vineyards stand in rows of
 pergola, two-armed on the valley floor and one-armed on the slopes; a car drives
 through them, as it does through every tree along the real roads.
@@ -2902,6 +2905,7 @@ Three presets, `low`, `medium` and `high`, set in the setup drawer (**Engine & s
 | trees / buildings and walls / props drawn out to | 200 / 350 / 80 m (buildings and walls 200 m with the town work, below) | 455 / 770 / 245 m | 650 / 1100 / 350 m |
 | masonry wall faces / verge grass, shrubs, posts | none / none | 155 / 110 m | 220 / 160 m |
 | scene geometry | full near the car, lighter beyond (below) | full | full |
+| cliffs | smooth | in beds, with ledges | in beds, with ledges |
 | smoke puffs / skid-mark pieces | 40 / 800 | 100 / 2000 | 160 / 3000 |
 
 The 3D view is drawn into its own image at the preset's pixel count and scaled up to the
@@ -2956,6 +2960,8 @@ copings; plain wall faces and bare verges; the distant landscape
 in coarser cells beyond 3 km. On the real roads, where the scene bricks have a model of the cypress, cypresses
 have slender, tapering crowns in full detail and are narrow cones in the lighter one, and where they have a model of the
 round tree, even the lowest round trees stand on a trunk.
+The beds of cliffs are the exception: on `low` rock is smooth near the car too, or its ledges would come and go as you drive
+along a cliff.
 
 The road scenes have towns to draw, and rules of their own for it. On `low`: buildings and walls
 drawn to 200 m instead of 350 m, village streets and squares on a 3 m grid (1.5 m beside a

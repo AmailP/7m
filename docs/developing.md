@@ -239,10 +239,10 @@ Workspace:
 - `crates/m7-open`: the CC Baker, from open elevation data and outlines of houses to the folder `open/`:
   `cargo run --release -p m7-open -- OUT_DIR OPEN_SOURCES packaging/inputs/open.txt packaging/inputs/open-sources.ron packaging/inputs/open-rules.ron [BRICK...]`.
   `OSM_SOURCES` and `OPEN_SOURCES` are the bakers' input folders (`sources/osm`, `sources/open`), which
-  `scripts/fetch-sources.sh sources [AREA]` downloads (944 MB in all; `--list` names the areas; the area `coast` comes without `hill`, the map that
+  `scripts/fetch-sources.sh sources [AREA]` downloads (3.6 GB in all, 3.4 GB of it the area `busa`, of which 2.7 GB were not in the store yet on 1 January 2027; `--list` names the areas; the area `coast` comes without `hill`, the map that
   the ground behind it is made from: fetch both; `--check` compares a folder
-  with the lists; `tools/test-fetch-sources.sh` tests it without the network). A `BRICK` is a cell's token (`13173bc`); without one all are baked (heights: 42 s and 4 GB of
-  memory on eighteen cores; one brick 16 s). A brick is the same bytes either way.
+  with the lists; `tools/test-fetch-sources.sh` tests it without the network). A `BRICK` is a cell's token (`13173bc`); without one all are baked (heights, the area `busa` alone: 104 s and 13 GB of
+  memory on eighteen cores that had other work too; one brick of it 84 s). A brick is the same bytes either way.
 - `crates/m7-inputs`: what lets a file into a baker. An input folder has a list, `sources.txt`: for each
   file its path, SHA-256, bytes, source, licence and origin, tabs between. The baker stops on
   anything not on it, on a content that is not its folder's, and on a line that is not in the
@@ -2143,10 +2143,11 @@ The example is the Busa's, [`assets/overrides/ours/busa.ron`](../assets/override
 | `label` | for the reader and the log |
 | `colours` | six hex digits (sRGB) by name: a kind of ground (`sand`, `grass`, `scrub`, `trees`, `rock`, `paved`, `ballast`, `orchard`, `wetland`, `gravel`), `hill`, the green of slopes, or `steep`, the bare earth of steep ground. `orchard` colours vineyards too. What is not named keeps its colour |
 | `fade_m` | how far inside the outline the colours are whole, 0 to 2,000 m; 40 where it is left out |
+| `beds` | how steep rock is drawn there ([below](#the-beds-of-steep-rock)) |
 | `ground` | the kind of ground that lies there: `Sand`, `Grass`, `Scrub`, `Trees`, `Rock`, `Orchard`, `Vineyard` (since 31 December 2026: a game of before leaves out the whole file that says it), `Wetland`, `Gravel` (a river's bed), `Paved(Asphalt)` or `Paved(Stone)` (setts). `Paved(Gravel)` is a fault for now: a gravel yard is not built yet |
 | `outline` | 3 to 4,096 corners in turn, latitude and longitude; not crossing itself, at most 60 degrees across |
 
-An entry has colours, a kind of ground, or both. Where areas lie over each other the smaller has the word. A name given twice is a fault.
+An entry has colours, beds, a kind of ground, or more of them than one. Where areas lie over each other the smaller has the word. A name given twice is a fault.
 
 **A kind of ground** is laid over what the map has there, and everything follows by the join's own rules (`join::kinds`):
 
@@ -2172,6 +2173,26 @@ refuses a places' file with a `look` whole, so an area's look is best a file of 
 
 `tools/test-made-up-area.sh` holds the made-up area's blue meadow. The timings behind the figures in `design.md` are `what_an_area_costs` (`M7_WORLD`, `M7_AT=45.919,10.885`) and
 `how_long_a_saved_colour_takes` (`M7_LOOK_SET`, a set whose `overrides/` may be written to), both `--ignored`, in an `alone` slot.
+
+#### The beds of steep rock
+
+`beds: (slant_deg: 33.0, falls_to_deg: 261.0)` in an entry of `look` sets how steep rock is drawn inside its outline
+([the note](superpowers/specs/2026-12-31-rock-faces-design.md); [how it is drawn](design.md#the-beds-of-steep-rock)). A change saved while the game runs is
+drawn as a colour's is. What is left out is as everywhere:
+
+| Field | everywhere | |
+|---|---:|---|
+| `row_m` | 3 | the mean height of a row, 1 to 20 m; a bed with its ledge is two |
+| `massive_m` | 18 | the height of a massive bed, now and then among thin ones: 0 for none, else one row to six |
+| `ledges` | 1 | how much the ledges' share of a bed varies, 0 to 1 |
+| `pinch` | 1 | how far thin beds give way to a thick one along the face, 0 to 1 |
+| `slant_deg`, `falls_to_deg` | 0, 0 | how far the beds lie aslant, 0 to 60, and the bearing they fall towards, from the north of the region's metres, which is within about a degree of true north (0.9 at Arco). The slant is measured from the outline's first corner: another first corner moves the beds up or down |
+| `jagged_m`, `blocks_m` | 1, 2 | how far an edge goes up or down, in small teeth and in blocks, 0 to 10 m |
+| `stack` | 0 | which order of beds the place has, 0 to 999 |
+| `lift_m` | 0 | how far the beds are moved up the face, −500 to 500 m: to have a ledge where a photograph shows it |
+
+The values of everywhere are by eye. What the rows cost a brick is `what_a_bricks_pictures_cost` (`M7_WORLD`, `M7_AT=45.925,10.886`), `--ignored`, in an `alone` slot. Beds do not fade in: a place has those of the smallest area that holds it and gives some, so an outline
+is best drawn over ground that is not steep: across a face the lines of the two sides break off along an upright seam, and the log names the area once with a place on it. A game older than this refuses a file with `beds` whole.
 
 ### Landmark model sources
 

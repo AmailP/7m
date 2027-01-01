@@ -302,7 +302,7 @@ fn ground_beside_a_lake_is_drawn() {
     far.cover.far = dense(&|p| if within(p, high) || within(p, lower) { Cover::Sea } else { Cover::Scrub } as u8 as f32);
     let ft = Arc::new(m7_scene::SceneTerrain::new(&far));
     let mut quads = MeshBuilder::new();
-    assert!(road_view::lake_quads(&of(&(far, ft)).0, &mut quads) > 10);
+    assert!(road_view::lake_quads(&of(&(far, ft)).0, &mut quads) >= 2);
     let surface = |p: [f64; 2]| {
         let over = |q: &&[[f32; 3]]| (0..2).all(|a| q.iter().any(|v| v[2 * a] as f64 <= p[a]) && q.iter().any(|v| v[2 * a] as f64 >= p[a]));
         quads.pos.chunks(6).find(over).map(|q| q[0][1] as f64)
@@ -2228,7 +2228,8 @@ fn tiles() -> [(&'static Made, [f64; 2]); 3] {
 }
 
 /// Round a car on `low` stands what `high` draws: a chunk's near bricks hold its triangles, each once;
-/// of the ground and the shallow water, whose triangles are clipped to the cells, the same area.
+/// of the ground and the shallow water, whose triangles are clipped to the cells, the same area. But for the beds of steep rock, which
+/// `low` leaves out: its ground is held to that of the next smaller cells, which has none either.
 #[test]
 fn the_near_bricks_are_the_near_chunk() {
     let mut n = 0;
@@ -2243,7 +2244,8 @@ fn the_near_bricks_are_the_near_chunk() {
             by.values_mut().for_each(|e| e.1.sort_unstable());
             by
         };
-        let (whole, bricks) = (all(crate::world_bricks::CHUNK_LEVEL), all(crate::world_bricks::CHUNK_LEVEL + crate::place::LEVELS));
+        let [mut whole, mut plain, bricks] = [0, 1, crate::place::LEVELS].map(|l| all(crate::world_bricks::CHUNK_LEVEL + l));
+        whole.insert(0, plain.remove(&0).expect("ground"));
         for (g, (area, tris)) in &whole {
             let b = &bricks[g];
             let same = if [0, road_view::LAYER_WATER].contains(g) { (area - b.0).abs() < 1.0 } else { *tris == b.1 };

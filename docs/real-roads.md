@@ -10,7 +10,8 @@ of Sicily:
   right-hand lane facing west (towards Cefalù).
 
 A second one, still in the making, is `busa`,
-the plain at the head of Lake Garda between Riva del Garda and Arco (see
+the head of Lake Garda round Riva del Garda and Arco, with both shores to the province's border, the valley of the Sarca to Sarche, the
+Cavedine valley and Monte Bondone (see
 [The Busa](#the-busa-in-the-making)).
 
 Today's scene bricks (format v12) are written by two bakers, one per licence
@@ -425,9 +426,30 @@ Its rock and its paving have colours of their own, chosen by eye (`assets/overri
 - No orthophotos: widths come from OSM tags and class defaults, the ground cover from
   OSM areas and the lidar canopy.
 
+**South to the border, north to Sarche, and over Monte Bondone** (1 January 2027; the two bakers' inputs alone, no scene of `window.json`). 1,241 more
+tiles of each of the two lidar models, from the same folders of the Province:
+
+- both shores of the lake, E 640 to 649 km, N 5,076 to 5,080 km, as far as the Province has tiles: its border;
+- the valley of the Sarca, E 644 to 651 km (652 from N 5,096 km on), N 5,089 to 5,102.5 km, and the whole Lago di Toblino;
+- the Cavedine valley and Monte Bondone, E 650 to 663 km, N 5,091 to 5,106 km. The mountain road, the SP85, lies in it from end to end. Trento is left out: the
+  ground ends at the Adige.
+
+They are on `packaging/inputs/open.txt` in the form of the older ones: whole centimetres, values unchanged. The map for them is six extracts beside the
+older three, with the same questions and the same dates of 16 December 2026 (`data/busa/*_south.overpassql`, `*_valley.overpassql`, `*_bondone.overpassql`).
+The Busa's bricks are 163 MB with all this, 36 MB without. Design: `docs/superpowers/specs/2027-01-01-busa-to-the-border-and-sarche-design.md`.
+
+Known:
+
+- On the lake's west shore the Province's ground ends at 45.837° N, before the Galleria delle Naiadi. The map goes further: 3.1 km more of the SS45bis and 1.2 km of the
+  road past the border on the east shore lie on the coarse 30 m model. The east one is driven to its end, the west one to 45.8245° N, 1.1 km short of it; the ground beside the road is coarse.
+- Between 45.938 and 45.946° N, 10.930 and 10.951° E (1.3 km² of slope north-east of Arco) no extract holds the map: 5 tracks, 5 paths and 6 houses are missing.
+- High up the game draws no trees and no houses, only their shadows. Seen on `high`: no trees at 986 m, no houses at 1,408 m, both there some 200 m lower (Candriai,
+  Vason, the Viote). The lower levels have shorter reaches, so it should start lower there; not looked at closely. The bricks have the houses and trees.
+
 **Getting the data.** A clone has `data/busa/window.json`, the lake outlines
-(`osm_water.json`) and two Overpass queries, `data/busa/*.overpassql`; everything else is
-fetched:
+(`osm_water.json`) and the Overpass queries, `data/busa/*.overpassql`. `tools/fetch-data.sh` fetches the old square, with the two queries `osm.overpassql` and
+`osm_extra.overpassql`; what came on 1 January 2027 is fetched with the bakers' other files, by `scripts/fetch-sources.sh`, once it is in the
+project's store (not yet on that day):
 
 ```sh
 tools/fetch-data.sh --dry-run busa   # what is missing, from where, how big (no network)
@@ -523,6 +545,11 @@ level and would be drawn over that ground.
   band along its shore; far shores are kept from sinking under their lake by the earth's
   curvature as the sea's are; parked vehicles and grass tufts keep off the water. The car
   can drive into a lake and along its bed, as into the sea: no water is simulated.
+- *From scene bricks* a lake whose surface a brick measured (five nodes of 16 m or more: fewer
+  may all be its shore's) is drawn whole, to its outline in the map of the far view, at the one
+  level its bricks give it, also where the survey ended and in cells without ground of their own
+  (Lake Garda down to its southern end). It ends at the side of its level-5 cell. A lake that no
+  brick measured has no level yet, and is dry ground (Lago di Ledro, Lago d'Idro).
 
 **Ground above 605 m.** Up to format v7 the height grid held centimetres in 16 bits from
 -50 m, so nothing above 605.34 m; 23 % of the Busa's window is higher (to 1,578 m). From

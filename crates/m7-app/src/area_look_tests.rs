@@ -327,6 +327,8 @@ fn what_an_area_costs() {
         let [low, high, mid, far] = took[n].map(|t| t / ROUNDS as f64 * 1e3);
         let of = |k: usize| 100.0 * (took[n][k] / took[0][k] - 1.0);
         println!("{name}: the brick's pictures low {low:.0} ms ({:+.1} %), high {high:.0} ms ({:+.1} %); a mid {mid:.0} ms ({:+.1} %), a far {far:.0} ms ({:+.1} %); {} and {} triangles", of(0), of(1), of(2), of(3), tris[n][0], tris[n][1]);
-        assert_eq!(tris[n], tris[0]);
+        // (a colour adds no triangle; the repository's files give beds too, which `low` does not draw)
+        assert_eq!(tris[n][0], tris[0][0]);
+        assert!(tris[n][1] == tris[0][1] || *name == "the repository's");
     }
 }

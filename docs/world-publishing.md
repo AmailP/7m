@@ -299,15 +299,15 @@ Cloudflare's R2 price list (Standard storage), read on 20 December 2026:
 | Reads (class B) | $0.36 per million | 10 million |
 | Egress | free | |
 
-For the coast, the Busa and the lot (51 MB in 461 files, counted in a set of format v12 of 28 December 2026), with the
+For the coast, the Busa and the lot (194 MB in 603 files, counted in the set of format v12 of 1 January 2027), with the
 138 MB in 1,369 files of format v11 beside them:
 
 - **Storage**: inside the free 10 GB.
-- **Publishing**: a full publication is about 460 writes and a few listings, and the
+- **Publishing**: a full publication is about 600 writes and a few listings, and the
   same number of reads back; well inside the free requests.
 - **Players**: no egress charge. A player who drives everywhere
-  reads each file once (about 460 reads), after which the cache serves it; the free
-  10 million reads a month are about 21,000 such players.
+  reads each file once (about 600 reads), after which the cache serves it; the free
+  10 million reads a month are about 16,700 such players.
 
 So: nothing a month while the world stays under 10 GB and the reads under 10 million.
 

@@ -6,4 +6,10 @@ coast/osm_hill.json	92b365aae0ea026f53b1b29624fcce122697c4ce5b10de4980bef2a9f2d5
 coast/osm_extra_hill.json	f4ea06d41e6823dc7d3d09bf85963d62742abb41b92186e023ec8fa346e82ade	1360209	OpenStreetMap	ODbL 1.0	Overpass API (overpass-api.de); maps/tusa-hill-2026-12-29
 busa/osm.json	cb80490aa4e431efe5ae4a9c2d8452f07a0caaf5f8c0614429fc59a593594252	11407255	OpenStreetMap	ODbL 1.0	Overpass API (overpass-api.de); maps/busa
 busa/osm_extra.json	2ec4e2436965dbb5892d98a2cdc1e0318a6f68f175764f97b07b941c46c96d4a	42891217	OpenStreetMap	ODbL 1.0	Overpass API (overpass-api.de); maps/busa
+busa/osm_south.json	804eb92fbf44aac25fe386c5fe5db4ede6c4676cbffa49c921ed2f5d244c03c1	802425	OpenStreetMap	ODbL 1.0	Overpass API (overpass-api.de); maps/busa-2027-01-01
+busa/osm_extra_south.json	41e802983d6a4ea86fb12572c2248d3c5f8ea495ce04cc72e2b54d6089400523	1908536	OpenStreetMap	ODbL 1.0	Overpass API (overpass-api.de); maps/busa-2027-01-01
+busa/osm_valley.json	cdc518243bfc960f38b632c5ff76d281997ff4050c96d88cda987e2fc542cd00	5381854	OpenStreetMap	ODbL 1.0	Overpass API (overpass-api.de); maps/busa-2027-01-01
+busa/osm_extra_valley.json	0b6197b5d08fac5425bf5a1a52a8f377ad251fca3605aa78d5b32678b2ef75ff	19744034	OpenStreetMap	ODbL 1.0	Overpass API (overpass-api.de); maps/busa-2027-01-01
+busa/osm_bondone.json	88ac13559d14f269afde0ed3821b876063e87f8411a358ef653651b3ae63f113	8128377	OpenStreetMap	ODbL 1.0	Overpass API (overpass-api.de); maps/busa-2027-01-01
+busa/osm_extra_bondone.json	99e0bf701542b353e4bf640e6bdd33e280a7dc947925d604d0d32e3f9749c9cb	29304864	OpenStreetMap	ODbL 1.0	Overpass API (overpass-api.de); maps/busa-2027-01-01
 busa/osm_water.json	676cc25a4ed1b22eea65e7c1abafd0e9bf81078f0c8a134195db56122d9dc139	4184309	OpenStreetMap	ODbL 1.0	Overpass API (overpass-api.de); maps/busa

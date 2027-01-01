@@ -221,8 +221,8 @@ pub(crate) fn chunk_pieces(road: &RoadScene, sh: &road_view::Shared, key: (i32, 
 /// The skirt under a cell's ground: along each stretch of its outline where the ground's
 /// triangles have an edge on it, `SKIRT_DEPTH` down, facing out; from the ground beside it where
 /// `beside` an edge that is lower; `foot` is how far down it may reach under an edge
-/// (`road_view::strip_foot`: a tunnel's roof).
-fn skirts(ground: &MeshBuilder, o: &Outline, beside: impl Fn(bevy::math::Vec3, bevy::math::Vec3) -> f32, foot: impl Fn(bevy::math::Vec3, bevy::math::Vec3) -> f32, b: &mut MeshBuilder) {
+/// (`road_view::strip_foot`: a tunnel's roof), `back` how far into the ground it hangs at a point (`rock_faces::behind`).
+fn skirts(ground: &MeshBuilder, o: &Outline, beside: impl Fn(bevy::math::Vec3, bevy::math::Vec3) -> f32, foot: impl Fn(bevy::math::Vec3, bevy::math::Vec3) -> f32, back: impl Fn(bevy::math::Vec3) -> bevy::math::Vec3, b: &mut MeshBuilder) {
     let n = ground.pos.len() / 3;
     for t in 0..n {
         for k in 0..3 {
@@ -240,7 +240,12 @@ fn skirts(ground: &MeshBuilder, o: &Outline, beside: impl Fn(bevy::math::Vec3, b
                     }
                     let low = beside(va, vc);
                     let down = |v: Vec3| Vec3::new(v.x, (v.y.min(low) - SKIRT_DEPTH as f32).max(foot.min(v.y)), v.z);
-                    let (va2, vc2) = (down(va), down(vc));
+                    let (ba, bc) = (back(va), back(vc));
+                    let (va2, vc2) = (down(va + ba), down(vc + bc));
+                    // (set back, it is joined to the edge: beside ground that has another, seen from far, a slot would open there)
+                    let lid = (ba, bc) != (Vec3::ZERO, Vec3::ZERO);
+                    let edge = (va, vc);
+                    let (va, vc) = (va + ba, vc + bc);
                     // (facing away from the cell's middle)
                     let mid = crate::meshes::to_f32(0.5 * (o.k[0][0] + o.k[2][0]), 0.5 * (o.k[0][1] + o.k[2][1]));
                     let mid = Vec3::new(mid[0], 0.0, mid[1]);
@@ -258,6 +263,13 @@ fn skirts(ground: &MeshBuilder, o: &Outline, beside: impl Fn(bevy::math::Vec3, b
                         b.pos.push(p.into());
                         b.nor.push(nrm.into());
                         b.col.push(road_view::SKIRT);
+                    }
+                    if lid {
+                        // (facing out of the cell too)
+                        let from = (edge.0 + edge.1) * 0.5 - Vec3::new(out.x, 0.0, out.z).normalize_or_zero();
+                        b.colour = road_view::SKIRT;
+                        b.tri(edge.0, edge.1, vc, Some(from));
+                        b.tri(edge.0, vc, va, Some(from));
                     }
                     break;
                 }
@@ -379,7 +391,10 @@ pub fn build_origin(f: &S2Frame, c: Cell) -> [f64; 2] {
 pub(crate) fn cell_object(f: &S2Frame, cell: Cell, kind: Kind, mut c: CellOut, t: &m7_scene::SceneTerrain, sh: &road_view::Shared) -> Option<(MeshObject, usize)> {
     if let Some(gb) = c.layers.get(&0) {
         let mut sk = MeshBuilder::new();
-        skirts(gb, &Outline::new(f, cell), |_, _| f32::INFINITY, |a, c| road_view::strip_foot(t, sh, a, c), &mut sk);
+        // (where the ground is drawn in rows, `Tiles::rows`, a skirt right under its edge would stand before those pushed in)
+        let rows = kind == Kind::ChunkFull && cell.level <= crate::world_bricks::CHUNK_LEVEL;
+        let back = |v| if rows { crate::rock_faces::behind(t, sh, v) } else { bevy::math::Vec3::ZERO };
+        skirts(gb, &Outline::new(f, cell), |_, _| f32::INFINITY, |a, c| road_view::strip_foot(t, sh, a, c), back, &mut sk);
         let g0 = c.layers.get_mut(&0).unwrap();
         g0.pos.extend(sk.pos);
         g0.nor.extend(sk.nor);
@@ -635,7 +650,7 @@ impl<'a> Land<'a> {
         }
         let mut sk = MeshBuilder::new();
         // (seen from afar only: it knows no tunnels)
-        skirts(&ground, &o, |a, c| self.lowest(a, c), |_, _| f32::NEG_INFINITY, &mut sk);
+        skirts(&ground, &o, |a, c| self.lowest(a, c), |_, _| f32::NEG_INFINITY, |_| bevy::math::Vec3::ZERO, &mut sk);
         b.pos.extend(ground.pos);
         b.nor.extend(ground.nor);
         b.col.extend(ground.col);

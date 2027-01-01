@@ -42,7 +42,7 @@ mod signs;
 mod things;
 
 pub use houses::{left_open, Source, PLACE};
-pub use far::{coarse, header, merged, open_water, over_panorama, panorama, waters, Coarse, Lake};
+pub use far::{coarse, header, merged, of_surface, open_water, over_panorama, panorama, waters, Coarse, Lake};
 pub use gone::{houses_at, without};
 pub use kinds::{on_water, too_wide, KindArea};
 pub use land::height_of;

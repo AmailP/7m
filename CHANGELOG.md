@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **The Busa goes on: south along the lake, north to Sarche, and over Monte Bondone** (online since 1 January 2027). Both shore roads of Lake Garda reach the
+  province's border, past Tempesta on the east side. The valley road goes by Dro and Pietramurata to Sarche and Lago di Toblino. East of it
+  come the Cavedine valley and the whole of Monte Bondone, with its mountain road from the edge of Trento over the top; high up, houses and trees are not drawn yet.
 - The gamepad steers and brakes by what the car can do, each car by its own. With the driving aids on the whole stick is the car's best
   cornering at its speed, and the brake lets one wheel lock, not two; the stop is longer in most cars, most of all on loose ground.
   With the aids off the stick's reach falls from full lock at a standstill to 35 % at the car's top speed, and the triggers are the
@@ -17,6 +20,7 @@
   stop, by what the simulation says and no more: a few centimetres as you drive, more on a hard landing, best seen close to a
   wheel. Replays show it too.
 - No cars are parked on the motorway any more.
+- Lake Garda is whole: its water goes on to the southern end, where it used to stop in a straight line with dry ground beyond.
 - A run with a hidden window, and any run for pictures or the bench, no longer reads gamepads, wheels and pedals, nor opens a
   wheel's force feedback: what somebody holds in their hands does not drive its car. (With `--pad-debug`,
   for looking at what a device sends, a run whose window shows still reads them.)
@@ -28,6 +32,8 @@
 - **Every picture the game saves says where it was taken**: latitude, longitude and compass heading at the bottom edge, clear of
   the dials and cards, ready to paste into a map. The `.txt` beside a screenshot has them for the car, the camera and each
   note, and so has the line copied to the clipboard.
+- **Rock has beds.** Steep cliffs are drawn in layers with ledges, in pale, ochre and grey tones with dark streaks, in the place of one smooth
+  sheet; on `medium` and `high`. What a car drives on is as it was.
 - **The globe is a map close in.** Under some 400 km the coloured squares go over into the country itself: mountains, whole lakes,
   the coast and the main roads, and lower down the streets, tracks, fields and houses. A line shows where you can drive, green on this machine
   and orange online. The plate **light | dark** at the top left changes its colours; it starts dark.
