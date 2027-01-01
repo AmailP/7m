@@ -23,8 +23,8 @@
 
 | | Decision | Why |
 |---|---|---|
-| D1 | Settings: `row_m` 3, `massive_m` 18, `ledges` 1, `pinch` 1, `slant_deg` 0, `falls_to_deg` 0, `jagged_m` 1, `blocks_m` 2, `stack` 0 where left out | the spec's column "everywhere" |
-| D2 | Bounds: `row_m` 1 to 20; `massive_m` 0 or `row_m` to 6 `row_m`; `ledges`, `pinch` 0 to 1; `slant_deg` 0 to 60; `falls_to_deg` 0 up to 360; `jagged_m`, `blocks_m` 0 to 10; `stack` 0 to 999 | our choices. A massive bed over 12 rows would leave the other eleven beds no height; the line order holds for any jitter, since knots stand three times its size apart |
+| D1 | Settings: `thick_m` 18, `slant_deg` 0, `falls_to_deg` 0, `jagged_m` 1, `lift_m` 0 where left out | the spec's table of settings |
+| D2 | Bounds: `thick_m` 0 (all beds nearly alike in height) or 6 to 18 (beds uneven, at any value), from a bed's mean height to three times that; `slant_deg` 0 to 60; `falls_to_deg` 0 up to 360; `jagged_m` 0 to 5; `lift_m` -500 to 500 | our choices. A thick bed over 12 rows would leave the other eleven beds no height; the line order holds for any jitter, since knots stand three times its size apart |
 | D3 | A triangle has the settings of the place of its middle | one triangle, one order of lines |
 | D4 | Rows are drawn when the geometry is the full one and the picture is cut no finer than `CHUNK_LEVEL` | the finer cut is `low`'s near bricks alone |
 | D5 | The skirt of a pushed edge begins 1.5 m into the rock | the deepest a row goes in is 0.6 m x 1.2 = 0.72 m, and out as much: more than both together |
@@ -42,10 +42,10 @@
 
 **Files:** `crates/m7-scene/src/placed.rs`, `crates/m7-app/src/area_look.rs`, `docs/developing.md`
 
-**Interfaces:** produces `placed::Beds { row_m, massive_m, ledges, pinch, slant_deg, falls_to_deg, jagged_m, blocks_m: f64, stack: u32 }` (`Copy`, `Default` as D1), `Look::beds: Option<Beds>`, and `AreaLook::beds(&self, p: [f64; 2]) -> Beds`.
+**Interfaces:** produces `placed::Beds { thick_m, slant_deg, falls_to_deg, jagged_m, lift_m: f64 }` (`Copy`, `Default` as D1), `placed::Rock::Layered(Beds)`, `Look::rock: Option<Rock>`, and `AreaLook::rock_at(&self, p: [f64; 2]) -> Option<usize>`, the number of the area whose rock a place has.
 
-- [ ] Tests in `placed.rs`: `beds_are_read` (left-out fields have D1's values; an entry of beds alone is taken); `every_fault_of_beds_is_named` (each bound of D2 and NaN, one fault each); the "says neither" fault now reads `neither colours, nor beds, nor a kind of ground`; `without_its_colours_a_file_is_what_else_it_says` also for changed beds.
-- [ ] Tests in `area_look.rs`: `the_smallest_area_with_beds_has_the_word` (a smaller area of colours alone does not count); `beds_do_not_fade`; `other_beds_are_another_stamp`; an entry of beds alone changes no colour.
+- [ ] Tests in `placed.rs`: `beds_are_read` (left-out fields have D1's values; an entry of a rock alone is taken); `every_fault_of_beds_is_named` (each bound of D2 and NaN, one fault each); the "says neither" fault now reads `neither colours, nor rock, nor a kind of ground`; `without_its_colours_a_file_is_what_else_it_says` also for changed beds.
+- [ ] Tests in `area_look.rs`: `the_smallest_area_with_beds_has_the_word` (a smaller area of colours alone does not count); `beds_do_not_fade`; `other_beds_are_another_stamp`; an entry of a rock alone changes no colour.
 - [ ] See them fail, implement, see them pass, with `area_look`'s and `overrides`' own tests. Documents: the field in `developing.md`. Commit.
 
 ### Task 2: The formula
@@ -75,7 +75,7 @@
 
 ### Task 5: The Busa's two cliffs, and the seam said
 
-**Files:** create `assets/overrides/ours/busa-rock.ron`; `assets/overrides/ours/files.txt` (by `m7-overrides list`); `crates/m7-app/src/rock_faces.rs`
+**Files:** create `assets/overrides/open/busa-rock.ron`; `assets/overrides/open/files.txt` (by `m7-overrides list`); `crates/m7-app/src/rock_faces.rs`
 
 - [ ] Test `an_outline_over_steep_rock_is_said_once`. Outlines chosen over ground under 60 degrees, checked against the bricks.
 - [ ] Pictures with `render3.py`'s frames beside the approved ones; every log read for "panicked" and "0 waiting". Commit.

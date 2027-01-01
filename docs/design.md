@@ -6081,7 +6081,7 @@ drives on, where trees and landmarks stand and what the join does are as they we
 - *Skirts.* Under a pushed edge a skirt hangs 1.5 m inside the rock, farther than from the outmost row to the inmost, and is joined to the edge. It sinks as the ground behind the edge does, so
   that it stays under a cliff's top that falls away (`no_skirt_stands_over_a_top_that_falls_away`; `how_far_a_skirt_stands_over_real_ground` measures a set's bricks). Hung from the edge it stood before the beds
   pushed in below it, a dark slit up the face at the chunks' borders. Between two pieces of one resolution there is none: both end on the same points.
-- *The Busa* (`assets/overrides/open/busa-rock.ron`, in `open/` as its outlines were led by the measured heights): the cliff over Linfano has the settings of everywhere, lying 3 degrees aslant; the castle rock has no massive beds, a slant of 33
+- *The Busa* (`assets/overrides/open/busa-rock.ron`, in `open/` as its outlines were led by the measured heights): the cliff over Linfano has the settings of everywhere, lying 3 degrees aslant; the castle rock has no thick beds, a slant of 33
   degrees and stronger jitter. The first outline is a box on the valley's floor. The second has to cross the ridge to the next cliff, where a short seam shows and the log says so.
 - *Between two areas* the lines break off along an upright seam, as beds do not fade from one setting to another. An outline is best drawn over ground that is not steep.
 - *Where*: in the full ground of `medium` and `high`. On `low` nothing, round the car neither (above, "Near and mid bricks"). From far the ground is as it was.

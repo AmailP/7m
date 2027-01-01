@@ -4,7 +4,7 @@
 //! (docs/superpowers/specs/2026-12-31-rock-faces-design.md). `road_view` asks it as it draws the ground. What a colour decides (how much of a hillside a face is, a beach's wet band) stays the code's own colours'.
 
 use crate::blend::{mix, smooth01};
-use m7_scene::placed::{Beds, Look, Tone};
+use m7_scene::placed::{Look, Rock, Tone};
 use m7_scene::s2cell::{latlon_of_xyz, xyz_of_latlon, Cell};
 use m7_scene::s2frame::S2Frame;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -21,7 +21,7 @@ struct Area {
     /// Its file and its label, for the log.
     name: String,
     colours: Colours,
-    beds: Option<Beds>,
+    rock: Option<Rock>,
     fade: f64,
     /// Latitude and longitude [deg].
     outline: Vec<P2>,
@@ -29,7 +29,7 @@ struct Area {
 
 /// Whether an entry says how the ground is drawn, beside or in the place of what kind it is.
 pub(crate) fn drawn(l: &Look) -> bool {
-    !l.colours.is_empty() || l.beds.is_some()
+    !l.colours.is_empty() || l.rock.is_some()
 }
 
 /// The areas of a set that have colours or beds, the largest first: each is laid over those before it.
@@ -217,12 +217,12 @@ impl Areas {
                 let colours = Tone::ALL.map(|t| l.colours.get(&t).map(|c| [c[0], c[1], c[2], 255].map(|v| v as f32 / 255.0)));
                 // (to a square metre: the same outline from another corner is as large)
                 let order = (-size(&l.outline).round() as i64, file, n);
-                all.push((order, Area { name: format!("{file}: {}", l.label), colours, beds: l.beds, fade: l.fade_m, outline: l.outline.clone() }));
+                all.push((order, Area { name: format!("{file}: {}", l.label), colours, rock: l.rock, fade: l.fade_m, outline: l.outline.clone() }));
             }
         }
         all.sort_by(|a, b| a.0.cmp(&b.0));
         let all: Vec<Area> = all.into_iter().map(|a| a.1).collect();
-        let words: String = all.iter().map(|a| format!("{:?} {:?} {:?} {:?} {:?}\n", a.name, a.colours, a.beds, a.fade, a.outline)).collect();
+        let words: String = all.iter().map(|a| format!("{:?} {:?} {:?} {:?} {:?}\n", a.name, a.colours, a.rock, a.fade, a.outline)).collect();
         let stamp = if all.is_empty() { 0 } else { m7_scene::overrides::checksum(words.as_bytes()).max(1) };
         Areas { all, stamp }
     }
@@ -246,7 +246,7 @@ impl Areas {
 struct Here {
     name: String,
     colours: Colours,
-    beds: Option<Beds>,
+    rock: Option<Rock>,
     /// Whether its seam was said (`AreaLook::seam`).
     seam_said: AtomicBool,
     fade: f64,
@@ -274,7 +274,7 @@ impl AreaLook {
         let here = |a: &Area| {
             let outline = local(&a.outline, frame);
             let bounds = outline.iter().fold([f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY], |b, p| [b[0].min(p[0]), b[1].max(p[0]), b[2].min(p[1]), b[3].max(p[1])]);
-            Here { name: a.name.clone(), seam_said: AtomicBool::new(false), colours: a.colours, beds: a.beds, fade: a.fade, grid: Grid::of(&outline, a.fade, bounds), outline, bounds }
+            Here { name: a.name.clone(), seam_said: AtomicBool::new(false), colours: a.colours, rock: a.rock, fade: a.fade, grid: Grid::of(&outline, a.fade, bounds), outline, bounds }
         };
         AreaLook { all: areas.all.iter().filter(|a| near(&a.outline, home)).map(here).collect(), stamp: areas.stamp, frame: Some(*frame), ..Default::default() }
     }
@@ -300,15 +300,15 @@ impl AreaLook {
         Some(a.grid.stands(&a.outline, square, p))
     }
 
-    /// The number of the area whose beds the steep rock at the place (x, z) of the frame has: the smallest that holds it and gives
+    /// The number of the area whose rock the steep ground at the place (x, z) of the frame has: the smallest that holds it and gives
     /// some, up to its outline. None: the beds of everywhere.
-    pub fn bedded(&self, p: P2) -> Option<usize> {
-        self.all.iter().rposition(|a| a.beds.is_some() && self.stands(a, p).is_some_and(|s| s.0))
+    pub fn rock_at(&self, p: P2) -> Option<usize> {
+        self.all.iter().rposition(|a| a.rock.is_some() && self.stands(a, p).is_some_and(|s| s.0))
     }
 
-    /// By the area's number, its beds and the place that their slant is measured from, its outline's first corner.
-    pub fn beds(&self) -> impl Iterator<Item = Option<(Beds, P2)>> + '_ {
-        self.all.iter().map(|a| Some((a.beds?, a.outline[0])))
+    /// By the area's number, its rock and the place that a slant is measured from, its outline's first corner.
+    pub fn rocks(&self) -> impl Iterator<Item = Option<(Rock, P2)>> + '_ {
+        self.all.iter().map(|a| Some((a.rock?, a.outline[0])))
     }
 
     /// What is to be said of area `n`, whose outline crosses steep rock at the place `p`, the first time that is asked: the lines of
@@ -471,12 +471,15 @@ pub(crate) mod tests {
 
     /// An entry of beds alone, their slant telling one from another, with a fade that is the colours' alone.
     fn bedded(label: &str, slant_deg: f64, half: f64) -> String {
-        entry(label, "", 40.0, &square([0.0; 2], half)).replace("colours: {  }", &format!("beds: (slant_deg: {slant_deg:?})"))
+        entry(label, "", 40.0, &square([0.0; 2], half)).replace("colours: {  }", &format!("rock: Layered(slant_deg: {slant_deg:?})"))
     }
 
     /// How far the beds of a place lie aslant [deg]; 0 where no area gives them.
     fn slant(look: &AreaLook, p: P2) -> f64 {
-        look.bedded(p).map_or(0.0, |n| look.beds().nth(n).flatten().expect("an area with beds").0.slant_deg)
+        look.rock_at(p).map_or(0.0, |n| {
+            let (Rock::Layered(b), _) = look.rocks().nth(n).flatten().expect("an area with rock");
+            b.slant_deg
+        })
     }
 
     #[test]
@@ -489,7 +492,7 @@ pub(crate) mod tests {
             let slant = |x: f64| slant(&look, [m[0] + x, m[1]]);
             // (under the red area, which gives none; in the small one; in the large one; outside all)
             assert_eq!([0.0, 40.0, 75.0, 101.0].map(slant), [20.0, 20.0, 10.0, 0.0]);
-            assert!(look.bedded([m[0] + 5000.0, m[1]]).is_none());
+            assert!(look.rock_at([m[0] + 5000.0, m[1]]).is_none());
         }
     }
 

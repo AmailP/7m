@@ -186,7 +186,7 @@ const SEAM: f64 = 51.0;
 fn seam() -> String {
     use crate::area_look::tests::{entry, text};
     let ring = [[-900.0, 0.0], [SEAM, 0.0], [SEAM, 900.0], [-900.0, 900.0]].map(crate::landmarks::tests::latlon);
-    text(&[entry("the west", "", 0.0, &ring).replace("colours: {  }", "beds: (massive_m: 0.0, slant_deg: 33.0, falls_to_deg: 270.0, stack: 3)")])
+    text(&[entry("the west", "", 0.0, &ring).replace("colours: {  }", "rock: Layered(thick_m: 0.0, slant_deg: 33.0, falls_to_deg: 270.0)")])
 }
 
 /// An area whose outline runs up the face is named once, with a place on it; one whose outline keeps to level ground is not.
@@ -194,7 +194,7 @@ fn seam() -> String {
 fn an_outline_over_steep_rock_is_said_once() {
     use crate::area_look::tests::{entry, square, text};
     // (the cliff runs across the whole brick: only an outline outside it crosses none of it)
-    let round = text(&[entry("all of it", "", 0.0, &square([0.0; 2], 6000.0)).replace("colours: {  }", "beds: (slant_deg: 9.0)")]);
+    let round = text(&[entry("all of it", "", 0.0, &square([0.0; 2], 6000.0)).replace("colours: {  }", "rock: Layered(slant_deg: 9.0)")]);
     for (name, file, crosses) in [("rock-said", seam(), true), ("rock-not-said", round, false)] {
         let root = cliff(name);
         super::area_look_tests::put(&root, "west.ron", &file);

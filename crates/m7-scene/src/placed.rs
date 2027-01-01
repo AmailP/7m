@@ -183,72 +183,70 @@ pub enum Ground {
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct Beds {
-    /// The mean height of a row [m]; a bed with its ledge is two.
-    pub row_m: f64,
-    /// The height of a massive bed, now and then among thin ones [m]; 0: none.
-    pub massive_m: f64,
-    /// How much the ledges' share of a bed varies, 0 to 1.
-    pub ledges: f64,
-    /// How far thin beds give way to a thick one along the face, 0 to 1.
-    pub pinch: f64,
+    /// The height of a thick bed, now and then among thin ones [m]; 0: none, and ledges that are all alike.
+    pub thick_m: f64,
     /// How far the beds lie aslant, and the bearing they fall towards [deg], from the north of the region's metres, which is
     /// within about a degree of true north.
     pub slant_deg: f64,
     pub falls_to_deg: f64,
-    /// How far an edge goes up or down [m]: in small teeth, and in blocks.
+    /// How far an edge goes up or down in small teeth [m]; in blocks it goes twice as far.
     pub jagged_m: f64,
-    pub blocks_m: f64,
-    /// Which order of beds the place has.
-    pub stack: u32,
     /// How far its beds are moved up the face [m], to have a ledge where a photograph shows it.
     pub lift_m: f64,
 }
 
 impl Default for Beds {
     fn default() -> Beds {
-        Beds { row_m: 3.0, massive_m: 18.0, ledges: 1.0, pinch: 1.0, slant_deg: 0.0, falls_to_deg: 0.0, jagged_m: 1.0, blocks_m: 2.0, stack: 0, lift_m: 0.0 }
+        Beds { thick_m: 18.0, slant_deg: 0.0, falls_to_deg: 0.0, jagged_m: 1.0, lift_m: 0.0 }
     }
 }
 
-/// The most rows a massive bed is high. (Our choice: twelve beds, twenty-four rows, share out a stretch of the rock, and
+/// The mean height of a row of a bedded rock [m]; a bed with its ledge is two. (By eye, as the default above.)
+pub const ROW_M: f64 = 3.0;
+/// The least and the most rows a thick bed is high. (Our choices. The least is a bed's mean height, a bed and its ledge being two rows. Twelve beds, twenty-four rows, share out a stretch of the rock, and
 /// the other eleven keep three quarters of it.)
-const MASSIVE_ROWS: f64 = 6.0;
-/// The highest number of a stack. (Our choice.)
-const STACKS: u32 = 999;
+const THICK_ROWS: [f64; 2] = [2.0, 6.0];
 
 impl Beds {
     /// Every setting that is out of its bounds (our choices: wider than any rock we have drawn).
     fn faults(&self) -> Vec<String> {
         let mut faults = Vec::new();
         for (name, v, from, to) in [
-            ("row_m", self.row_m, 1.0, 20.0),
-            ("ledges", self.ledges, 0.0, 1.0),
-            ("pinch", self.pinch, 0.0, 1.0),
             ("slant_deg", self.slant_deg, 0.0, 60.0),
-            ("jagged_m", self.jagged_m, 0.0, 10.0),
-            ("blocks_m", self.blocks_m, 0.0, 10.0),
+            ("jagged_m", self.jagged_m, 0.0, 5.0),
             ("lift_m", self.lift_m, -500.0, 500.0),
         ] {
             if !(from..=to).contains(&v) {
-                faults.push(format!("beds: {name} of {v}, not between {from} and {to}"));
+                faults.push(format!("rock: {name} of {v}, not between {from} and {to}"));
             }
         }
-        // (held against the row's height only where that is one)
-        let most = MASSIVE_ROWS * self.row_m;
-        if faults.iter().all(|f| !f.contains("row_m")) && self.massive_m != 0.0 && !(self.row_m..=most).contains(&self.massive_m) {
-            faults.push(format!("beds: massive_m of {}, neither 0 nor between {} and {most}", self.massive_m, self.row_m));
+        let [least, most] = THICK_ROWS.map(|n| n * ROW_M);
+        if self.thick_m != 0.0 && !(least..=most).contains(&self.thick_m) {
+            faults.push(format!("rock: thick_m of {}, neither 0 nor between {least} and {most}", self.thick_m));
         }
         if !(0.0..360.0).contains(&self.falls_to_deg) {
-            faults.push(format!("beds: falls_to_deg of {}, not from 0 up to 360", self.falls_to_deg));
-        }
-        if self.stack > STACKS {
-            faults.push(format!("beds: stack of {}, at most {STACKS}", self.stack));
+            faults.push(format!("rock: falls_to_deg of {}, not from 0 up to 360", self.falls_to_deg));
         }
         faults
     }
 }
 
-/// How the ground looks in an area: its colours, the beds of its steep rock, the kind of ground that lies there, or more
+/// What the steep rock of an area is drawn as.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+pub enum Rock {
+    /// In beds, one over the other.
+    Layered(Beds),
+}
+
+impl Rock {
+    fn faults(&self) -> Vec<String> {
+        match self {
+            Rock::Layered(b) => b.faults(),
+        }
+    }
+}
+
+/// How the ground looks in an area: its colours, its steep rock, the kind of ground that lies there, or more
 /// of them than one.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Look {
@@ -257,7 +255,7 @@ pub struct Look {
     pub colours: BTreeMap<Tone, [u8; 3]>,
     /// How far inside the outline the colours are whole [m]: none of them at the outline.
     pub fade_m: f64,
-    pub beds: Option<Beds>,
+    pub rock: Option<Rock>,
     pub ground: Option<Ground>,
     /// Corners in turn, latitude and longitude [deg].
     pub outline: Vec<[f64; 2]>,
@@ -288,10 +286,10 @@ pub struct File {
 }
 
 impl File {
-    /// What it says beside the colours and the beds, which alone are taken in while the game runs: no look that has no kind
-    /// of ground, the others without their colours and beds, and not what it was drawn from.
+    /// What it says beside the colours and the rock, which alone are taken in while the game runs: no look that has no kind
+    /// of ground, the others without their colours and rock, and not what it was drawn from.
     pub fn without_colours(&self) -> File {
-        let bare = |l: &Look| Look { colours: BTreeMap::new(), fade_m: FADE_M, beds: None, ..l.clone() };
+        let bare = |l: &Look| Look { colours: BTreeMap::new(), fade_m: FADE_M, rock: None, ..l.clone() };
         File { drawn_from: String::new(), look: self.look.iter().filter(|l| l.ground.is_some()).map(bare).collect(), ..self.clone() }
     }
 }
@@ -324,7 +322,7 @@ struct WrittenLook {
     fade_m: f64,
     /// (written bare, both: RON asks for `Some(..)` round an `Option`)
     #[serde(default, deserialize_with = "bare")]
-    beds: Option<Beds>,
+    rock: Option<Rock>,
     #[serde(default, deserialize_with = "bare")]
     ground: Option<Ground>,
     outline: Vec<[f64; 2]>,
@@ -380,8 +378,8 @@ impl WrittenLook {
     /// What it says, and every fault in it; `name` is the entry's.
     fn checked(self, name: &str) -> (Look, Vec<String>) {
         let (mut colours, mut faults) = (BTreeMap::new(), Vec::new());
-        if self.colours.0.is_empty() && self.beds.is_none() && self.ground.is_none() {
-            faults.push("neither colours, nor beds, nor a kind of ground".to_string());
+        if self.colours.0.is_empty() && self.rock.is_none() && self.ground.is_none() {
+            faults.push("neither colours, nor rock, nor a kind of ground".to_string());
         }
         for (kind, value) in &self.colours.0 {
             let tone = Tone::ALL.into_iter().find(|t| t.name() == kind);
@@ -401,13 +399,13 @@ impl WrittenLook {
         if self.ground == Some(Ground::Paved(Paving::Gravel)) {
             faults.push("Paved(Gravel): a gravel yard is not built yet (Paved(Asphalt) and Paved(Stone) are)".to_string());
         }
-        faults.extend(self.beds.iter().flat_map(Beds::faults));
+        faults.extend(self.rock.iter().flat_map(Rock::faults));
         if !(0.0..=FADE_MOST_M).contains(&self.fade_m) {
             faults.push(format!("a fade of {} m, not between 0 and {FADE_MOST_M}", self.fade_m));
         }
         faults.extend(area_fault(&self.outline).map(|f| format!("its outline: {f}")));
         let faults = faults.into_iter().map(|f| format!("{name}: {f}")).collect();
-        (Look { label: self.label, colours, fade_m: self.fade_m, beds: self.beds, ground: self.ground, outline: self.outline }, faults)
+        (Look { label: self.label, colours, fade_m: self.fade_m, rock: self.rock, ground: self.ground, outline: self.outline }, faults)
     }
 }
 
@@ -456,7 +454,11 @@ pub(crate) fn all(faults: Vec<String>) -> Result<(), String> {
 /// What a place's file says, or every fault in it, each with the entry it is in. (What the parser refuses, a field
 /// it does not know among it, is named alone, with its line: it reads no further.)
 pub fn of(text: &str) -> Result<File, String> {
-    let Written { drawn_from, places, trees, ground, faces, look } = ron::from_str(text).map_err(|e| e.to_string())?;
+    let Written { drawn_from, places, trees, ground, faces, look } = {
+        // (`Layered(slant_deg: 3.0)`: a kind's settings without a second pair of brackets)
+        let ron = ron::Options::default().with_default_extension(ron::extensions::Extensions::UNWRAP_VARIANT_NEWTYPES);
+        ron.from_str(text).map_err(|e| e.to_string())?
+    };
     let checked = look.into_iter().enumerate().map(|(n, l)| {
         let name = format!("look {} ({})", n + 1, l.label);
         l.checked(&name)
@@ -748,7 +750,7 @@ mod tests {
             (format!(r#"colours: {{ "rock": "B9B4A" }}, {ring}"#), "\"B9B4A\" is no colour"),
             (format!(r#"colours: {{ "rock": "GGGGGG" }}, {ring}"#), "\"GGGGGG\" is no colour"),
             (format!(r#"colours: {{ "rock": "+9B4A8" }}, {ring}"#), "\"+9B4A8\" is no colour"),
-            (ring.to_string(), "neither colours, nor beds, nor a kind of ground"),
+            (ring.to_string(), "neither colours, nor rock, nor a kind of ground"),
             (format!(r#"colours: {{ "rock": "B9B4A8", "rock": "000000" }}, {ring}"#), "\"rock\" twice"),
             (format!("{rock}, fade_m: -1.0, {ring}"), "a fade of -1 m"),
             (format!("{rock}, fade_m: 2000.5, {ring}"), "a fade of 2000.5 m"),
@@ -768,42 +770,45 @@ mod tests {
 
     /// An entry of beds alone, with these settings.
     fn beds(settings: &str) -> Result<File, String> {
-        of(&format!(r#"(drawn_from: "x", look: [(label: "a", beds: ({settings}), outline: [(45.0, 10.0), (45.0, 10.1), (45.1, 10.1)])])"#))
+        of(&format!(r#"(drawn_from: "x", look: [(label: "a", rock: Layered({settings}), outline: [(45.0, 10.0), (45.0, 10.1), (45.1, 10.1)])])"#))
     }
 
     #[test]
     fn beds_are_read() {
-        let everywhere = Beds { row_m: 3.0, massive_m: 18.0, ledges: 1.0, pinch: 1.0, slant_deg: 0.0, falls_to_deg: 0.0, jagged_m: 1.0, blocks_m: 2.0, stack: 0, lift_m: 0.0 };
-        assert_eq!(beds("").unwrap().look[0].beds, Some(everywhere));
-        let f = beds("massive_m: 0.0, ledges: 0.0, slant_deg: 33.0, falls_to_deg: 261.0, jagged_m: 1.5, blocks_m: 3.0, stack: 4, lift_m: -77.3").unwrap();
-        let want = Beds { massive_m: 0.0, ledges: 0.0, slant_deg: 33.0, falls_to_deg: 261.0, jagged_m: 1.5, blocks_m: 3.0, stack: 4, lift_m: -77.3, ..everywhere };
-        assert_eq!((f.look[0].beds, f.look[0].colours.len(), f.look[0].ground), (Some(want), 0, None));
-        assert!(of(LOOK).unwrap().look.iter().all(|l| l.beds.is_none()));
+        let default = Beds { thick_m: 18.0, slant_deg: 0.0, falls_to_deg: 0.0, jagged_m: 1.0, lift_m: 0.0 };
+        assert_eq!(beds("").unwrap().look[0].rock, Some(Rock::Layered(default)));
+        let f = beds("thick_m: 0.0, slant_deg: 33.0, falls_to_deg: 261.0, jagged_m: 1.5, lift_m: -77.3").unwrap();
+        let want = Beds { thick_m: 0.0, slant_deg: 33.0, falls_to_deg: 261.0, jagged_m: 1.5, lift_m: -77.3 };
+        assert_eq!((f.look[0].rock, f.look[0].colours.len(), f.look[0].ground), (Some(Rock::Layered(want)), 0, None));
+        assert!(of(LOOK).unwrap().look.iter().all(|l| l.rock.is_none()));
     }
 
     #[test]
     fn every_fault_of_beds_is_named() {
         for (settings, says) in [
-            ("row_m: 0.5", "beds: row_m of 0.5, not between 1 and 20"),
-            ("row_m: 20.5", "beds: row_m of 20.5, not between 1 and 20"),
-            ("row_m: NaN", "beds: row_m of NaN"),
-            ("massive_m: 2.0", "beds: massive_m of 2, neither 0 nor between 3 and 18"),
-            ("massive_m: 18.5", "beds: massive_m of 18.5, neither 0 nor between 3 and 18"),
-            ("ledges: 1.5", "beds: ledges of 1.5, not between 0 and 1"),
-            ("pinch: -0.5", "beds: pinch of -0.5, not between 0 and 1"),
-            ("slant_deg: 61.0", "beds: slant_deg of 61, not between 0 and 60"),
-            ("falls_to_deg: 360.0", "beds: falls_to_deg of 360, not from 0 up to 360"),
-            ("jagged_m: 11.0", "beds: jagged_m of 11, not between 0 and 10"),
-            ("blocks_m: inf", "beds: blocks_m of inf, not between 0 and 10"),
-            ("stack: 1000", "beds: stack of 1000, at most 999"),
-            ("lift_m: -501.0", "beds: lift_m of -501, not between -500 and 500"),
+            ("thick_m: NaN", "rock: thick_m of NaN"),
+            ("thick_m: 5.5", "rock: thick_m of 5.5, neither 0 nor between 6 and 18"),
+            ("thick_m: 18.5", "rock: thick_m of 18.5, neither 0 nor between 6 and 18"),
+            ("slant_deg: 61.0", "rock: slant_deg of 61, not between 0 and 60"),
+            ("falls_to_deg: 360.0", "rock: falls_to_deg of 360, not from 0 up to 360"),
+            ("jagged_m: 5.5", "rock: jagged_m of 5.5, not between 0 and 5"),
+            ("jagged_m: inf", "rock: jagged_m of inf, not between 0 and 5"),
+            ("lift_m: -501.0", "rock: lift_m of -501, not between -500 and 500"),
         ] {
             let e = beds(settings).unwrap_err();
             assert!(e.starts_with("1 fault(s)") && e.contains("look 1 (a): ") && e.contains(says), "{settings}: {e}");
         }
         assert!(beds("rows: 3.0").unwrap_err().contains("rows"));
-        // (the ends themselves are good, and a thicker row takes a thicker massive bed)
-        for good in ["row_m: 1.0, massive_m: 6.0", "row_m: 20.0, massive_m: 120.0", "massive_m: 0.0", "slant_deg: 60.0, falls_to_deg: 359.9", "jagged_m: 0.0, blocks_m: 10.0, stack: 999"] {
+        // (a kind there is not: the message names it and those there are)
+        let e = of(r#"(drawn_from: "x", look: [(label: "a", rock: Folded(), outline: [])])"#).unwrap_err();
+        assert!(e.contains("Folded") && e.contains("Layered"), "{e}");
+        // (the words that `rock` and `thick_m` were at first: refused by name)
+        let e = of(r#"(drawn_from: "x", look: [(label: "a", beds: (slant_deg: 3.0), outline: [(45.0, 10.0), (45.0, 10.1), (45.1, 10.1)])])"#).unwrap_err();
+        assert!(e.contains("`beds`") && e.contains("`rock`"), "{e}");
+        let e = beds("massive_m: 18.0").unwrap_err();
+        assert!(e.contains("`massive_m`") && e.contains("`thick_m`"), "{e}");
+        // (the ends themselves are good)
+        for good in ["thick_m: 6.0", "thick_m: 18.0", "thick_m: 0.0", "slant_deg: 60.0, falls_to_deg: 359.9", "jagged_m: 0.0", "jagged_m: 5.0, lift_m: -500.0"] {
             assert!(beds(good).is_ok(), "{good}");
         }
     }
@@ -840,7 +845,7 @@ mod tests {
         }
         // (beds are drawn alone, as colours are)
         assert_eq!(beds("").unwrap().without_colours(), File::default());
-        let bedded = of(&LOOK.replace("ground: Paved(Asphalt)", "ground: Paved(Asphalt), beds: (slant_deg: 9.0)")).unwrap();
+        let bedded = of(&LOOK.replace("ground: Paved(Asphalt)", "ground: Paved(Asphalt), rock: Layered(slant_deg: 9.0)")).unwrap();
         assert!(bedded != a && bedded.without_colours() == a.without_colours());
         // (an entry with both keeps its ground, and a file of colours alone is an empty one)
         let both = of(&LOOK.replace("ground: Paved(Asphalt)", "ground: Paved(Asphalt), fade_m: 3.0, colours: { \"hill\": \"102030\" }")).unwrap();

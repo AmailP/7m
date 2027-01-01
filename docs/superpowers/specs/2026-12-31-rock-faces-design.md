@@ -29,15 +29,15 @@ first note has them, are left for the place that needs them.
 
 | | what it is | everywhere | Linfano's cliff | the castle rock |
 |---|---|---:|---:|---:|
-| `row_m` | the mean height of a row; a bed with its ledge is two | 3 | 3 | 3 |
-| `massive_m` | the height of a massive bed, now and then among thin ones; 0: none | 18 | 18 | 0 |
-| `ledges` | how much the ledges' share of a bed varies, 0 to 1 | 1 | 1 | 0 |
-| `pinch` | how far thin beds give way to a thick one along the face, 0 to 1 | 1 | 1 | 1 |
+| `thick_m` | the height of a thick bed, now and then among thin ones; 0: none, and all beds nearly alike in height, where any other value makes them uneven | 18 | 18 | 0 |
 | `slant_deg` | how far the beds lie aslant | 0 | 3 | 33 |
 | `falls_to_deg` | the bearing they fall towards, from the region's north | | 261 | 261 |
-| `jagged_m`, `blocks_m` | how far an edge goes up or down, in teeth and in blocks | 1, 2 | 1, 2 | 1.5, 3 |
-| `stack` | which order of beds the place has, a number | 0 | 0 | 0 |
+| `jagged_m` | how far an edge goes up or down in teeth; in blocks it goes twice as far | 1 | 1 | 1.5 |
 | `lift_m` | how far the beds are moved up the face (the builder's addition) | 0 | -152.4 | -77.3 |
+
+Five settings, where the first build had ten. What the two rocks have alike is fixed in the code: a row is 3 m high on the mean (a bed with its ledge is two; that a thick one starts at their 6 m is our choice),
+thin beds give way to a thick one along the face, and there is one order of beds. Two follow from the others: blocks go up or down twice as far as teeth, and the
+ledges' share of a bed varies where there are thick beds and is the same where there are none. Both rocks are drawn as with the ten.
 
 **Every figure here, and every tone, is by eye**, from two photographs of the contributor's of December 2026: the cliff
 over Linfano seen from the road, and the castle rock seen from the river. The bearing of the slant is a guess: one
@@ -53,7 +53,7 @@ A new part of a `look` entry of a place's file:
 ```ron
 (
     label: "the castle rock",
-    beds: (massive_m: 0.0, ledges: 0.0, slant_deg: 33.0, falls_to_deg: 261.0, jagged_m: 1.5, blocks_m: 3.0),
+    rock: Layered(thick_m: 0.0, slant_deg: 33.0, falls_to_deg: 261.0, jagged_m: 1.5),
     outline: [ /* latitude and longitude */ ],
 )
 ```
@@ -130,7 +130,7 @@ For the contributor, with pictures of the build:
 
 For the owner:
 
-- **Is this the form?** It adds `beds` to the form agreed for the ground's look.
+- **Is this the form?** It adds `rock` to the form agreed for the ground's look.
 - **From where the slant is measured.** As built from the outline's first corner, so another first corner, or that one moved, moves all the
   beds of the area; the two lifts are what that costs. The other way: from nothing but the bearing, one plane through a fixed place of the region for every
   area. An outline could then be redrawn freely, and the lifts would be other numbers.
