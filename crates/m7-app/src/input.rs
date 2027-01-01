@@ -81,7 +81,7 @@ fn save_figures_on_change(
     choice: Option<Res<crate::cars::CarChoice>>,
     time: Res<Time>,
     mut unsaved: ResMut<FiguresUnsaved>,
-    mut ui: Option<ResMut<crate::control::ControlUi>>,
+    mut ui: Option<ResMut<crate::toasts::Toasts>>,
 ) {
     let now = time.elapsed_secs_f64();
     unsaved.look(*sim.0.cars[0].controller.hands().settings(), now);
@@ -90,7 +90,7 @@ fn save_figures_on_change(
             unsaved.since.remove(g.word());
             let said = save_figures_now(*g, &sim, choice.as_deref());
             if let (Some(said), Some(ui)) = (said, ui.as_mut()) {
-                ui.toasts.push((said, now + SAVED_SECS));
+                ui.shown.push((said, now + SAVED_SECS));
             }
         }
     }
@@ -479,7 +479,7 @@ pub(crate) fn act(
     mut maps: Query<(&crate::views::ViewId, &mut crate::minimap::MinimapMode)>,
     mut flags: ResMut<UiFlags>,
     mut audio: Option<ResMut<EngineAudio>>,
-    mut scene_msg: ResMut<crate::control::ControlUi>,
+    mut scene_msg: ResMut<crate::toasts::Toasts>,
     time: Res<Time>,
     choice: Res<crate::cars::CarChoice>,
     menu: Res<crate::touch_menu::TouchMenu>,
@@ -1098,7 +1098,7 @@ mod tests {
             waiting: false,
         });
         w.insert_resource(crate::UiCapture::default());
-        w.insert_resource(crate::control::ControlUi::default());
+        w.insert_resource(crate::toasts::Toasts::default());
         w.insert_resource(Time::<()>::default());
         w.init_resource::<Messages<bevy::app::AppExit>>();
         w.insert_resource(crate::cars::CarChoice { persist: false });
@@ -1194,7 +1194,7 @@ mod tests {
         w.resource_mut::<crate::course_run::Runs>().card_up = true;
         press_cmd(&mut w, KeyCode::KeyG);
         assert_eq!(*w.resource::<crate::globe::Ask>(), Default::default());
-        assert_eq!(w.resource::<crate::control::ControlUi>().toasts.len(), 1);
+        assert_eq!(w.resource::<crate::toasts::Toasts>().shown.len(), 1);
     }
 
     /// The car away from the start, and a cone knocked over (moved 3 m up).
@@ -1434,7 +1434,7 @@ mod tests {
         let gen = w.resource::<crate::SimRes>().0.scene_gen;
         press(&mut w, bevy::prelude::KeyCode::KeyG);
         let sim = &w.resource::<crate::SimRes>().0;
-        let toasts = &w.resource::<crate::control::ControlUi>().toasts;
+        let toasts = &w.resource::<crate::toasts::Toasts>().shown;
         if sim.scene == SceneId::World {
             assert!(at_start(sim));
             assert!(toasts.is_empty());
@@ -1467,14 +1467,14 @@ mod tests {
         assert_eq!((sim.scene, sim.scene_gen), (SceneId::Lot, gen));
         let runs = w.resource::<Runs>();
         assert_eq!(runs.run.as_ref().map(|r| r.1.phase), Some(Phase::Armed));
-        let toasts = &w.resource::<crate::control::ControlUi>().toasts;
+        let toasts = &w.resource::<crate::toasts::Toasts>().shown;
         assert_eq!(toasts.len(), 1);
         assert_eq!(toasts[0].0, held_text(runs, Held::Run));
         let until = toasts[0].1;
         w.resource_mut::<bevy::prelude::Time>()
             .advance_by(std::time::Duration::from_secs(1));
         press(&mut w, KeyCode::KeyG);
-        let toasts = &w.resource::<crate::control::ControlUi>().toasts;
+        let toasts = &w.resource::<crate::toasts::Toasts>().shown;
         assert_eq!(toasts.len(), 1, "the same line");
         assert!((toasts[0].1 - until - 1.0).abs() < 1e-9, "a second longer");
         press_cmd(&mut w, KeyCode::KeyR);
@@ -1484,7 +1484,7 @@ mod tests {
         w.run_system_once(update_runs).unwrap();
         assert!(w.resource::<Runs>().run.is_none(), "ended");
         press(&mut w, KeyCode::KeyG);
-        let toasts = &w.resource::<crate::control::ControlUi>().toasts;
+        let toasts = &w.resource::<crate::toasts::Toasts>().shown;
         if w.resource::<crate::SimRes>().0.scene_gen == gen {
             assert_eq!(toasts.last().unwrap().0, crate::world_fetch::no_world(), "no world here");
         } else {
@@ -1567,7 +1567,7 @@ mod tests {
         fn place(w: &bevy::prelude::World) -> TransferPlace {
             w.resource::<crate::SimRes>().0.cars[0].car.transfer_place()
         }
-        let said = |w: &bevy::prelude::World| w.resource::<crate::control::ControlUi>().toasts.len();
+        let said = |w: &bevy::prelude::World| w.resource::<crate::toasts::Toasts>().shown.len();
         let mut w = world(crate::transfer_lever::tests::low_range_sim());
         for want in [High4, Low4, High2, High4] {
             press(&mut w, KeyCode::KeyX);

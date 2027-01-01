@@ -2,7 +2,7 @@
 //! driver sees and tunes every parameter of the tunables registry, grouped in tabs, plus an
 //! Engine / Setups tab, the Controller tab (gamepad, wheel, pedals) and the Keyboard tab
 //! (key bindings, `keymap`). Changes go through the same single apply path as the MCP control
-//! channel (`control::apply_changes` -> `SimCar::apply_params`).
+//! channel (`setups::apply_changes` -> `SimCar::apply_params`).
 //!
 //! The non-visual part (`DrawerModel`: step/format helpers, pending/debounced rebuild
 //! changes, external-change flashes, setup commands) is plain Rust and unit-tested on a
@@ -16,7 +16,9 @@ use crate::controls::function::{Function, KEYBOARD_GROUPS};
 use crate::controls::settings;
 use crate::gamepad_page;
 use crate::keymap::{self, KeyMap, Outcome};
+use crate::setups;
 use crate::sim::Sim;
+use crate::toasts::Toasts;
 use crate::tuning::{self, Group, Tunable};
 use crate::wheel::{Func, Source, WheelState};
 use crate::{SimRes, UiCapture};
@@ -476,7 +478,7 @@ impl Default for DrawerModel {
             setup_name: String::new(),
             setups: Vec::new(),
             setups_loaded: false,
-            setups_dir: control::default_setups_dir(),
+            setups_dir: crate::paths::setups_dir(),
             kb: KeyEdit::default(),
             car_gen: 0,
             kind: CarKind::default(),
@@ -520,7 +522,7 @@ impl DrawerModel {
         if (cur - value).abs() <= 1e-12 * cur.abs().max(1.0) {
             return true;
         }
-        let r = control::apply_changes(sim, &[(t.name, value)]);
+        let r = setups::apply_changes(sim, &[(t.name, value)]);
         // Our own change: do not flash it.
         self.seen = Self::current(sim);
         match r {
@@ -637,7 +639,7 @@ impl DrawerModel {
 
     /// The car's saved setups plus its built-in ones (a user file of the same name wins).
     pub fn refresh_setups(&mut self) {
-        self.setups = control::setup_names_for(&self.setups_dir, self.kind);
+        self.setups = setups::setup_names_for(&self.setups_dir, self.kind);
         self.setups_loaded = true;
     }
 
@@ -723,7 +725,7 @@ pub(crate) fn drawer_ui(
     plots: Res<crate::telemetry::Panel>,
     mut model: ResMut<DrawerModel>,
     mut sim: ResMut<SimRes>,
-    mut cui: ResMut<ControlUi>,
+    (mut cui, mut on_screen): (ResMut<ControlUi>, ResMut<Toasts>),
     mut cap: ResMut<UiCapture>,
     keys: Res<ButtonInput<KeyCode>>,
     time: Res<Time>,
@@ -878,7 +880,7 @@ pub(crate) fn drawer_ui(
             });
     }
     for t in toasts {
-        cui.toasts.push((t, now + 4.0));
+        on_screen.shown.push((t, now + 4.0));
     }
     if std::mem::take(&mut model.records_asked) {
         model.open = false;
@@ -916,7 +918,7 @@ fn drawer_contents(
     toasts: &mut Vec<String>,
     tuning: (&[String], bool, &mut bool),
 ) {
-    let def = control::defaults(sim.cars[0].kind, sim.cars[0].car.params());
+    let def = setups::defaults(sim.cars[0].kind, sim.cars[0].car.params());
     // Header.
     ui.horizontal(|ui| {
         ui.label(
@@ -926,7 +928,7 @@ fn drawer_contents(
                 .strong(),
         );
         let changed = tuning::for_car(sim.cars[0].kind, sim.cars[0].car.params())
-            .filter(|(_, t)| control::differs(t, sim.cars[0].car.params(), def.of(t)))
+            .filter(|(_, t)| setups::differs(t, sim.cars[0].car.params(), def.of(t)))
             .count();
         ui.label(
             egui::RichText::new(format!(
@@ -964,7 +966,7 @@ fn drawer_contents(
             let changed = match tab {
                 Tab::Group(g) => {
                     tuning::for_car(sim.cars[0].kind, sim.cars[0].car.params()).any(|(_, t)| {
-                        t.group == g && control::differs(t, sim.cars[0].car.params(), def.of(t))
+                        t.group == g && setups::differs(t, sim.cars[0].car.params(), def.of(t))
                     })
                 }
                 Tab::Setups | Tab::Records | Tab::CourseMap => false,
@@ -1391,7 +1393,7 @@ fn figure_group(
 /// Where setups, controller bindings, keys and the last drive's telemetry are stored, with a
 /// button that opens the setups folder in the file manager.
 fn files_location(ui: &mut egui::Ui, model: &mut DrawerModel, kind: CarKind, now: f64) {
-    let dir = control::car_setups_dir(&model.setups_dir, kind);
+    let dir = setups::car_setups_dir(&model.setups_dir, kind);
     ui.label(egui::RichText::new("Files").color(DIM));
     ui.label(egui::RichText::new(format!("setups ({}): {}", kind.label(), dir.display())).small());
     ui.label(
@@ -1693,7 +1695,7 @@ fn setups_tab(
     }
     ui.label(egui::RichText::new("Engine").color(DIM));
     ui.horizontal(|ui| {
-        let cur = control::engine_code(&sim.cars[0].car.params().engine).to_string();
+        let cur = setups::engine_code(&sim.cars[0].car.params().engine).to_string();
         for &(code, text) in kind.engines() {
             if !kind.engine_swap() {
                 // One engine: shown, nothing to choose.
@@ -1761,7 +1763,7 @@ fn setups_tab(
                 }
             }
             ui.label(name.as_str());
-            if control::is_builtin_only_for(&model.setups_dir, kind, &name) {
+            if setups::is_builtin_only_for(&model.setups_dir, kind, &name) {
                 ui.label(egui::RichText::new("built-in").color(DIM).small());
             }
         });
@@ -1770,10 +1772,10 @@ fn setups_tab(
     files_location(ui, model, kind, now);
     ui.add_space(6.0);
     ui.label(egui::RichText::new("Changed from default").color(DIM));
-    let def = control::defaults(kind, sim.cars[0].car.params());
+    let def = setups::defaults(kind, sim.cars[0].car.params());
     let mut any = false;
     for (idx, t) in tuning::for_car(sim.cars[0].kind, &sim.cars[0].car.params().clone()) {
-        if !control::differs(t, sim.cars[0].car.params(), def.of(t)) {
+        if !setups::differs(t, sim.cars[0].car.params(), def.of(t)) {
             continue;
         }
         any = true;
@@ -3159,7 +3161,7 @@ mod tests {
         };
         m.update(&mut sim, 0.0, false);
         m.update(&mut sim, 1.0, false);
-        control::apply_changes(&mut sim, &[change]).unwrap();
+        setups::apply_changes(&mut sim, &[change]).unwrap();
         m.update(&mut sim, 2.0, false);
         (0..tuning::all().len())
             .filter(|&i| m.flash_until[i] > 2.0)
@@ -3285,7 +3287,7 @@ mod tests {
             .is_some_and(|x| x.2 && x.0.contains("launch")));
 
         // External change (MCP path) flashes its row.
-        control::apply_changes(&mut sim, &[("front.arb_rate", 9000.0)]).unwrap();
+        setups::apply_changes(&mut sim, &[("front.arb_rate", 9000.0)]).unwrap();
         m.update(&mut sim, 3.0, false);
         assert!(m.flash_until[idx("front.arb_rate")] > 3.0);
         assert!(m.flash_until[idx("lsd.preload")] < 3.0);

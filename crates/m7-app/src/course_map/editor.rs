@@ -1059,7 +1059,7 @@ fn end_try() {
 }
 
 /// A try finished on the road, and its streets found: also with the map closed.
-pub(super) fn note_try(mut map: ResMut<CourseMap>, mut runs: ResMut<crate::course_run::Runs>, mut sim: ResMut<crate::SimRes>, mut ui: ResMut<crate::control::ControlUi>, time: Res<Time>) {
+pub(super) fn note_try(mut map: ResMut<CourseMap>, mut runs: ResMut<crate::course_run::Runs>, mut sim: ResMut<crate::SimRes>, mut ui: ResMut<crate::toasts::Toasts>, time: Res<Time>) {
     map.next_step(&mut runs, &mut sim.0);
     // (its card went with it)
     map.race.card &= crate::course_run::try_in_hand(&runs);

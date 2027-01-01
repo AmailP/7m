@@ -26,8 +26,8 @@
 //! offscreen run does not exit before the set is written (`busy`).
 
 use crate::controls::driver::read_keyboard;
-use crate::controls::players::players;
 use crate::controls::Function;
+use crate::controls::players::players;
 use crate::keymap::{fixed_first, fixed_typed};
 use crate::snapshot::Record;
 use crate::UiCapture;
@@ -484,7 +484,7 @@ fn notes_update(
     mut vt: ResMut<Time<Virtual>>,
     sim: Res<crate::SimRes>,
     clipboard: Option<ResMut<bevy::clipboard::Clipboard>>,
-    mut ui: ResMut<crate::control::ControlUi>,
+    mut ui: ResMut<crate::toasts::Toasts>,
     recorder: Res<crate::recorder::Recorder>,
     time: Res<Time>,
 ) {
@@ -526,7 +526,7 @@ fn notes_update(
                 return;
             };
             if nm.pins.len() == 0 {
-                ui.toasts.push((shot.toast.clone(), now + 5.0));
+                ui.shown.push((shot.toast.clone(), now + 5.0));
                 unfreeze(&mut nm.froze, &mut flags, &mut vt, &sim.0);
                 nm.shot = None;
                 nm.phase = Phase::Idle;
@@ -570,7 +570,7 @@ fn notes_update(
                     format!("{} notes: {text}", lines.len())
                 };
                 info!("{msg}");
-                ui.toasts.push((msg, now + TOAST_S));
+                ui.shown.push((msg, now + TOAST_S));
                 unfreeze(&mut nm.froze, &mut flags, &mut vt, &sim.0);
                 nm.shot = None;
                 nm.phase = Phase::Idle;
@@ -654,7 +654,7 @@ fn notes_update(
             } else {
                 warn!("{msg}");
             }
-            ui.toasts.push((msg, now + TOAST_S));
+            ui.shown.push((msg, now + TOAST_S));
             out.note["problems"] = serde_json::json!(out.problems);
             told(std::mem::take(&mut out.note));
             nm.shot = None;

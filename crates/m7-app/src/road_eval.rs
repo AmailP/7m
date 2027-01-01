@@ -1505,7 +1505,7 @@ fn yaw_test_from(env: &Env, sim: &mut Sim, p: &CarParams, kmh: f64, mode: Yaw, s
 fn a_key_tap_is_damped() {
     let env = Env::load();
     let drift =
-        crate::control::setup_from_json("drift", crate::control::builtin_setup("drift").unwrap())
+        crate::setups::setup_from_json("drift", crate::setups::builtin_setup("drift").unwrap())
             .unwrap()
             .0;
     let mut sim = Sim::new();
@@ -2068,7 +2068,7 @@ fn road_eval_report() {
 
 /// The built-in `road` setup as full parameters.
 pub fn road_setup() -> CarParams {
-    crate::control::setup_from_json("road", crate::control::builtin_setup("road").unwrap())
+    crate::setups::setup_from_json("road", crate::setups::builtin_setup("road").unwrap())
         .unwrap()
         .0
 }
@@ -2244,7 +2244,7 @@ fn road_setup_knife_edge() {
     let env = Env::load();
     let road = road_setup();
     let doc: serde_json::Value =
-        serde_json::from_str(crate::control::builtin_setup("road").unwrap()).unwrap();
+        serde_json::from_str(crate::setups::builtin_setup("road").unwrap()).unwrap();
     let mut ps = vec![crate::cars::CarKind::Scheggia.params(), road.clone()];
     let mut names = vec!["default".to_string(), "road".to_string()];
     for (k, v) in doc["values"].as_object().unwrap() {

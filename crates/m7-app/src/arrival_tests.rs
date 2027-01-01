@@ -1,5 +1,5 @@
 use super::*;
-use crate::control::ControlUi;
+use crate::toasts::Toasts;
 use crate::wheel::{Binding, Func};
 use bevy::input::gamepad::{
     GamepadAxis, GamepadConnection, GamepadConnectionEvent, RawGamepadAxisChangedEvent,
@@ -27,7 +27,7 @@ impl Game {
         let mut app = App::new();
         app.insert_resource(w)
             .insert_resource(UiFlags { help: false, paused: false, autodrive: false, frozen: false, waiting: false })
-            .init_resource::<ControlUi>()
+            .init_resource::<Toasts>()
             .init_resource::<Time>()
             .add_message::<GamepadConnectionEvent>()
             .add_message::<RawGamepadAxisChangedEvent>()
@@ -83,11 +83,11 @@ impl Game {
         self.w().poll().steer
     }
     fn told(&self, what: &str) -> usize {
-        self.0.world().resource::<ControlUi>().toasts.iter().filter(|t| t.0.contains(what)).count()
+        self.0.world().resource::<Toasts>().shown.iter().filter(|t| t.0.contains(what)).count()
     }
     fn still_told(&self, what: &str) -> bool {
         let now = self.0.world().resource::<Time>().elapsed_secs_f64();
-        self.0.world().resource::<ControlUi>().toasts.iter().any(|t| t.0.contains(what) && t.1 > now)
+        self.0.world().resource::<Toasts>().shown.iter().any(|t| t.0.contains(what) && t.1 > now)
     }
     /// The rim turning by itself, as in the recording of 31 December.
     fn finds_its_middle(&mut self, e: Entity) {

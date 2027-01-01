@@ -13,11 +13,11 @@
 //! next prompt.
 
 use crate::controls::driver::read_keyboard;
-use crate::controls::players::players;
 use crate::controls::Function;
+use crate::controls::players::players;
 use crate::courses::Place;
-use crate::driver_name::{clean_name, NAME_MAX};
 use crate::drawer::{ACCENT, DIM, PANEL, TEXT, WIDGET};
+use crate::driver_name::{clean_name, NAME_MAX};
 use crate::keymap::{fixed_first, fixed_typed};
 use crate::wheel::{Func, WheelInput};
 use crate::{UiCapture, UiFlags};

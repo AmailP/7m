@@ -605,7 +605,7 @@ fn govern(
     time: Res<Time<Real>>,
     mut g: ResMut<Graphics>,
     adapter: Option<Res<bevy::render::renderer::RenderAdapterInfo>>,
-    mut ui: ResMut<crate::control::ControlUi>,
+    mut ui: ResMut<crate::toasts::Toasts>,
     screen: Res<crate::screen::Screen>,
     windows: Query<&Window>,
     mut resized: MessageReader<bevy::window::WindowResized>,
@@ -687,7 +687,7 @@ fn govern(
             g.preset = p;
             let msg = format!("graphics quality {} -> {} (auto)", preset.name(), p.name());
             info!("{msg}");
-            ui.toasts.push((msg, now + 4.0));
+            ui.shown.push((msg, now + 4.0));
         }
     }
     if g.gov.ceiling != ceiling {

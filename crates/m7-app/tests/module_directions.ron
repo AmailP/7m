@@ -52,6 +52,7 @@
         "rewind",
         "road_course",
         "scene",
+        "setups",
         "sim",
         "sim_car",
         "test_yard",
@@ -81,7 +82,6 @@
     still_named: {
         "bevy": ["ButtonInput", "DVec3", "Instant", "KeyCode", "Quat", "Resource", "Vec3", "log"],
         "cli": ["is_the_games", "value"],
-        "control": ["engine_code", "valid_setup_name"],
         "glb": ["axes"],
         "hud": ["refusal_note", "shift_note"],
         "keymap": [

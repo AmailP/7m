@@ -392,7 +392,7 @@ fn read_one(key: &str, own: Option<&Path>, folders: &[&Path]) -> Result<Folder, 
     let model = model()?;
     let mut setups = Vec::new();
     for name in game.setups.iter().map(|s| &s.name) {
-        crate::control::valid_setup_name(name).map_err(|e| format!("{file}: {e}"))?;
+        crate::setups::valid_setup_name(name).map_err(|e| format!("{file}: {e}"))?;
         let path = find(&format!("setups/{name}.json"))?;
         setups.push((name.clone(), read_text(&path)?));
     }

@@ -162,7 +162,7 @@ pub(crate) fn records_pane_ui(
     mut runs: Option<ResMut<crate::course_run::Runs>>,
     pads: Query<&Gamepad>,
     keys: Res<ButtonInput<KeyCode>>,
-    mut cui: ResMut<crate::control::ControlUi>,
+    mut cui: ResMut<crate::toasts::Toasts>,
     time: Res<Time>,
     (prompt, quit): (
         Res<crate::name_prompt::NamePrompt>,
@@ -399,7 +399,7 @@ pub(crate) fn records_pane_ui(
     }
     let now = time.elapsed_secs_f64();
     for t in toasts {
-        cui.toasts.push((t, now + 4.0));
+        cui.shown.push((t, now + 4.0));
     }
     if close {
         pane.close(&mut flags);

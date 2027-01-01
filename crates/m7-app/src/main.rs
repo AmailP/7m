@@ -260,6 +260,7 @@ mod yard_tests;
 mod setts_view;
 mod leaves_view;
 mod sim_car;
+mod setups;
 mod shared;
 mod shots;
 mod sight;
@@ -278,6 +279,7 @@ mod test_yard_view;
 mod training;
 mod training_view;
 mod transfer_lever;
+mod toasts;
 mod touch;
 mod touch_menu;
 mod touch_view;
@@ -698,6 +700,7 @@ fn run(args: Vec<String>) {
     .init_resource::<PhysRate>()
     .init_resource::<recorder::Recorder>()
     .init_resource::<control::ControlUi>()
+    .init_resource::<toasts::Toasts>()
     .insert_resource(try_card)
     .init_resource::<UiCapture>()
     .insert_resource(touch_menu::TouchHelp::first_start(first_touch_help))
@@ -784,13 +787,14 @@ fn run(args: Vec<String>) {
     )
     .add_systems(
         Update,
-        control::control_system
+        (toasts::drop_ended, control::control_system)
+            .chain()
             .in_set(Stage::Physics)
             .before(step_physics),
     )
     .add_systems(
         Update,
-        control::setup_hint_system
+        toasts::setup_hint_system
             .in_set(Stage::Physics)
             .after(control::control_system),
     );
@@ -1138,7 +1142,7 @@ fn start_at(sim: &mut Sim, args: &[String]) -> Option<String> {
 /// what of it could not be; a name that is not there stops the run.
 fn start_setup(sim: &mut Sim, args: &[String]) -> Option<(String, Option<String>)> {
     let name = arg_value(args, "--setup")?;
-    let dir = control::default_setups_dir();
+    let dir = crate::paths::setups_dir();
     let mut toasts = Vec::new();
     let mut ctx = control::Ctx {
         sim: &mut *sim,
@@ -1151,7 +1155,7 @@ fn start_setup(sim: &mut Sim, args: &[String]) -> Option<(String, Option<String>
     );
     if r["ok"] != true {
         let e = r["error"].as_str().unwrap_or("error");
-        let names = control::setup_names_for(&dir, sim.cars[0].kind);
+        let names = setups::setup_names_for(&dir, sim.cars[0].kind);
         cli::fail(&format!(
             "--setup {name}: {e}; {}'s setups: {}",
             sim.cars[0].kind.label(),

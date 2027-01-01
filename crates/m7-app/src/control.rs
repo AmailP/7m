@@ -17,12 +17,16 @@ use crate::control_web::{self, Access, FirstLine};
 use crate::controls::figures::{self, GROUPS};
 use crate::data_file::sig;
 use crate::drivelog::CHANNELS;
+use crate::setups::{
+    apply_changes, car_setups_dir, defaults, differs, engine_by_code, engine_code, is_builtin_only_for,
+    setup_from_json_for, setup_names_for, setup_text, tyres_by_key, valid_setup_name,
+};
 use crate::sim::Sim;
+use crate::toasts::{Toasts, TOAST_SECS};
 use crate::transfer_lever as lever;
-use crate::tuning::{self, Tunable};
+use crate::tuning;
 use crate::SimRes;
 use bevy::prelude::*;
-use m7_physics::engine::EngineParams;
 use m7_physics::CarParams;
 use serde_json::{json, Map, Value};
 use std::io::{BufRead, BufReader, Read, Write};
@@ -34,8 +38,6 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 pub const DEFAULT_PORT: u16 = 47777;
-/// How long a toast stays on the HUD [s].
-const TOAST_SECS: f64 = 4.0;
 /// Longest toast line from the control channel [characters]; a longer one is cut.
 const MAX_TOAST_CHARS: usize = 120;
 /// Longest accepted request line [bytes].
@@ -76,72 +78,9 @@ fn short(x: f64) -> String {
     }
 }
 
-pub fn engine_code(e: &EngineParams) -> &str {
-    &e.id
-}
-
-fn engine_by_code(kind: CarKind, code: &str) -> Result<EngineParams, String> {
-    kind.engine(code)
-}
-
-/// What "changed" and "default" are measured against: the default setup of a car as
-/// fitted now. On the city car that is with the tyre set that is on it (a fitted part
-/// like the engine, not a setting), and for every tyre setting but the pressures
-/// themselves, at the pressures it runs now (a pressure moves the tyre's stiffnesses
-/// with it; those have not been "changed").
-pub struct Defaults {
-    /// At the factory pressures.
-    pub factory: CarParams,
-    /// At the present pressures.
-    now: CarParams,
-}
-
-impl Defaults {
-    /// The defaults a tunable is compared with.
-    pub fn of(&self, t: &Tunable) -> &CarParams {
-        if tuning::is_pressure(t) {
-            &self.factory
-        } else {
-            &self.now
-        }
-    }
-}
-
-pub fn defaults(kind: CarKind, current: &CarParams) -> Defaults {
-    defaults_on(kind, current, tuning::tyres_of(kind, current))
-}
-
-/// `defaults` with the tyre set fitted (None: the car has one set): the factory's on that
-/// set, and those at the present pressures, which set the tyres' stiffnesses.
-fn defaults_on(kind: CarKind, current: &CarParams, set: Option<tuning::TyreChoice>) -> Defaults {
-    let mut factory = kind.params();
-    if let Some(set) = set {
-        tuning::fit_tyres(&mut factory, set);
-    }
-    let mut now = factory.clone();
-    for (_, t) in tuning::for_car(kind, current).filter(|(_, t)| tuning::is_pressure(t)) {
-        (t.set)(&mut now, (t.get)(current));
-    }
-    Defaults { factory, now }
-}
-
 /// The engines that car `kind` can have, its default one first.
 fn engine_list(kind: CarKind) -> Value {
     kind.engines().iter().map(|(key, name)| json!({"key": key, "name": name})).collect()
-}
-
-fn tyres_by_key(kind: CarKind, key: &str) -> Result<tuning::TyreChoice, String> {
-    let sets = tuning::tyre_choices(kind);
-    if sets.is_empty() {
-        return Err(format!("{} has one set of tyres", kind.label()));
-    }
-    tuning::tyres_by_key(kind, key).ok_or_else(|| {
-        format!(
-            "unknown tyres '{key}'; {} has: {}",
-            kind.label(),
-            sets.iter().map(|s| s.key()).collect::<Vec<_>>().join(", ")
-        )
-    })
 }
 
 fn err(msg: impl Into<String>) -> Value {
@@ -153,67 +92,6 @@ fn ok(mut v: Value) -> Value {
         m.insert("ok".into(), Value::Bool(true));
     }
     v
-}
-
-pub fn differs(t: &Tunable, a: &CarParams, b: &CarParams) -> bool {
-    let (x, y) = ((t.get)(a), (t.get)(b));
-    (x - y).abs() > 1e-9 * y.abs().max(1.0)
-}
-
-/// Check one change against the registry for car `kind` with parameters `p`; returns the
-/// tunable and the value. A tunable the car does not have is refused.
-fn check_change(
-    kind: CarKind,
-    p: &CarParams,
-    name: &str,
-    v: &Value,
-) -> Result<(&'static Tunable, f64), String> {
-    if tuning::named(name).next().is_none() {
-        return Err(format!("unknown tunable '{name}' (see list_tunables)"));
-    }
-    let t = tuning::find_on(kind, p, name)
-        .ok_or_else(|| format!("{} has no '{name}' (see list_tunables)", kind.label()))?;
-    let x = v
-        .as_f64()
-        .ok_or_else(|| format!("{name}: value must be a number, got {v}"))?;
-    let (lo, hi) = tuning::range(t, kind);
-    if !x.is_finite() || x < lo || x > hi {
-        return Err(format!("{name}: {x} is outside [{lo}, {hi}] {}", t.unit));
-    }
-    if tuning::is_integer(t) && x.fract() != 0.0 {
-        return Err(format!("{name}: must be an integer, got {x}"));
-    }
-    Ok((t, x))
-}
-
-/// The single path for tunable changes (MCP `set` and the in-app drawer): validate every
-/// name and range, apply all together through `SimCar::apply_params` or nothing. Returns
-/// (tunable, old, new) per change and whether the car kept its motion.
-pub fn apply_changes(
-    sim: &mut Sim,
-    changes: &[(&str, f64)],
-) -> Result<(Vec<(&'static Tunable, f64, f64)>, bool), String> {
-    if changes.is_empty() {
-        return Err("no changes given".into());
-    }
-    let mut p = sim.cars[0].car.params().clone();
-    let mut done = Vec::new();
-    // (Pressures first: a tyre's stiffnesses follow its pressure, and a stiffness given
-    // with it is meant as given.)
-    let pressures_first = |first: bool| {
-        changes
-            .iter()
-            .filter(move |(name, _)| tuning::named(name).any(tuning::is_pressure) == first)
-    };
-    for &(name, x) in pressures_first(true).chain(pressures_first(false)) {
-        let (t, x) = check_change(sim.cars[0].kind, &p, name, &json!(x))?;
-        let old = (t.get)(&p);
-        (t.set)(&mut p, x);
-        done.push((t, old, (t.get)(&p)));
-    }
-    tuning::validate(&p)?;
-    let kept = sim.cars[0].apply_params(p)?;
-    Ok((done, kept))
 }
 
 /// Apply a full parameter set through the single apply function; toasts the result.
@@ -354,172 +232,6 @@ fn position(sim: &Sim) -> Value {
         v["offset_m"] = json!(r(d, 2));
     }
     v
-}
-
-pub(crate) fn valid_setup_name(name: &str) -> Result<(), String> {
-    if name.is_empty()
-        || name.len() > 64
-        || !name
-            .chars()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-')
-    {
-        return Err(format!(
-            "invalid setup name '{name}': use 1-64 characters of [a-z0-9_-]"
-        ));
-    }
-    Ok(())
-}
-
-#[cfg(test)]
-pub fn builtin_setup(name: &str) -> Option<&'static str> {
-    builtin_setup_for(CarKind::Scheggia, name)
-}
-
-/// The built-in setups of a car, those its file names (`cars::game::Game::setups`): name, JSON in the
-/// `save_setup` format. Listed with the user's own; a user file of the same name wins.
-pub fn builtins(kind: CarKind) -> &'static [(String, String)] {
-    &kind.folder().setups
-}
-
-pub fn builtin_setup_for(kind: CarKind, name: &str) -> Option<&'static str> {
-    builtins(kind)
-        .iter()
-        .find(|(n, _)| n == name)
-        .map(|(_, t)| t.as_str())
-}
-
-/// A car's setups folder in the setups folder `base`: the roadster's is `base` itself,
-/// another car's its own folder in it (`CarKind::setups_subdir`), so setups are per car. The one they are
-/// saved in.
-pub fn car_setups_dir(base: &Path, kind: CarKind) -> PathBuf {
-    match kind.setups_subdir() {
-        Some(d) => base.join(d),
-        None => base.to_path_buf(),
-    }
-}
-
-/// The folders its setups are read from: its own, then those named by a key it had earlier.
-fn setups_dirs(base: &Path, kind: CarKind) -> impl Iterator<Item = PathBuf> {
-    let earlier: Vec<PathBuf> = kind.earlier_keys().iter().map(|k| base.join(k)).collect();
-    std::iter::once(car_setups_dir(base, kind)).chain(earlier)
-}
-
-/// The user's file of setup `name`: the first there is in the folders it is read from; its place in the
-/// car's own where there is none.
-pub fn setup_file(base: &Path, kind: CarKind, name: &str) -> PathBuf {
-    let mut files = setups_dirs(base, kind).map(|d| d.join(format!("{name}.json")));
-    let there = files.find(|f| crate::store::exists(f));
-    there.unwrap_or_else(|| car_setups_dir(base, kind).join(format!("{name}.json")))
-}
-
-/// Where setup `name` of car `kind` comes from: the user's file (`setup_file`), else a
-/// built-in. (JSON text, source).
-fn setup_text(base: &Path, kind: CarKind, name: &str) -> Result<(String, &'static str), String> {
-    valid_setup_name(name)?;
-    let path = setup_file(base, kind, name);
-    match crate::store::read_to_string(&path) {
-        Ok(t) => Ok((t, "user")),
-        Err(e) => match builtin_setup_for(kind, name) {
-            Some(t) if !crate::store::exists(&path) => Ok((t.to_string(), "built-in")),
-            _ => Err(format!(
-                "cannot read setup '{name}' ({}): {e}",
-                path.display()
-            )),
-        },
-    }
-}
-
-/// A roadster setup document as full parameters (default setup plus its changes), checked.
-#[cfg(test)]
-pub fn setup_from_json(name: &str, text: &str) -> Result<(CarParams, Value), String> {
-    setup_from_json_for(CarKind::Scheggia, name, text)
-}
-
-/// A setup document of car `kind` as full parameters (that car's default setup plus the
-/// changes), checked. A document saved for another car (its `"car"`; none = the
-/// roadster) is refused.
-pub fn setup_from_json_for(
-    kind: CarKind,
-    name: &str,
-    text: &str,
-) -> Result<(CarParams, Value), String> {
-    let doc: Value =
-        serde_json::from_str(text).map_err(|e| format!("setup '{name}' is not valid JSON: {e}"))?;
-    let for_car = match doc.get("car").and_then(Value::as_str) {
-        None => crate::cars::original()
-            .ok_or_else(|| format!("setup '{name}' names no car: it is for a car that is not in this run"))?,
-        Some(c) => CarKind::saved(c)
-            .ok_or_else(|| format!("setup '{name}': unknown car '{c}'"))?,
-    };
-    if for_car != kind {
-        return Err(format!(
-            "setup '{name}' is for {}, not {}",
-            for_car.label(),
-            kind.label()
-        ));
-    }
-    let mut p = kind.params();
-    if let Some(code) = doc.get("engine").and_then(Value::as_str) {
-        p.engine = engine_by_code(kind, code)?;
-    }
-    // (The tyre set before the values: the pressures and any tyre setting go on it.)
-    if let Some(key) = doc.get("tyres").and_then(Value::as_str) {
-        let set = tyres_by_key(kind, key).map_err(|e| format!("setup '{name}': {e}"))?;
-        tuning::fit_tyres(&mut p, set);
-    }
-    if let Some(values) = doc.get("values") {
-        let values = values
-            .as_object()
-            .ok_or_else(|| format!("setup '{name}': 'values' must be an object"))?;
-        // (Pressures first, as in `apply_changes`.)
-        let pressure = |k: &str| tuning::named(k).any(tuning::is_pressure);
-        for first in [true, false] {
-            for (k, v) in values.iter().filter(|(k, _)| pressure(k) == first) {
-                let (t, x) =
-                    check_change(kind, &p, k, v).map_err(|e| format!("setup '{name}': {e}"))?;
-                (t.set)(&mut p, x);
-            }
-        }
-    }
-    tuning::validate(&p).map_err(|e| format!("setup '{name}': {e}"))?;
-    Ok((p, doc))
-}
-
-/// Names of car `kind`'s setups: the user's in the setups folder `base` (in the car's
-/// folders, `setups_dirs`) and its built-ins (sorted, each once).
-pub fn setup_names_for(base: &Path, kind: CarKind) -> Vec<String> {
-    let mut names: Vec<String> = builtins(kind).iter().map(|(n, _)| n.to_string()).collect();
-    for path in setups_dirs(base, kind).flat_map(|d| crate::store::list(&d)) {
-        if path.extension().and_then(|x| x.to_str()) == Some("json") {
-            if let Some(stem) = path.file_stem().and_then(|x| x.to_str()) {
-                names.push(stem.to_string());
-            }
-        }
-    }
-    names.sort();
-    names.dedup();
-    names
-}
-
-/// The same for car `kind`, its folder found in the setups folder `base`.
-pub fn is_builtin_only_for(base: &Path, kind: CarKind, name: &str) -> bool {
-    builtin_setup_for(kind, name).is_some() && !crate::store::exists(&setup_file(base, kind, name))
-}
-
-/// The one-line hint for a road scene driven on the default setup (None otherwise; the
-/// built-in `road` setup is the roadster's). None on the lot, and on its deck at sea in
-/// the world (`Sim::lot_point`), which is the lot.
-pub fn road_setup_hint(sim: &Sim) -> Option<String> {
-    if builtin_setup_for(sim.cars[0].kind, "road").is_none() {
-        return None;
-    }
-    let def = sim.cars[0].kind.params();
-    let is_default = !tuning::registry()
-        .iter()
-        .any(|t| differs(t, sim.cars[0].car.params(), &def));
-    let c = sim.cars[0].car.cg_position();
-    (sim.lot_point(c.x, c.z).is_none() && is_default)
-        .then(|| "road setup available: load 'road' (setup drawer, Engine & setups)".to_string())
 }
 
 fn str_arg<'a>(req: &'a Value, key: &str) -> Result<&'a str, String> {
@@ -800,11 +512,6 @@ fn handle_inner(ctx: &mut Ctx, req: &Value) -> Result<Value, String> {
     }
 }
 
-/// The per-user setups folder (see `paths`).
-pub fn default_setups_dir() -> PathBuf {
-    crate::paths::setups_dir()
-}
-
 // ---------------------------------------------------------------------------------------
 // TCP server and Bevy glue
 
@@ -838,8 +545,6 @@ pub struct Opening {
 /// State shown on the HUD and in the drawer.
 #[derive(Resource, Default)]
 pub struct ControlUi {
-    /// (message, expiry time [s, app clock]).
-    pub toasts: Vec<(String, f64)>,
     /// JSON-lines clients (`m7-mcp`).
     pub clients: usize,
     /// Tuning pages showing live data now.
@@ -860,17 +565,6 @@ pub struct ControlUi {
     pub card_rect: Option<Rect>,
 }
 
-impl ControlUi {
-    /// Shows `text` until `until`; one already showing stays that long instead of coming a
-    /// second time (a key pressed again and again).
-    pub fn toast(&mut self, text: String, until: f64) {
-        match self.toasts.iter_mut().find(|t| t.0 == text) {
-            Some(t) => t.1 = t.1.max(until),
-            None => self.toasts.push((text, until)),
-        }
-    }
-}
-
 struct ClientGuard(Arc<AtomicUsize>);
 impl Drop for ClientGuard {
     fn drop(&mut self) {
@@ -882,7 +576,7 @@ impl Drop for ClientGuard {
 /// tuning page's addresses.
 pub fn start_server(open: &Opening) -> Option<(ControlServer, Vec<String>)> {
     let host = if open.lan { "0.0.0.0" } else { "127.0.0.1" };
-    let (server, port, access) = start_server_on(host, open.port, open.key.clone(), default_setups_dir())?;
+    let (server, port, access) = start_server_on(host, open.port, open.key.clone(), crate::paths::setups_dir())?;
     let mut urls = vec![format!("http://127.0.0.1:{port}/?key={}", access.key)];
     if open.lan {
         match control_web::lan_address() {
@@ -1049,11 +743,11 @@ pub fn control_system(
     server: Option<Res<ControlServer>>,
     mut sim: ResMut<SimRes>,
     mut ui: ResMut<ControlUi>,
+    mut on_screen: ResMut<Toasts>,
     time: Res<Time>,
     mut card: Option<ResMut<crate::try_card::TryCard>>,
 ) {
     let now = time.elapsed_secs_f64();
-    ui.toasts.retain(|(_, until)| *until > now);
     let Some(server) = server else { return };
     ui.clients = server.clients.load(Ordering::SeqCst);
     ui.web_clients = server.web_clients.load(Ordering::SeqCst);
@@ -1090,39 +784,13 @@ pub fn control_system(
         };
         for t in toasts {
             info!("{t}");
-            ui.toasts.push((t, now + secs));
+            on_screen.shown.push((t, now + secs));
         }
-        let n = ui.toasts.len();
+        let n = on_screen.shown.len();
         if n > 6 {
-            ui.toasts.drain(..n - 6);
+            on_screen.shown.drain(..n - 6);
         }
         let _ = req.reply.send(resp.to_string());
-    }
-}
-
-/// A road scene entered on the default setup: one hint toast that the built-in `road`
-/// setup exists (the setup is never switched automatically; not again when the scene is
-/// only read again, `--watch-challenges`). Raised again while it still shows (G to another area
-/// of the world, two seconds later), it stays one line, shown for its full time from then.
-pub fn setup_hint_system(
-    sim: Res<SimRes>,
-    mut ui: ResMut<ControlUi>,
-    time: Res<Time>,
-    mut seen: Local<Option<u32>>,
-) {
-    let gen = sim.0.scene_gen;
-    // (In the world: once the car is put down where it goes, so the ground under it says.)
-    if *seen == Some(gen) || sim.0.world_place.is_some() {
-        return;
-    }
-    *seen = Some(gen);
-    if let Some(h) = road_setup_hint(&sim.0) {
-        info!("{h}");
-        let (now, until) = (time.elapsed_secs_f64(), time.elapsed_secs_f64() + 2.0 * TOAST_SECS);
-        match ui.toasts.iter_mut().find(|t| t.0 == h && t.1 > now) {
-            Some(shown) => shown.1 = shown.1.max(until),
-            None => ui.toasts.push((h, until)),
-        }
     }
 }
 
@@ -1161,78 +829,12 @@ mod tests {
     use super::*;
     use crate::controls::settings::Settings;
     use crate::controls::shaping::RawInput;
+    use crate::setups::{builtin_setup, builtins, road_setup_hint, setup_from_json};
 
     fn sim() -> Sim {
         let mut s = Sim::new();
         s.cars[0].log = Some(Box::default());
         s
-    }
-
-    /// The road setup's hint raised for a new scene while it still shows (G from one area
-    /// of the world to another, two seconds apart) stays one line, kept for its full time
-    /// from the second; raised after it has gone, it shows again; a third scene (world ->
-    /// area -> world) still one line.
-    #[test]
-    fn the_road_hint_shows_once_while_it_shows() {
-        use bevy::ecs::system::RunSystemOnce;
-        let mut s = sim();
-        s.scene = crate::scene::SceneId::World;
-        assert!(road_setup_hint(&s).is_some());
-        let mut w = bevy::prelude::World::new();
-        w.insert_resource(crate::SimRes(s));
-        w.insert_resource(ControlUi::default());
-        w.insert_resource(Time::<()>::default());
-        let step = |w: &mut bevy::prelude::World, secs: f64| {
-            w.resource_mut::<Time>()
-                .advance_by(std::time::Duration::from_secs_f64(secs));
-            w.resource_mut::<crate::SimRes>().0.scene_gen += 1;
-            w.run_system_once(setup_hint_system).unwrap();
-        };
-        let hints = |w: &bevy::prelude::World| {
-            let now = w.resource::<Time>().elapsed_secs_f64();
-            let ui = w.resource::<ControlUi>();
-            ui.toasts
-                .iter()
-                .filter(|t| t.0.contains("'road'") && t.1 > now)
-                .map(|t| t.1 - now)
-                .collect::<Vec<_>>()
-        };
-        step(&mut w, 1.0);
-        assert_eq!(hints(&w), vec![2.0 * TOAST_SECS]);
-        for _ in 0..2 {
-            step(&mut w, 2.0);
-            assert_eq!(
-                hints(&w),
-                vec![2.0 * TOAST_SECS],
-                "raised again while it shows"
-            );
-        }
-        step(&mut w, 3.0 * TOAST_SECS);
-        assert_eq!(hints(&w), vec![2.0 * TOAST_SECS], "gone, then raised anew");
-    }
-
-    /// A car with pressures of its own and one set of tyres (none to fit): after a
-    /// pressure change only the pressure reads as changed from the defaults, not the
-    /// stiffnesses it sets. (The city car stands in for such a car.)
-    #[test]
-    fn defaults_follow_pressures_without_tyre_sets() {
-        let kind = CarKind::Piera;
-        let mut current = kind.params();
-        let front = tuning::find_on(kind, &current, "tyre.front.pressure").unwrap();
-        (front.set)(&mut current, 1.0);
-        let d = defaults_on(kind, &current, None);
-        for (_, t) in tuning::for_car(kind, &current) {
-            let (want, got) = ((t.get)(d.of(t)), (t.get)(&current));
-            if std::ptr::eq(t, front) {
-                assert!((want - got).abs() > 0.1, "the pressure reads as changed");
-            } else {
-                assert!(
-                    (want - got).abs() <= 1e-9 * got.abs().max(1.0),
-                    "{}: {want} vs {got}",
-                    t.name
-                );
-            }
-        }
     }
 
     fn call(sim: &mut Sim, dir: &Path, req: Value) -> Value {

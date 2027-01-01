@@ -416,7 +416,7 @@ pub fn touch_menu_ui(
     mut flags: ResMut<UiFlags>,
     mut sim: ResMut<SimRes>,
     touch: Res<TouchFrameRes>,
-    mut cui: ResMut<crate::control::ControlUi>,
+    mut cui: ResMut<crate::toasts::Toasts>,
     choice: Res<crate::cars::CarChoice>,
     time: Res<Time>,
     mut cap: ResMut<UiCapture>,

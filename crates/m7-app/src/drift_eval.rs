@@ -902,9 +902,9 @@ pub fn table(names: &[&str], ms: &[DriftMetrics]) -> String {
 
 /// The built-in `drift` setup as full parameters.
 pub fn drift_setup() -> CarParams {
-    crate::control::setup_from_json(
+    crate::setups::setup_from_json(
         "drift",
-        crate::control::builtin_setup("drift").expect("drift built-in"),
+        crate::setups::builtin_setup("drift").expect("drift built-in"),
     )
     .unwrap()
     .0
@@ -927,7 +927,7 @@ fn with(spec: &str) -> CarParams {
 fn drift_eval_report() {
     let mut ps = vec![crate::cars::CarKind::Scheggia.params()];
     let mut names = vec!["default".to_string()];
-    if crate::control::builtin_setup("drift").is_some() {
+    if crate::setups::builtin_setup("drift").is_some() {
         ps.push(drift_setup());
         names.push("drift".into());
     }
@@ -1014,7 +1014,7 @@ fn drift_setup_drifts() {
 #[ignore]
 fn drift_setup_knife_edge() {
     let doc: serde_json::Value =
-        serde_json::from_str(crate::control::builtin_setup("drift").unwrap()).unwrap();
+        serde_json::from_str(crate::setups::builtin_setup("drift").unwrap()).unwrap();
     let mut flips = Vec::new();
     for (k, x) in doc["values"].as_object().unwrap() {
         let t = crate::tuning::find(k).unwrap();

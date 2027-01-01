@@ -973,7 +973,7 @@ fn apply_open(
     gfx: Option<Res<crate::quality::Graphics>>,
     mut runs: ResMut<crate::course_run::Runs>,
     (mut ui, time, mut exit): (
-        ResMut<crate::control::ControlUi>,
+        ResMut<crate::toasts::Toasts>,
         Res<Time>,
         MessageWriter<AppExit>,
     ),
@@ -2588,7 +2588,7 @@ pub(crate) mod tests {
             w.init_resource::<crate::drawer::DrawerModel>();
             w.resource_mut::<crate::drawer::DrawerModel>().open = true;
             w.init_resource::<crate::replay::Rewind>();
-            w.init_resource::<crate::control::ControlUi>();
+            w.init_resource::<crate::toasts::Toasts>();
             w.init_resource::<Time>();
             w.insert_resource(crate::course_run::Runs::for_tests());
             let hud = w
@@ -2846,7 +2846,7 @@ pub(crate) mod tests {
             w.init_resource::<crate::view_place::ViewPlace>();
             w.init_resource::<crate::drawer::DrawerModel>();
             w.init_resource::<crate::replay::Rewind>();
-            w.init_resource::<crate::control::ControlUi>();
+            w.init_resource::<crate::toasts::Toasts>();
             w.init_resource::<Time>();
             w.insert_resource(crate::course_run::Runs::for_tests());
             w.init_resource::<Messages<Close>>();
@@ -3259,7 +3259,7 @@ pub(crate) mod tests {
             w.init_resource::<crate::view_place::ViewPlace>();
             w.init_resource::<crate::drawer::DrawerModel>();
             w.init_resource::<crate::replay::Rewind>();
-            w.init_resource::<crate::control::ControlUi>();
+            w.init_resource::<crate::toasts::Toasts>();
             w.init_resource::<Time>();
             w.insert_resource(crate::course_run::Runs::for_tests());
             let step = |w: &mut World, open: Option<bool>| {

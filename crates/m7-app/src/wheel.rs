@@ -18,8 +18,8 @@ use bevy::input::gamepad::{
     RawGamepadAxisChangedEvent, RawGamepadButtonChangedEvent,
 };
 use crate::arrival::{Arrival, Awaited, News, Stage, Unplugged, UNPLUGGED};
-use crate::controls::function::FunctionSet;
 use crate::controls::Function;
+use crate::controls::function::FunctionSet;
 use crate::gamepad::PadIn;
 use bevy::prelude::*;
 use serde_json::{json, Map, Value};

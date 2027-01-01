@@ -1159,9 +1159,9 @@ impl SetupChanged {
     fn count(&mut self, kind: crate::cars::CarKind, p: &m7_physics::CarParams) -> usize {
         let values: Vec<f64> = crate::tuning::for_car(kind, p).map(|(_, t)| (t.get)(p)).collect();
         if self.kind != Some(kind) || self.values != values {
-            let def = crate::control::defaults(kind, p);
+            let def = crate::setups::defaults(kind, p);
             self.count = crate::tuning::for_car(kind, p)
-                .filter(|(_, t)| crate::control::differs(t, p, def.of(t)))
+                .filter(|(_, t)| crate::setups::differs(t, p, def.of(t)))
                 .count();
             self.kind = Some(kind);
             self.values = values;
@@ -1514,7 +1514,7 @@ impl RefusalShown {
 
 #[allow(clippy::too_many_arguments)]
 fn update_control_hud(
-    ui: Res<crate::control::ControlUi>,
+    (ui, toasts): (Res<crate::control::ControlUi>, Res<crate::toasts::Toasts>),
     sim: Res<SimRes>,
     time: Res<Time>,
     rewind: Res<crate::replay::Rewind>,
@@ -1576,7 +1576,7 @@ fn update_control_hud(
                     .filter(|(_, t)| t.elapsed().as_secs_f64() < 8.0)
                     .map(|(m, _)| m.clone())
             });
-        node.display = if ui.toasts.is_empty()
+        node.display = if toasts.shown.is_empty()
             && fault.is_none()
             && shift.is_none()
             && refused.is_none()
@@ -1592,7 +1592,7 @@ fn update_control_hud(
             .chain(held.as_deref())
             .chain(refused)
             .chain(shift.as_deref())
-            .chain(ui.toasts.iter().map(|(m, _)| m.as_str()))
+            .chain(toasts.shown.iter().map(|(m, _)| m.as_str()))
             .collect::<Vec<_>>()
             .join("\n");
         for c in children.iter() {

@@ -1194,7 +1194,7 @@ fn tumble_run(sim: &mut Sim, secs: f64, raw: RawInput) -> Tumble {
 fn wall_sim(road: &RoadScene, s0: f64, along: bool, angle: f64, kmh: f64) -> Sim {
     let mut sim = Sim::on(road);
     let (mut p, _) =
-        crate::control::setup_from_json("road", crate::control::builtin_setup("road").unwrap())
+        crate::setups::setup_from_json("road", crate::setups::builtin_setup("road").unwrap())
             .unwrap();
     p.start_gear = 3;
     sim.cars[0].car = crate::sim_car::built(p);
