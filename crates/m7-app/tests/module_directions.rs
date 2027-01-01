@@ -11,6 +11,7 @@ use source::{game_files, root, without_comments};
 
 #[derive(serde::Deserialize)]
 struct Directions {
+    crates: BTreeSet<String>,
     below: BTreeSet<String>,
     still_named: BTreeMap<String, BTreeSet<String>>,
 }
@@ -170,17 +171,20 @@ fn the_simulation_names_nothing_above_it() {
             (module, deep, inside.display().to_string(), code)
         })
         .collect();
-    let modules: BTreeSet<String> = files.iter().map(|f| f.0.clone()).collect();
+    let mut modules: BTreeSet<String> = files.iter().map(|f| f.0.clone()).collect();
     assert!(
         modules.len() > 100,
         "the code was read: {} modules",
         modules.len()
     );
+    let both: Vec<&String> = list.crates.intersection(&modules).collect();
+    assert!(both.is_empty(), "under `crates`, and modules of the game: {both:?}");
+    modules.extend(list.crates.iter().cloned());
 
     let mut places: BTreeMap<Named, BTreeSet<String>> = BTreeMap::new();
     for (_, deep, file, code) in files.iter().filter(|f| list.below.contains(&f.0)) {
         for (what, line) in named(code, *deep, &modules) {
-            if !list.below.contains(&what.0) {
+            if !list.below.contains(&what.0) && !list.crates.contains(&what.0) {
                 places
                     .entry(what)
                     .or_default()

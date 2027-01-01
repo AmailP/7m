@@ -1,21 +1,19 @@
 // Which modules of the game stand below the rest, and what they still name above them. The test
 // `module_directions.rs` reads the code and holds both lists.
 (
+    // Crates of their own, by the names that main.rs gives them: what they name, the compiler holds.
+    crates: ["clock", "data_file", "paths", "store"],
     // The simulation and the bricks in memory: they are to be built and tested without the engine.
     // A module is its file or folder in `src/`. One that is not here counts as above.
     below: [
         // Helpers.
         "aside",
         "blend",
-        "clock",
-        "data_file",
         "driver_name",
         "drivelog",
         "numbers",
-        "paths",
         "race_route",
         "solar",
-        "store",
         // The simulation.
         "autodrive",
         "car_files",

@@ -12,6 +12,8 @@ path = "src/main.rs"
 
 [dependencies]
 bevy = "0.20.1"
+# The player's folders, the small files in them and the local time.
+m7-files = { path = "../m7-files" }
 m7-physics = { path = "../m7-physics" }
 m7-scene = { path = "../m7-scene" }
 # The two folders of scene bricks the game joins (`world_folders`).
@@ -99,6 +101,7 @@ web-sys = { version = "0.3", features = ["Window", "Location", "Document", "Elem
 # The places the road tests drive (`tests/qa-places.ron`, `qa_tests`): the notation of the scene rules, which m7-scene
 # reads with the same version. Tests only.
 [dev-dependencies]
+m7-files = { path = "../m7-files", features = ["test-folder"] }
 ron = "0.12"
 
 # iOS controllers (`ios_pad`): gilrs has no iOS backend, so controllers are read through

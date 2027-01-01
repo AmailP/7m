@@ -79,6 +79,10 @@ begin build cargo build --release --workspace
 finish build $!
 [ -z "$failed" ] || result
 
+# (Before the tests: these build the game again, with what they ask of its crates, in the same place.)
+begin selftest selftest
+finish selftest $!
+
 CARGO_TARGET_DIR=$target/web begin web \
   cargo build --release --target wasm32-unknown-unknown -p m7-app --bin 7m
 web=$!
@@ -88,9 +92,6 @@ finish web $web
 
 # (What the test that counts the physics' work could not do, which a passing step would keep to itself.)
 grep -o "step counts: .*" "$logs/test.log"
-
-begin selftest selftest
-finish selftest $!
 
 if [ -n "${VILLAGE_NEAR:-}" ]; then
   begin village cargo test --release -p m7-app -- --ignored village::

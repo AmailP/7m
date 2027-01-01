@@ -27,14 +27,12 @@ mod challenge_file;
 mod challenge_list;
 #[cfg(not(target_arch = "wasm32"))]
 mod challenge_watch;
-mod data_file;
 mod challenges;
 mod changes;
 mod choice;
 mod circuit;
 mod circuit_view;
 mod cli;
-mod clock;
 mod cones;
 mod contact;
 mod course_map;
@@ -196,7 +194,6 @@ mod overrides;
 mod overrides_watch;
 mod parking;
 mod parking_view;
-mod paths;
 mod picture;
 mod placed;
 mod pushed;
@@ -270,7 +267,6 @@ mod sky;
 mod sky_clock;
 mod snapshot;
 mod start_arrow;
-mod store;
 mod stream;
 mod structures_view;
 mod telemetry;
@@ -306,6 +302,8 @@ mod world_view;
 
 use bevy::prelude::*;
 use bevy::window::{MonitorSelection, PresentMode, WindowMode, WindowResolution};
+// (Crates of their own, under the names the game's modules know them by.)
+use m7_files::{clock, data_file, paths, store};
 use sim::Sim;
 // (Named everywhere, so they are known at the root as `crate::SimRes`.)
 pub use shared::{PhysRate, SimRes, Stage, UiCapture, UiFlags};

@@ -152,6 +152,7 @@ flowchart TB
         fosm["<b>m7-osm-format</b> (lib)<br/>osm/: types, writer, reader"]
         fopen["<b>m7-open-format</b> (lib)<br/>open/: types, writer, reader"]
         cells["<b>m7-cells</b> (lib)<br/>S2 cells, regional frames,<br/>object files and lists"]
+        files["<b>m7-files</b> (lib)<br/>the player's folders, the files<br/>in them, data files read,<br/>the local time"]
         phys["<b>m7-physics</b> (lib)<br/>f64; reads a car's file<br/>FEM frame, linkages, tyres, driveline,<br/>turbocharger, RK4"]
         carfiles[("assets/cars/&lt;key&gt;/car.ron<br/><i>each car's physics</i>")]
         bricks[("assets/world/v12/<br/><i>scene bricks: the release's pack<br/>(packaging/bricks.txt), or online</i>")]
@@ -174,7 +175,7 @@ flowchart TB
     rawopen --> open
     game -- "reads" --> bricks
     phys -- "reads" --> carfiles
-    game -- "reads / writes" --> user
+    game --> files -- "reads / writes" --> user
 
     style game fill:#ffe600,stroke:#111,color:#111
     style scene fill:#ffe600,stroke:#111,color:#111
@@ -184,13 +185,14 @@ flowchart TB
 | Container | Kind | Depends on | Size |
 | --- | --- | --- | --- |
 | `m7-physics` | library | `nalgebra`, `serde`, `ron` | about 13 000 lines |
+| `m7-files` | library | `serde_json`, `web-sys` (web: the browser's storage) | about 1 100 |
 | `m7-cells` | library | `miniz_oxide` | about 1 900 |
 | `m7-osm-format`, `m7-open-format` | libraries | `m7-cells` | about 2 000 together |
 | `m7-inputs` | library | `ron`, `serde` (the sources' description) | about 660 |
 | `m7-osm` | library + `m7-osm` | `m7-cells`, `m7-osm-format`, `m7-inputs`, `serde_json`; a test holds these lists | about 2 500 |
 | `m7-open` | library + `m7-open` | `m7-cells`, `m7-open-format`, `m7-inputs`; `tiff`, `flate2`, `ruzstd` and `weezl` (GeoTIFF: numbers, compression), `proj4rs` and `crs-definitions` (coordinate systems), `ron` and `serde` (its rule file) | about 5 900 |
 | `m7-scene` | library | `m7-physics`, `m7-cells`, `m7-osm-format`, `m7-open-format`, `serde`, `serde_json`, `ron` (what stands in a place), `miniz_oxide` | about 25 000, of which the join (`join/`) about 7 700 and the ground set (`ground.rs`) about 3 600 |
-| `m7-app` (`7m`) | binary | `m7-physics`, `m7-scene`, `m7-osm-format`, `m7-open-format`, Bevy, egui, `hidapi` (native), `libm` (force feedback's maths, pinned), `ctrlc` (native: stopping a trace replay's force), `keepawake` (macOS, Windows, Linux: the screen kept on), `wasm-bindgen` (web), `winresource` (build script: the icon in `7m.exe`), `miniz_oxide` (the ghosts' files), `gltf` (reads car models from GLB files); `gilrs-core`, under Bevy's gamepads, is the copy in `vendor/` (below) | about 216 000, nearly half of them tests |
+| `m7-app` (`7m`) | binary | `m7-files`, `m7-physics`, `m7-scene`, `m7-osm-format`, `m7-open-format`, Bevy, egui, `hidapi` (native), `libm` (force feedback's maths, pinned), `ctrlc` (native: stopping a trace replay's force), `keepawake` (macOS, Windows, Linux: the screen kept on), `wasm-bindgen` (web), `winresource` (build script: the icon in `7m.exe`), `miniz_oxide` (the ghosts' files), `gltf` (reads car models from GLB files); `gilrs-core`, under Bevy's gamepads, is the copy in `vendor/` (below) | about 216 000, nearly half of them tests |
 | `m7-mcp` | binary | `serde_json` | about 380 |
 
 `m7-mcp` shares no code with the game, only the control channel's protocol: it reads and
@@ -246,7 +248,7 @@ flowchart TB
         control["control · control_web · qr<br/>MCP lines and the tuning page,<br/>handle() on Sim; the last notes<br/>written (notes, course_map)"]
         tele["telemetry (the plots) · recorder<br/>(a row a frame of the drive)<br/>drivelog · road_records<br/>(the records of the races on the roads)"]
         tools["selftest · incidents (--where)<br/>redrive (--replay) · last_drive<br/>(a note's last minute)<br/>headless (--headless: a drive<br/>without a picture)<br/>snapshot · notes · picture · bench<br/>shots (--screenshot, --shots)<br/>results_demo<br/>challenge_watch (--watch-challenges:<br/>the list and the challenges' files read again)<br/>overrides_watch (a changed file of<br/>overrides/ read again)<br/>world_bake (pictures) · world_bricks (bricks)"]
-        store["store · paths · cli<br/>data_file (data files read with<br/>file, line and field in their errors)<br/>clock · numbers · driver_name · blend<br/>(time, numbers, names as text;<br/>how colours are mixed)"]
+        store["cli · numbers · driver_name · blend<br/>(numbers, names as text;<br/>how colours are mixed)<br/>in m7-files: store · paths ·<br/>data_file (data files read with<br/>file, line and field in their errors)<br/>· clock (the local time as text)"]
     end
 
     subgraph core["Simulation core: runs without a Bevy app"]
@@ -572,7 +574,7 @@ Points that hold the design together:
   in f32 numbers measured from the thread's build origin (`meshes::with_origin`): the
   world's origin for a scene, the brick's corner for a scene brick's pictures
   (`world_bake::build_origin`), which lie up to 200 km from their frame's centre.
-- **One store.** User files go through `store`: plain files natively, `localStorage` in
+- **One store.** User files go through `store` (`m7-files`): plain files natively, `localStorage` in
   the browser. The pictures and texts of notes and snapshots, which the
   browser does not keep, are written as files directly.
 - **Timed runs are data in the core, drawn outside it.** A run's rules, penalties, best

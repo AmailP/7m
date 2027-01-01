@@ -158,7 +158,7 @@ jobs:
         shell: bash
     env:
       # (All with a library; m7-mcp, which has none, is named beside them.)
-      CRATES: -p m7-physics -p m7-cells -p m7-inputs -p m7-osm-format -p m7-open-format -p m7-osm -p m7-open -p m7-scene
+      CRATES: -p m7-files -p m7-physics -p m7-cells -p m7-inputs -p m7-osm-format -p m7-open-format -p m7-osm -p m7-open -p m7-scene
     steps:
       - uses: actions/checkout@v7
       - name: Rust

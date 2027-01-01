@@ -305,6 +305,14 @@ pub fn apply_changes(
 mod tests {
     use super::*;
 
+    /// The player's files are safe from the game's tests: these read and write in a folder of
+    /// their own (the feature `test-folder` of `m7-files`, turned on in this crate's manifest).
+    #[test]
+    fn the_games_tests_keep_out_of_the_players_folder() {
+        let folder = crate::paths::setups_dir();
+        assert!(folder.starts_with(std::env::temp_dir()), "{}", folder.display());
+    }
+
     /// A car with pressures of its own and one set of tyres (none to fit): after a
     /// pressure change only the pressure reads as changed from the defaults, not the
     /// stiffnesses it sets. (The city car stands in for such a car.)

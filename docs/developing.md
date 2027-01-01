@@ -224,6 +224,11 @@ Packages:
 Workspace:
 
 - `crates/m7-physics`: the vehicle model, a plain library (nalgebra, and serde and ron to read a car's file; no Bevy).
+- `crates/m7-files`: the player's folders (`paths`), a text file by its path, on the disk or in the browser's storage
+  (`store`), a JSON data file read with its faults told by their place (`data_file`), the local time (`clock`). A crate
+  whose tests read or write the player's files turns on its feature `test-folder` among its `[dev-dependencies]`: these tests
+  then have a folder of their own. `cargo test -p m7-app` builds the game with that feature too, in the place of the one that
+  ships; it plays the same and keeps to the player's folders, and `cargo build` puts the other back.
 - `crates/m7-app`: the game (binary `7m`), built on Bevy and egui.
 - `crates/m7-mcp`: an MCP server for live setup tuning.
 - `crates/m7-osm`: the ODbL Baker, from OpenStreetMap to the scene bricks' folder `osm/` (format
@@ -923,7 +928,7 @@ touch control under it (`touch_view::track_touches` reads the card's place from
 ## Tests and physics tools
 
 ```sh
-scripts/check.sh                      # the full round: build, tests, self-test, web build
+scripts/check.sh                      # the full round: build, self-test, tests, web build
 cargo test --release --workspace      # unit, physics and drivability tests
 ./target/release/7m --selftest        # headless end-to-end check
 CAR=scheggia cargo run -p m7-physics --release --example report     # handling metrics
@@ -932,7 +937,7 @@ CAR=scheggia cargo run -p m7-physics --release --example report     # handling m
 `scripts/check.sh` is the full round, run once a day on main and before a release; what a change
 passes before it goes up is shorter
 ([How to submit a pull request](submitting-a-pull-request.md)). It builds
-the workspace, then runs all tests with the web build beside them, then the self-test; with
+the workspace, then runs the self-test, then all tests with the web build beside them; with
 `VILLAGE_NEAR` (and `M7_WORLD`) set, the slow street drives of that place too. `M7_WORLD`
 holds for the whole round, so the tests that skip without bricks run as well. A compiler
 warning fails a step (`CARGO_BUILD_WARNINGS=deny`, cargo 1.97 or later; it builds nothing
