@@ -54,7 +54,8 @@ pub enum ParkedPart {
 
 /// The parked part that a node of a car's full file is (`body_2` too). The city car is parked
 /// with its cloth roof closed: that is of the body. None: a cabin, what moves in it, the
-/// roof's underside, an axle, a view are the driven car's.
+/// roof's underside, an axle, a view are the driven car's, and so is a second piece that says it is
+/// (`model_extras::DRIVEN_ONLY`).
 pub fn parked_part(name: &str) -> Option<ParkedPart> {
     match name {
         "roof_fabric" => Some(ParkedPart::Body),

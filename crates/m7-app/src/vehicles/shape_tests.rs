@@ -3,7 +3,7 @@
 use super::*;
 use crate::cars::CarKind;
 use crate::glb;
-use crate::model_contract::WHEELS;
+use crate::model_contract::{without_count, WHEELS};
 use crate::vehicle_kinds::spec;
 
 /// The wheels in a kind's file are as large as its figures say, within 1 cm. Catches: a file whose wheels are
@@ -39,7 +39,7 @@ fn the_wheels_are_as_large_as_the_figures() {
 fn one_sees_out_of_every_car() {
     for car in CarKind::ALL {
         let s = glb::read(crate::model_files::car(car));
-        let shell = |n: &str| n == "body" || n == "glass" || n.starts_with("cabin");
+        let shell = |n: &str| ["body", "glass"].contains(&without_count(n)) || n.starts_with("cabin");
         let faces = glb::faces(&s, &shell);
         let eye = s.nodes.iter().find(|n| n.name == "camera_forward").expect("the driver's eye");
         let eye = Vec3::from(glb::axes::vector_back(eye.translation));

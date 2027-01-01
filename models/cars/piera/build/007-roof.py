@@ -56,7 +56,7 @@ def bar(share):
 
 # ---- the folds: from the closed cloth's roll (step 001) to the stack behind the opening
 ACROSS = (-.409, -.3, -.15, 0, .15, .3, .409)
-REST = (1.2802, 1.2930, 1.3024, 1.3047, 1.3024, 1.2930, 1.2802)  # the roof under the stack, 1 mm clear
+REST = (1.2901, 1.3038, 1.3140, 1.3167, 1.3140, 1.3038, 1.2901)  # where the stack lies: 9 to 12 mm over the body's skin at the opening's rear edge
 roll = [v.co for p in closed.data.polygons if closed.data.materials[p.material_index].name == "c_232325"
         and all(closed.data.vertices[i].co.y > REAR + .003 for i in p.vertices) for v in (closed.data.vertices[i] for i in p.vertices)]
 r0, r1 = min(c.y for c in roll), max(c.y for c in roll)

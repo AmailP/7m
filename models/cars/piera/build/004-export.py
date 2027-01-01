@@ -12,8 +12,8 @@ for o in bpy.data.objects:
     o.hide_set(False)
 import os
 KNOWN = [        # the cloth roof's folds, open since before the trim: (node, colour, middle in mm)
-    ('roof_fabric', 'c_232325', -340, 346, 1286),
-    ('roof_fabric', 'c_232325', -340, 374, 1296),
+    ('roof_fabric', 'c_232325', -340, 346, 1287),
+    ('roof_fabric', 'c_232325', -340, 374, 1297),
     ('roof_fabric', 'c_232325', -339, 365, 1277),
     ('roof_fabric', 'c_232325', -270, 346, 1303),
     ('roof_fabric', 'c_232325', -270, 374, 1294),
@@ -22,8 +22,8 @@ KNOWN = [        # the cloth roof's folds, open since before the trim: (node, co
     ('roof_fabric', 'c_232325', 270, 346, 1294),
     ('roof_fabric', 'c_232325', 270, 374, 1303),
     ('roof_fabric', 'c_232325', 339, 355, 1277),
-    ('roof_fabric', 'c_232325', 340, 346, 1296),
-    ('roof_fabric', 'c_232325', 340, 374, 1286),
+    ('roof_fabric', 'c_232325', 340, 346, 1297),
+    ('roof_fabric', 'c_232325', 340, 374, 1287),
 ]
 exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "shared", "check.py")).read())
 check_car(KNOWN)        # stops before anything is written when the car has a gap
