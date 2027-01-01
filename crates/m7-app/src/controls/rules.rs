@@ -391,7 +391,7 @@ fn device_files_are_read_one_way() {
 
 /// No game code names a key: which one gives a function is the keyboard's file's, and whoever
 /// needs a key or its name asks by the function (`bindings::keyboard`, `keymap::KeyMap`,
-/// `keymap::fixed_label`). `keymap.rs` has the tables of the keys' names, the command modifier
+/// `keymap::fixed_label`). `controls/keymap.rs` has the tables of the keys' names, the command modifier
 /// and the defaults of old; the tests press what they like.
 #[test]
 fn no_game_code_names_a_key() {
@@ -407,7 +407,7 @@ fn no_game_code_names_a_key() {
     assert!(tests.contains(&"course_tests.rs".to_string()), "{tests:?}");
     let mut files: Vec<Source> = sources("")
         .into_iter()
-        .filter(|f| f.path != "keymap.rs" && !tests.contains(&f.path))
+        .filter(|f| f.path != "controls/keymap.rs" && !tests.contains(&f.path))
         .collect();
     for f in &mut files {
         without_tests(f);

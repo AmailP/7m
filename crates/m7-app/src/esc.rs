@@ -17,7 +17,7 @@
 //! Esc, so they never meet the card.
 
 use crate::controls::{bindings, Function};
-use crate::keymap::fixed_first;
+use crate::controls::keymap::fixed_first;
 use crate::UiFlags;
 use bevy::prelude::*;
 use bevy_egui::{egui, EguiContexts, EguiPrimaryContextPass};

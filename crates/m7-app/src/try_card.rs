@@ -9,7 +9,8 @@
 //! the game.
 
 use crate::controls::Function;
-use crate::keymap::{fixed_first, fixed_typed};
+use crate::controls::keymap::fixed_first;
+use crate::panel_keys::fixed_typed;
 use bevy::prelude::*;
 use bevy_egui::{egui, EguiContexts};
 

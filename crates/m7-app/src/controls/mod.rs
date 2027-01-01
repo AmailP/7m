@@ -15,6 +15,7 @@ pub mod device_file;
 pub mod driver;
 pub mod figures;
 pub mod function;
+pub mod keymap;
 pub mod own_keys;
 pub mod players;
 #[cfg(test)]
@@ -24,6 +25,7 @@ pub mod scripted;
 pub mod seat;
 pub mod settings;
 pub mod shaping;
+pub mod wheel_functions;
 
 pub use actions::{CarFeel, DeviceKind, Source};
 pub use function::Function;

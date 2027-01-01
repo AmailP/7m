@@ -388,7 +388,7 @@ pub struct Frame {
 impl Runs {
     /// An empty set, not saving, the default driver, no last name (tests and tool runs).
     pub fn for_tests_or_tools() -> Runs {
-        let keys = crate::keymap::KeyMap::default();
+        let keys = crate::controls::keymap::KeyMap::default();
         Runs {
             looked_at: false,
             courses: Vec::new(),
@@ -4010,7 +4010,7 @@ mod tests {
     #[test]
     fn a_held_scene_change_says_the_way_out() {
         let mut r = runs();
-        let key = crate::keymap::KeyMap::default()
+        let key = crate::controls::keymap::KeyMap::default()
             .first(crate::controls::Function::BackToStart)
             .expect("it has a key");
         assert_eq!(
@@ -4047,7 +4047,7 @@ mod tests {
             w.run_system_once(note_keys).unwrap();
             w.resource::<Runs>().back_key.clone()
         };
-        let key = crate::keymap::KeyMap::default().first(Function::BackToStart);
+        let key = crate::controls::keymap::KeyMap::default().first(Function::BackToStart);
         assert!(key.is_some());
         w.resource_mut::<Runs>().back_key = None;
         assert_eq!(noted(&mut w), key, "no touch layer in the app");

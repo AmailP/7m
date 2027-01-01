@@ -22,7 +22,7 @@ use crate::car_view::iso_to_transform;
 use crate::controls::driver::in_use;
 use crate::controls::players::players;
 use crate::controls::{bindings, Function};
-use crate::keymap::fixed_label;
+use crate::controls::keymap::fixed_label;
 use crate::replay::{Act, Cut, Rewind, SNAP_S, WAIT_MOVED_M};
 use crate::rewind::{self, ch, Frame, Pose, View, NCH, NLINK};
 use crate::sim::Sim;
@@ -460,7 +460,7 @@ fn replay_keys(
 /// The keyboard as the replay sees it: its keys, less any a player has for Pause.
 struct ReplayInput<'a> {
     input: &'a ButtonInput<KeyCode>,
-    map: crate::keymap::KeyMap,
+    map: crate::controls::keymap::KeyMap,
 }
 
 impl ReplayInput<'_> {

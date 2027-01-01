@@ -8,6 +8,7 @@
 //! the game's own words on the page, as on the command line. User files go to the browser's storage (`store`).
 
 use crate::car_files::{CarFolder, Folder, ParkedFolder, Read};
+use crate::controls::keymap::{cmd_held, is_cmd_key, Platform};
 use bevy::prelude::*;
 use wasm_bindgen::JsCast;
 use wasm_bindgen_futures::JsFuture;
@@ -123,7 +124,7 @@ async fn fetch_car(key: &str) -> Result<Folder, String> {
     let bytes = fetch_bytes(&model).await.map_err(|e| said(&model, e))?;
     let mut setups = Vec::new();
     for name in game.setups.iter().map(|s| &s.name) {
-        crate::control::valid_setup_name(name).map_err(|e| said(&format!("cars/{key}/{}", m7_physics::car_file::NAME), e))?;
+        crate::setups::valid_setup_name(name).map_err(|e| said(&format!("cars/{key}/{}", m7_physics::car_file::NAME), e))?;
         let file = format!("cars/{key}/setups/{name}.json");
         setups.push((name.clone(), fetch_text(&file).await.map_err(|e| said(&file, e))?));
     }
@@ -212,6 +213,28 @@ fn first_frames(mut n: Local<u32>) {
     // (a few frames in: the first ones may still be compiling shaders)
     if *n == 3 {
         hide_loading();
+    }
+}
+
+/// In a browser on an Apple system: a key pressed while Cmd is held is let go when Cmd
+/// is. Browsers there often send no key-up for a key released while Cmd is down, so R
+/// would stay held after Cmd-R and the next Cmd-R or R would not count as a press. (Runs
+/// after Bevy's keyboard input; the native macOS build gets its key-ups from winit.)
+pub fn release_cmd_chords(mut input: ResMut<ButtonInput<KeyCode>>, mut held: Local<Vec<KeyCode>>) {
+    if Platform::here() != Platform::Apple {
+        return;
+    }
+    if cmd_held(&input) {
+        let new: Vec<KeyCode> = input
+            .get_just_pressed()
+            .copied()
+            .filter(|k| !is_cmd_key(*k))
+            .collect();
+        held.extend(new);
+    } else {
+        for k in held.drain(..) {
+            input.release(k);
+        }
     }
 }
 

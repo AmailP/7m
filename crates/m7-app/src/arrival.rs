@@ -7,8 +7,8 @@
 //! force's writer sets it up once it is ready (`ffb`). Every connection begins again, so the
 //! two that a wheel makes as it changes from the mode it wakes up in to its own are one arrival.
 
-use crate::wheel::{Source, WheelState};
 use crate::UiFlags;
+use crate::wheel::{Source, WheelState};
 use bevy::prelude::*;
 
 /// What a controller that was driving does to the game when it is unplugged. The one place
@@ -213,7 +213,7 @@ const FOUND: &str = "Wheel found: hands off while it finds its middle";
 pub fn tell(
     mut wheel: ResMut<WheelState>,
     mut flags: ResMut<UiFlags>,
-    mut ui: ResMut<crate::control::ControlUi>,
+    mut ui: ResMut<crate::toasts::Toasts>,
     time: Res<Time>,
 ) {
     if flags.paused || flags.frozen {

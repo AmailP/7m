@@ -232,7 +232,7 @@ fn part_on(kind: CarKind, o: &CarOption, p: &CarParams) -> Option<usize> {
     match o.does {
         Role::Tyres => crate::tuning::tyres_of(kind, p).map(|s| s.index),
         Role::Engine => {
-            let cur = crate::control::engine_code(&p.engine);
+            let cur = crate::setups::engine_code(&p.engine);
             kind.engines().iter().position(|(c, _)| *c == cur)
         }
         _ => None,

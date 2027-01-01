@@ -416,7 +416,7 @@ pub fn touch_menu_ui(
     mut flags: ResMut<UiFlags>,
     mut sim: ResMut<SimRes>,
     touch: Res<TouchFrameRes>,
-    mut cui: ResMut<crate::control::ControlUi>,
+    mut cui: ResMut<crate::toasts::Toasts>,
     choice: Res<crate::cars::CarChoice>,
     time: Res<Time>,
     mut cap: ResMut<UiCapture>,
@@ -1174,7 +1174,7 @@ fn labels_ui(ctx: &egui::Context, mode: &TouchMode, kind: CarKind) {
 const PAD_CARD_W: f32 = 580.0;
 
 /// The controller's card (`help::IOS_PAD`), centred, in the PC help card's look.
-fn pad_card_ui(ctx: &egui::Context, map: &crate::keymap::KeyMap) {
+fn pad_card_ui(ctx: &egui::Context, map: &crate::controls::keymap::KeyMap) {
     use crate::help::{Item, EDGE};
     egui::Area::new(egui::Id::new("touch_help_pad"))
         .order(egui::Order::Foreground)

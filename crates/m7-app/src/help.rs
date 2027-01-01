@@ -11,8 +11,8 @@
 //! over the touch controls, or the `IOS_PAD` card while a controller is in use.
 
 use crate::controls::Function;
-use crate::keymap::CAP_UP as UP;
-use crate::keymap::{fixed_caps, KeyMap, CAP_DOWN as DOWN, CAP_LEFT as LEFT, CAP_RIGHT as RIGHT};
+use crate::controls::keymap::CAP_UP as UP;
+use crate::controls::keymap::{fixed_caps, KeyMap, CAP_DOWN as DOWN, CAP_LEFT as LEFT, CAP_RIGHT as RIGHT};
 use crate::UiFlags;
 use bevy::prelude::*;
 use bevy_egui::{egui, EguiContexts, EguiPrimaryContextPass};
@@ -1134,7 +1134,7 @@ mod tests {
             }
         }
         // Every remappable action has a row.
-        for a in crate::keymap::OFFERED {
+        for a in crate::controls::keymap::OFFERED {
             assert!(
                 rows().any(|r| r.keys.iter().any(|k| match *k {
                     Act(x) => x == a,
@@ -1575,7 +1575,7 @@ mod tests {
             expand(find("car's own control"), &m),
             [cap("X"), Item::Or, cap("J")]
         );
-        let c = crate::keymap::cmd_name();
+        let c = crate::controls::keymap::cmd_name();
         assert_eq!(
             expand(find("timed run: start / restart"), &m),
             [cap("Y"), cap(&format!("{c}+Y"))]

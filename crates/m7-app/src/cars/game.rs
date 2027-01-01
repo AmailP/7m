@@ -805,8 +805,8 @@ impl Game {
         if self.autodrive_lock.is_some_and(|l| l.deg <= 0.0 || l.rack_travel <= 0.0) {
             say("autodrive_lock", "autodrive_lock: deg and rack_travel are above 0".into());
         }
-        for part in self.model.needs.iter().filter(|p| !crate::model_contract::PARTS.contains(&p.as_str())) {
-            say(part, format!("model: \"{part}\" is no part the game knows: {}", crate::model_contract::PARTS.join(", ")));
+        for part in self.model.needs.iter().filter(|p| !crate::model_names::PARTS.contains(&p.as_str())) {
+            say(part, format!("model: \"{part}\" is no part the game knows: {}", crate::model_names::PARTS.join(", ")));
         }
         if self.parked.as_ref().is_some_and(|p| p.car.is_some()) {
             say("parked", "parked: car is of a folder without physics; this one is that car itself".into());

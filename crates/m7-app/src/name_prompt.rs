@@ -13,13 +13,15 @@
 //! next prompt.
 
 use crate::controls::driver::read_keyboard;
-use crate::controls::players::players;
 use crate::controls::Function;
+use crate::controls::keymap::fixed_first;
+use crate::controls::players::players;
+use crate::controls::wheel_functions::Func;
 use crate::courses::Place;
-use crate::driver_name::{clean_name, NAME_MAX};
 use crate::drawer::{ACCENT, DIM, PANEL, TEXT, WIDGET};
-use crate::keymap::{fixed_first, fixed_typed};
-use crate::wheel::{Func, WheelInput};
+use crate::driver_name::{clean_name, NAME_MAX};
+use crate::panel_keys::fixed_typed;
+use crate::wheel::WheelInput;
 use crate::{UiCapture, UiFlags};
 use bevy::prelude::*;
 use bevy_egui::{egui, EguiContexts, EguiPrimaryContextPass};
@@ -926,7 +928,8 @@ mod tests {
 
     #[test]
     fn wheel_steering_moves_once_per_push() {
-        use crate::wheel::{Func, WheelInput};
+        use crate::controls::wheel_functions::Func;
+        use crate::wheel::WheelInput;
         let mut held = 0i8;
         let steer = |s: f64| WheelInput {
             steer: Some(s),

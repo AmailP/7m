@@ -5,7 +5,7 @@
 //! (`cars::options::roof_open`). No shape is made here.
 
 use crate::meshes::MeshBuilder;
-use crate::models::Shape;
+use crate::model_read::Shape;
 use bevy::prelude::*;
 
 /// When a part of the roof is there.
@@ -159,11 +159,11 @@ pub fn between(shapes: &[Shape], share: f32) -> Shape {
 mod tests {
     use super::*;
     use crate::cars::CarKind;
-    use crate::models::ModelFile;
+    use crate::model_read::ModelFile;
 
     fn piera() -> ModelFile {
         let kind = CarKind::Piera;
-        crate::models::read(
+        crate::model_read::read(
             "piera.glb",
             crate::model_files::car(kind),
             &crate::model_contract::driven(kind),

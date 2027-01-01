@@ -10,7 +10,7 @@ use super::actions::{DeviceKind, Reading};
 use super::function::{FunctionSet, Scope};
 use super::players::{Players, PLAYERS_MAX};
 use super::Function;
-use crate::keymap::KeyMap;
+use crate::controls::keymap::KeyMap;
 use bevy::prelude::{ButtonInput, KeyCode};
 
 /// What the players' layouts give in a drawn frame.

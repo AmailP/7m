@@ -488,7 +488,7 @@ fn knob_input(
     offscreen: Option<Res<crate::camera::OffscreenTarget>>,
     mut hover: ResMut<KnobHover>,
     (mut flick, real, mut press): (ResMut<Flick>, Res<Time<Real>>, Local<Press>),
-    (mut ui, time): (ResMut<crate::control::ControlUi>, Res<Time>),
+    (mut ui, time): (ResMut<crate::toasts::Toasts>, Res<Time>),
 ) {
     // (A press on a knob keeps the mouse until it is let go, and one begun elsewhere, an
     // orbit, keeps the view's while it crosses the column.)

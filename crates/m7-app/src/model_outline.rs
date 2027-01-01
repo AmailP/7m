@@ -16,14 +16,14 @@
 //! The same file gives the same figures on every machine. Its corners are f32 and are widened
 //! to f64; from there on there are only sums, products, comparisons and the straight cut of a
 //! triangle at a plane; and every figure is rounded to the millimetre before it is used, also
-//! inside the rule (`mm`). What is left is the place and turn of a node, which `models::read`
+//! inside the rule (`mm`). What is left is the place and turn of a node, which `model_read::read`
 //! has put together in f32: a corner of a node that is turned (or moved with its parent) and
 //! lies within the last bits of a half millimetre could go either way.
 
 use crate::cones::CONE_BASE;
 use crate::contact::{CarShape, Cut, MAX_REACH};
 use crate::model_contract::{without_count, WHEELS};
-use crate::models::{ModelError, ModelFile, Node};
+use crate::model_read::{ModelError, ModelFile, Node};
 use serde_json::Value;
 
 /// On a node: what it is to the contact outline, one of `MARKS`.
@@ -442,7 +442,7 @@ mod tests {
     use super::*;
     use crate::cars::CarKind;
     use crate::models::tests::a_box;
-    use crate::models::Triangles;
+    use crate::model_read::Triangles;
     use bevy::prelude::{Quat, Transform, Vec3};
     use serde_json::json;
 
@@ -1011,7 +1011,7 @@ mod tests {
         );
         for k in CarKind::ALL {
             let contract = crate::model_contract::driven(k);
-            let f = crate::models::read(k.key(), crate::model_files::car(k), &contract).unwrap();
+            let f = crate::model_read::read(k.key(), crate::model_files::car(k), &contract).unwrap();
             let from = origin(&f).unwrap();
             let again = Measured::of(crate::model_files::car(k));
             for (set, tyres) in k.file().physics.tyres.iter().enumerate() {

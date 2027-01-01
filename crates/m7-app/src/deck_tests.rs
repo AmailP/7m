@@ -484,7 +484,7 @@ fn courses_on(at: Placement) {
     }
     assert!(on_the_lot(&sim));
     assert!(
-        crate::control::road_setup_hint(&sim).is_none(),
+        crate::setups::road_setup_hint(&sim).is_none(),
         "no road hint on the deck"
     );
     let sea = at.to_frame([crate::lot_brick::deck()[1] + 30.0, 40.0]);
@@ -494,7 +494,7 @@ fn courses_on(at: Placement) {
         sim.advance(1.0 / 60.0, &RawInput::default());
     }
     assert!(
-        crate::control::road_setup_hint(&sim).is_some(),
+        crate::setups::road_setup_hint(&sim).is_some(),
         "the hint off the deck"
     );
     assert!(!on_the_lot(&sim), "off the deck: not the lot");

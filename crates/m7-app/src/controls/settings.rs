@@ -24,7 +24,7 @@ use super::shaping::traction::AidSettings;
 use super::shaping::wheel::WheelFeel;
 use super::shaping::{ControllerSettings, KeySettings};
 use crate::data_file::FileError;
-use crate::keymap::KeyMap;
+use crate::controls::keymap::KeyMap;
 use crate::paths;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;

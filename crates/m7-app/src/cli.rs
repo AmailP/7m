@@ -280,7 +280,7 @@ fn at_values() -> String {
 }
 
 fn setup_values() -> String {
-    let dir = crate::control::default_setups_dir();
+    let dir = crate::paths::setups_dir();
     CarKind::all()
         .map(|k| {
             // (One that comes with the car with what it is for, as the car's file has it.)
@@ -288,7 +288,7 @@ fn setup_values() -> String {
                 Some(s) if !s.about.is_empty() => format!("{n} ({})", s.about),
                 _ => n.clone(),
             };
-            let names: Vec<String> = crate::control::setup_names_for(&dir, k).iter().map(told).collect();
+            let names: Vec<String> = crate::setups::setup_names_for(&dir, k).iter().map(told).collect();
             format!(
                 "{}: {}",
                 k.key(),

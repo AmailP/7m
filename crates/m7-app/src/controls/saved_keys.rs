@@ -9,7 +9,7 @@
 use super::bindings;
 use super::figures::KEYBOARD;
 use super::settings;
-use crate::keymap::{bind_text, is_fixed, parse_bind, Bind, KeyMap, OFFERED};
+use crate::controls::keymap::{bind_text, is_fixed, parse_bind, Bind, KeyMap, OFFERED};
 use crate::paths;
 use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};

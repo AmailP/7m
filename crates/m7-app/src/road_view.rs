@@ -5874,7 +5874,7 @@ mod tree_model_tests {
         let own = overrides::tests::FOLIAGE;
         let more = [[0.2, 0.5, 0.1], [0.6, 0.3, 0.4]];
         let o = Some(Arc::new(overrides::tests::one_of(3, overrides::tests::toned("scrub", &more))));
-        let tones = [own, crate::models::srgb([0.2, 0.5, 0.1, 1.0]), crate::models::srgb([0.6, 0.3, 0.4, 1.0])];
+        let tones = [own, crate::model_read::srgb([0.2, 0.5, 0.1, 1.0]), crate::model_read::srgb([0.6, 0.3, 0.4, 1.0])];
         for low in [false, true] {
             for k in 0..7 {
                 let b = drawn_as(&o, low, 3, 2.0, k);

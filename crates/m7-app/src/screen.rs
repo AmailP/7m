@@ -275,7 +275,7 @@ mod tests {
     #[test]
     fn the_key() {
         use bevy::ecs::system::RunSystemOnce;
-        let cmd = crate::keymap::cmd_keys()[0];
+        let cmd = crate::controls::keymap::cmd_keys()[0];
         let pressed = |held: &[KeyCode], k: KeyCode, typing: bool| {
             let mut w = World::new();
             let mut keys = ButtonInput::<KeyCode>::default();

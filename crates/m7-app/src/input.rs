@@ -13,9 +13,9 @@ use crate::controls::function::{FunctionSet, Kind};
 use crate::controls::players::players;
 use crate::controls::settings::Settings;
 use crate::controls::shaping::RawInput;
+use crate::controls::wheel_functions::Func;
 use crate::controls::{bindings, DeviceKind, Function, Seat, Source};
 use crate::gamepad::{Given, PadIn, PAD_MAP};
-use crate::wheel::Func;
 use crate::{SimRes, UiFlags};
 use bevy::prelude::*;
 use std::collections::BTreeMap;
@@ -81,7 +81,7 @@ fn save_figures_on_change(
     choice: Option<Res<crate::cars::CarChoice>>,
     time: Res<Time>,
     mut unsaved: ResMut<FiguresUnsaved>,
-    mut ui: Option<ResMut<crate::control::ControlUi>>,
+    mut ui: Option<ResMut<crate::toasts::Toasts>>,
 ) {
     let now = time.elapsed_secs_f64();
     unsaved.look(*sim.0.cars[0].controller.hands().settings(), now);
@@ -90,7 +90,7 @@ fn save_figures_on_change(
             unsaved.since.remove(g.word());
             let said = save_figures_now(*g, &sim, choice.as_deref());
             if let (Some(said), Some(ui)) = (said, ui.as_mut()) {
-                ui.toasts.push((said, now + SAVED_SECS));
+                ui.shown.push((said, now + SAVED_SECS));
             }
         }
     }
@@ -479,7 +479,7 @@ pub(crate) fn act(
     mut maps: Query<(&crate::views::ViewId, &mut crate::minimap::MinimapMode)>,
     mut flags: ResMut<UiFlags>,
     mut audio: Option<ResMut<EngineAudio>>,
-    mut scene_msg: ResMut<crate::control::ControlUi>,
+    mut scene_msg: ResMut<crate::toasts::Toasts>,
     time: Res<Time>,
     choice: Res<crate::cars::CarChoice>,
     menu: Res<crate::touch_menu::TouchMenu>,
@@ -927,7 +927,8 @@ mod tests {
     #[test]
     fn a_wheels_buttons_wait_and_its_rim_does_not() {
         use crate::controls::Seat;
-        use crate::wheel::{Binding, Func, Profile, Source};
+        use crate::controls::wheel_functions::Func;
+        use crate::wheel::{Binding, Profile, Source};
         use bevy::prelude::*;
         let mut w = world(crate::sim::Sim::new());
         let e = w.spawn_empty().id();
@@ -1098,7 +1099,7 @@ mod tests {
             waiting: false,
         });
         w.insert_resource(crate::UiCapture::default());
-        w.insert_resource(crate::control::ControlUi::default());
+        w.insert_resource(crate::toasts::Toasts::default());
         w.insert_resource(Time::<()>::default());
         w.init_resource::<Messages<bevy::app::AppExit>>();
         w.insert_resource(crate::cars::CarChoice { persist: false });
@@ -1172,7 +1173,7 @@ mod tests {
     /// macOS, Ctrl-R elsewhere: back to the start).
     fn press_cmd(w: &mut bevy::prelude::World, k: bevy::prelude::KeyCode) {
         use bevy::prelude::*;
-        let cmd = crate::keymap::cmd_keys()[0];
+        let cmd = crate::controls::keymap::cmd_keys()[0];
         w.resource_mut::<ButtonInput<KeyCode>>().press(cmd);
         w.resource_mut::<ButtonInput<KeyCode>>().clear();
         w.resource_mut::<ButtonInput<KeyCode>>().press(k);
@@ -1194,7 +1195,7 @@ mod tests {
         w.resource_mut::<crate::course_run::Runs>().card_up = true;
         press_cmd(&mut w, KeyCode::KeyG);
         assert_eq!(*w.resource::<crate::globe::Ask>(), Default::default());
-        assert_eq!(w.resource::<crate::control::ControlUi>().toasts.len(), 1);
+        assert_eq!(w.resource::<crate::toasts::Toasts>().shown.len(), 1);
     }
 
     /// The car away from the start, and a cone knocked over (moved 3 m up).
@@ -1434,7 +1435,7 @@ mod tests {
         let gen = w.resource::<crate::SimRes>().0.scene_gen;
         press(&mut w, bevy::prelude::KeyCode::KeyG);
         let sim = &w.resource::<crate::SimRes>().0;
-        let toasts = &w.resource::<crate::control::ControlUi>().toasts;
+        let toasts = &w.resource::<crate::toasts::Toasts>().shown;
         if sim.scene == SceneId::World {
             assert!(at_start(sim));
             assert!(toasts.is_empty());
@@ -1467,14 +1468,14 @@ mod tests {
         assert_eq!((sim.scene, sim.scene_gen), (SceneId::Lot, gen));
         let runs = w.resource::<Runs>();
         assert_eq!(runs.run.as_ref().map(|r| r.1.phase), Some(Phase::Armed));
-        let toasts = &w.resource::<crate::control::ControlUi>().toasts;
+        let toasts = &w.resource::<crate::toasts::Toasts>().shown;
         assert_eq!(toasts.len(), 1);
         assert_eq!(toasts[0].0, held_text(runs, Held::Run));
         let until = toasts[0].1;
         w.resource_mut::<bevy::prelude::Time>()
             .advance_by(std::time::Duration::from_secs(1));
         press(&mut w, KeyCode::KeyG);
-        let toasts = &w.resource::<crate::control::ControlUi>().toasts;
+        let toasts = &w.resource::<crate::toasts::Toasts>().shown;
         assert_eq!(toasts.len(), 1, "the same line");
         assert!((toasts[0].1 - until - 1.0).abs() < 1e-9, "a second longer");
         press_cmd(&mut w, KeyCode::KeyR);
@@ -1484,7 +1485,7 @@ mod tests {
         w.run_system_once(update_runs).unwrap();
         assert!(w.resource::<Runs>().run.is_none(), "ended");
         press(&mut w, KeyCode::KeyG);
-        let toasts = &w.resource::<crate::control::ControlUi>().toasts;
+        let toasts = &w.resource::<crate::toasts::Toasts>().shown;
         if w.resource::<crate::SimRes>().0.scene_gen == gen {
             assert_eq!(toasts.last().unwrap().0, crate::world_fetch::no_world(), "no world here");
         } else {
@@ -1567,7 +1568,7 @@ mod tests {
         fn place(w: &bevy::prelude::World) -> TransferPlace {
             w.resource::<crate::SimRes>().0.cars[0].car.transfer_place()
         }
-        let said = |w: &bevy::prelude::World| w.resource::<crate::control::ControlUi>().toasts.len();
+        let said = |w: &bevy::prelude::World| w.resource::<crate::toasts::Toasts>().shown.len();
         let mut w = world(crate::transfer_lever::tests::low_range_sim());
         for want in [High4, Low4, High2, High4] {
             press(&mut w, KeyCode::KeyX);
@@ -1784,7 +1785,8 @@ mod tests {
     #[test]
     fn a_wheels_d_pad_starts_and_restarts() {
         use crate::course_run::{RestartAsk, StartAsk};
-        use crate::wheel::{Binding, Func, Source, WheelState};
+        use crate::controls::wheel_functions::Func;
+        use crate::wheel::{Binding, Source, WheelState};
         use bevy::prelude::{Entity, GamepadAxis, GamepadButton};
         let mut w = world(sim_with(crate::cars::CarKind::Camoscio));
         let e = Entity::from_raw_u32(900).unwrap();
@@ -1981,7 +1983,8 @@ mod tests {
     #[test]
     fn the_wheels_start_and_own_control_buttons() {
         use crate::course_run::StartAsk;
-        use crate::wheel::{Binding, Func, Source, WheelState};
+        use crate::controls::wheel_functions::Func;
+        use crate::wheel::{Binding, Source, WheelState};
         use bevy::prelude::*;
         let mut w = world(sim_with(crate::cars::CarKind::Camoscio));
         let e = Entity::from_raw_u32(7).unwrap();
@@ -2182,7 +2185,8 @@ mod tests {
     #[test]
     fn the_seat_names_a_bound_wheel() {
         use crate::controls::{DeviceKind, Seat};
-        use crate::wheel::{Binding, Func, Source, WheelState};
+        use crate::controls::wheel_functions::Func;
+        use crate::wheel::{Binding, Source, WheelState};
         use bevy::prelude::*;
         let mut w = world(crate::sim::Sim::new());
         let e = Entity::from_raw_u32(7).unwrap();

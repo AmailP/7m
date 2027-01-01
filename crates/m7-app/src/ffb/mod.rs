@@ -279,7 +279,7 @@ fn ffb_system(
     let set = *wheel.force_of(&key);
     // Steering inverted in the binding: the car's right is the wheel's left.
     let flip = wheel
-        .bound(crate::wheel::Func::Steer)
+        .bound(crate::controls::wheel_functions::Func::Steer)
         .is_some_and(|(_, b)| b.invert);
     if hands.resets != res.last_resets {
         res.last_resets = hands.resets;
@@ -577,7 +577,7 @@ fn steer_flip(wheel: &crate::wheel::WheelState, description: &str) -> Result<Opt
     let named: Vec<bool> = wheel
         .profiles
         .iter()
-        .filter_map(|(name, p)| p.get(crate::wheel::Func::Steer).map(|b| (name, b.invert)))
+        .filter_map(|(name, p)| p.get(crate::controls::wheel_functions::Func::Steer).map(|b| (name, b.invert)))
         .filter(|(n, _)| {
             let n = n.to_lowercase();
             !n.is_empty() && (desc.contains(&n) || product.as_ref().is_some_and(|p| n.contains(p)))

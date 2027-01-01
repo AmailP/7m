@@ -1117,7 +1117,7 @@ mod tests {
         assert_eq!((r[1].class.car.as_str(), r[1].class.car_label.as_str()), ("roadster", "Roadster"));
 
         // Her setups: those of both folders, today's first where both have one of a name.
-        use crate::control::{setup_file, setup_from_json_for, setup_names_for};
+        use crate::setups::{setup_file, setup_from_json_for, setup_names_for};
         let setups = dir.join("setups");
         assert_eq!(setup_file(&setups, k, "hills"), setups.join("berta/hills.json"));
         std::fs::create_dir_all(setups.join("bus")).unwrap();

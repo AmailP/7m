@@ -973,7 +973,7 @@ fn apply_open(
     gfx: Option<Res<crate::quality::Graphics>>,
     mut runs: ResMut<crate::course_run::Runs>,
     (mut ui, time, mut exit): (
-        ResMut<crate::control::ControlUi>,
+        ResMut<crate::toasts::Toasts>,
         Res<Time>,
         MessageWriter<AppExit>,
     ),
@@ -1164,7 +1164,7 @@ fn fly(
     if hands && !typing && bindings::keyboard().fixed_pressed(&keys, Function::MapGoTo) {
         map.open_go(sim);
     }
-    let typing = map.typing() || crate::keymap::cmd_held(&keys);
+    let typing = map.typing() || crate::controls::keymap::cmd_held(&keys);
     let mut ask = Ask {
         factor: 1.0,
         ..Ask::default()
@@ -2050,7 +2050,7 @@ pub(crate) fn map_ui(
             // (The view alone: the telemetry panel under it keeps its clicks.)
             let catcher = ui.allocate_rect(lens.rect, egui::Sense::click());
             let clicked = catcher.clicked();
-            let esc = ctx.input(|i| crate::keymap::fixed_typed(i, Function::Back));
+            let esc = ctx.input(|i| crate::panel_keys::fixed_typed(i, Function::Back));
             // The pins, on the ground they were dropped on.
             let seen = |g: [f64; 3]| lens.point(g).filter(|p| lens.rect.contains(*p));
             let pins: Vec<Option<egui::Pos2>> = map.notes.iter().map(|n| seen(n.ground)).collect();
@@ -2065,7 +2065,7 @@ pub(crate) fn map_ui(
                     notes::paint_pin(&painter, c, map.notes.len() + 1);
                 }
                 let r = notes::beside(c, egui::vec2(300.0, 22.0), screen);
-                let hint = crate::keymap::fixed_first(Function::Accept);
+                let hint = crate::controls::keymap::fixed_first(Function::Accept);
                 let te = ui.put(
                     r,
                     egui::TextEdit::singleline(&mut e.buf)
@@ -2185,7 +2185,7 @@ pub(crate) fn map_ui(
     if map.finishing && asked.is_none() {
         let n = map.pending.len() + usize::from(map.picture.is_some());
         let s = if n == 1 { "" } else { "s" };
-        let key = crate::keymap::fixed_first(Function::Back);
+        let key = crate::controls::keymap::fixed_first(Function::Back);
         let does = if map.quitting {
             "quits at once"
         } else {
@@ -2202,7 +2202,8 @@ pub(crate) fn map_ui(
 
 /// The box of where to go, at the top of the view: a line to type in, and what it may mean.
 fn go_ui(ui: &mut egui::Ui, map: &mut CourseMap, view: egui::Rect, esc: bool, clicked: bool) {
-    use crate::keymap::{fixed_first, fixed_typed};
+    use crate::controls::keymap::fixed_first;
+    use crate::panel_keys::fixed_typed;
     let Some(g) = map.go.as_mut() else {
         return;
     };
@@ -2293,8 +2294,8 @@ fn under_words(w: &text::Whereabouts) -> String {
 }
 
 /// The keys, each with its words.
-fn keys_line(map: &crate::keymap::KeyMap) -> Vec<String> {
-    use crate::keymap::fixed_first as k;
+fn keys_line(map: &crate::controls::keymap::KeyMap) -> Vec<String> {
+    use crate::controls::keymap::fixed_first as k;
     use Function as F;
     // (Four keys of one kind, the arrows, by the word they share.)
     let all = |fs: &[F]| {
@@ -2588,7 +2589,7 @@ pub(crate) mod tests {
             w.init_resource::<crate::drawer::DrawerModel>();
             w.resource_mut::<crate::drawer::DrawerModel>().open = true;
             w.init_resource::<crate::replay::Rewind>();
-            w.init_resource::<crate::control::ControlUi>();
+            w.init_resource::<crate::toasts::Toasts>();
             w.init_resource::<Time>();
             w.insert_resource(crate::course_run::Runs::for_tests());
             let hud = w
@@ -2658,7 +2659,7 @@ pub(crate) mod tests {
         let own = Function::CourseMap.defaults().into_iter().flatten().next().unwrap();
         keys.press(own.key);
         if own.cmd {
-            keys.press(crate::keymap::cmd_keys()[0]);
+            keys.press(crate::controls::keymap::cmd_keys()[0]);
         }
         w.insert_resource(keys);
         w.resource_mut::<CourseMap>().go = Some(GoTo {
@@ -2846,7 +2847,7 @@ pub(crate) mod tests {
             w.init_resource::<crate::view_place::ViewPlace>();
             w.init_resource::<crate::drawer::DrawerModel>();
             w.init_resource::<crate::replay::Rewind>();
-            w.init_resource::<crate::control::ControlUi>();
+            w.init_resource::<crate::toasts::Toasts>();
             w.init_resource::<Time>();
             w.insert_resource(crate::course_run::Runs::for_tests());
             w.init_resource::<Messages<Close>>();
@@ -3259,7 +3260,7 @@ pub(crate) mod tests {
             w.init_resource::<crate::view_place::ViewPlace>();
             w.init_resource::<crate::drawer::DrawerModel>();
             w.init_resource::<crate::replay::Rewind>();
-            w.init_resource::<crate::control::ControlUi>();
+            w.init_resource::<crate::toasts::Toasts>();
             w.init_resource::<Time>();
             w.insert_resource(crate::course_run::Runs::for_tests());
             let step = |w: &mut World, open: Option<bool>| {

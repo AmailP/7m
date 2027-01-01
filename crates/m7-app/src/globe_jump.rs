@@ -109,7 +109,7 @@ pub fn arrive(
     mut going: ResMut<Going>,
     mut sim: ResMut<crate::SimRes>,
     runs: Res<crate::course_run::Runs>,
-    mut ui: ResMut<crate::control::ControlUi>,
+    mut ui: ResMut<crate::toasts::Toasts>,
     time: Res<Time>,
 ) {
     let Some(OnTheWay { stop, wait, scene }) = going.0.take() else {
@@ -117,7 +117,7 @@ pub fn arrive(
     };
     let before = going_words(&stop);
     if sim.0.scene_gen != scene {
-        ui.toasts.retain(|t| t.0 != before);
+        ui.shown.retain(|t| t.0 != before);
         return;
     }
     if wait > 0 {
@@ -133,7 +133,7 @@ pub fn arrive(
         Ok(_) => info!("G: {} in {}, opened in {:.2} s", stop.name, stop.area, t0.elapsed().as_secs_f64()),
         Err(e) => warn!("G: {} in {}: {e}", stop.name, stop.area),
     }
-    ui.toasts.retain(|t| t.0 != before);
+    ui.shown.retain(|t| t.0 != before);
     let (text, seconds) = match put {
         Ok(name) => (crate::hud::ascii(&name), 3.0),
         Err(e) => (e, 6.0),
@@ -661,7 +661,7 @@ pub(crate) mod tests {
             let said = crate::input::next_scene(&mut held, &runs, &mut going).unwrap().unwrap();
             assert_eq!(said, "North Town: loading the ground...");
             assert_eq!(crate::input::next_scene(&mut held, &runs, &mut going), Ok(None), "G again: on its way");
-            let mut ui = crate::control::ControlUi::default();
+            let mut ui = crate::toasts::Toasts::default();
             ui.toast(said.clone(), 3.0);
             let mut w = World::new();
             w.insert_resource(crate::SimRes(held));
@@ -670,17 +670,17 @@ pub(crate) mod tests {
             w.insert_resource(ui);
             w.insert_resource(Time::<()>::default());
             w.run_system_once(arrive).unwrap();
-            assert!(!w.resource::<Going>().pending() && w.resource::<crate::control::ControlUi>().toasts.is_empty());
-            w.resource_mut::<crate::control::ControlUi>().toast(said.clone(), 3.0);
+            assert!(!w.resource::<Going>().pending() && w.resource::<crate::toasts::Toasts>().shown.is_empty());
+            w.resource_mut::<crate::toasts::Toasts>().toast(said.clone(), 3.0);
             w.insert_resource(going);
             for _ in 0..SHOWN_AFTER {
                 w.run_system_once(arrive).unwrap();
                 assert_eq!(w.resource::<crate::SimRes>().0.world.as_ref().unwrap().area, area);
-                assert_eq!(w.resource::<crate::control::ControlUi>().toasts[0].0, said);
+                assert_eq!(w.resource::<crate::toasts::Toasts>().shown[0].0, said);
             }
             w.run_system_once(arrive).unwrap();
             assert_ne!(w.resource::<crate::SimRes>().0.world.as_ref().unwrap().area, area);
-            let toasts = &w.resource::<crate::control::ControlUi>().toasts;
+            let toasts = &w.resource::<crate::toasts::Toasts>().shown;
             assert_eq!(toasts.iter().map(|t| t.0.as_str()).collect::<Vec<_>>(), ["North Town"]);
             assert!(!w.resource::<Going>().pending());
         }

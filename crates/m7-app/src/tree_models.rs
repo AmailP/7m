@@ -2,8 +2,8 @@
 //! `models/build.sh` from `models/trees/<kind>/` into `assets/overrides/ours/models/`): what such a
 //! file must hold, and the shapes the game draws from it (`road_view::tree`).
 
-use crate::model_contract::{Contract, MaterialIs};
-use crate::models::{self, ModelFile, Node};
+use crate::model_names::{Contract, MaterialIs};
+use crate::model_read::{self, ModelFile, Node};
 
 /// The kinds of tree that have a model file in the repository.
 #[cfg(test)]
@@ -58,7 +58,7 @@ pub(crate) fn contract(key: &'static str) -> Contract {
 
 /// The model of the kind `key` in the bytes of `file` (its name, for messages).
 pub(crate) fn tree_model(file: &str, bytes: &[u8], key: &'static str) -> Result<TreeModel, String> {
-    let f = models::read(file, bytes, &contract(key)).map_err(|e| e.to_string())?;
+    let f = model_read::read(file, bytes, &contract(key)).map_err(|e| e.to_string())?;
     let fail = |what: &str| Err(format!("{file}: {what}"));
     // (the contract has both)
     let (Some(near), Some(lighter)) = (f.node("near"), f.node("lighter")) else {
@@ -98,7 +98,7 @@ pub(crate) fn tree_model(file: &str, bytes: &[u8], key: &'static str) -> Result<
             let m = &f.materials[*of];
             Face {
                 at: [at(&t[0]), at(&t[1]), at(&t[2])],
-                colour: models::srgb(m.colour),
+                colour: model_read::srgb(m.colour),
                 shaded: m.name == foliage,
             }
         };
@@ -150,7 +150,7 @@ fn tones_of(near: &Node, foliage: [f32; 4]) -> Option<Vec<[f32; 4]>> {
     if all.len() < 3 || all.len() % 3 != 0 || !all.iter().zip(&foliage[..3]).all(near_enough) {
         return None;
     }
-    let tone = |c: &[f64]| models::srgb([c[0] as f32, c[1] as f32, c[2] as f32, 1.0]);
+    let tone = |c: &[f64]| model_read::srgb([c[0] as f32, c[1] as f32, c[2] as f32, 1.0]);
     Some(all.chunks_exact(3).map(tone).collect())
 }
 
@@ -165,7 +165,7 @@ mod tests {
             .join("../../assets/overrides/ours/models")
             .join(&name);
         let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-        models::read(&name, &bytes, &contract(key)).unwrap_or_else(|e| panic!("{e}"))
+        model_read::read(&name, &bytes, &contract(key)).unwrap_or_else(|e| panic!("{e}"))
     }
 
     /// The (height, radius) of a node's corners, each pair once, lowest first.

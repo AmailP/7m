@@ -52,6 +52,7 @@
         "rewind",
         "road_course",
         "scene",
+        "setups",
         "sim",
         "sim_car",
         "test_yard",
@@ -62,9 +63,12 @@
         // The bricks in memory.
         "about",
         "area_look",
+        "glb",
         "landing",
         "landmark_models",
         "landmarks",
+        "model_names",
+        "model_read",
         "overrides",
         "parking",
         "placed",
@@ -76,28 +80,14 @@
         "world_folders",
         "world_store",
     ],
-    // What those modules name above them, by its module (`main` is main.rs, `bevy` the engine). It was
-    // there when the test was written; the list only gets shorter.
+    // What those modules name above them, by its module (`main` is main.rs, `bevy` the engine). The
+    // list gets shorter. (`Color` and `Transform` stood behind `models`, in what the trees' and the
+    // landmarks' files are read into, until their reader came in below.)
     still_named: {
-        "bevy": ["ButtonInput", "DVec3", "Instant", "KeyCode", "Quat", "Resource", "Vec3", "log"],
+        "bevy": ["ButtonInput", "Color", "DVec3", "Instant", "KeyCode", "Quat", "Resource", "Transform", "Vec3", "log"],
         "cli": ["is_the_games", "value"],
-        "control": ["engine_code", "valid_setup_name"],
-        "glb": ["axes"],
         "hud": ["refusal_note", "shift_note"],
-        "keymap": [
-            "Bind",
-            "KeyMap",
-            "OFFERED",
-            "bind_name",
-            "bind_text",
-            "cmd_held",
-            "is_fixed",
-            "parse_bind",
-            "parse_key",
-            "text_label",
-        ],
-        "model_contract": ["Contract", "MaterialIs", "PARTS"],
-        "models": ["Material", "ModelFile", "Node", "in_use", "own_car", "read", "srgb"],
+        "models": ["in_use", "own_car"],
         "selftest": [
             "Checker",
             "DriveStats",
@@ -112,6 +102,5 @@
             "steer_to",
             "trace",
         ],
-        "wheel": ["Func"],
     },
 )

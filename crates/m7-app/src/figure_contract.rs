@@ -367,7 +367,7 @@ pub const PARENT: &str = "m7_parent";
 
 // ---- Names in the files ----------------------------------------------------------------------
 
-/// What a figure's file is read with (`models::read`): any node and material, for its outfits
+/// What a figure's file is read with (`model_read::read`): any node and material, for its outfits
 /// name their own. `figure::Figure::new` holds the nodes to `CONTRACT`.
 pub fn file() -> model_contract::Contract {
     model_contract::Contract {

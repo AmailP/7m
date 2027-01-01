@@ -10,7 +10,7 @@ use crate::car_view::DialScale;
 use crate::cars::CarKind;
 use crate::glb::axes;
 use crate::model_contract::{MaterialIs, WHEELS};
-use crate::models::{ModelFile, Node};
+use crate::model_read::{ModelFile, Node};
 use crate::opening_roof::{Opens, When};
 use crate::vehicles::GlassTint;
 use bevy::prelude::*;
@@ -378,7 +378,7 @@ pub fn glass(f: &ModelFile) -> Result<Glass, String> {
     let Some(first) = glass().next() else {
         return Err("no material \"glass\"".into());
     };
-    let see_through = |m: &crate::models::Material| match of(&m.extras, SEE_THROUGH) {
+    let see_through = |m: &crate::model_read::Material| match of(&m.extras, SEE_THROUGH) {
         None => Ok(m.colour[3] * FAINTER),
         Some(v) => (v.as_f64().map(|a| a as f32))
             .filter(|a| (0.0..=1.0).contains(a))
@@ -578,7 +578,7 @@ mod tests {
         let glass_of = |list: &[(f32, bool, Value)]| {
             let mut f = file(Vec::new(), json!({}));
             f.materials = (list.iter())
-                .map(|(a, double_sided, extras)| crate::models::Material {
+                .map(|(a, double_sided, extras)| crate::model_read::Material {
                     name: "glass".into(),
                     is: MaterialIs::Glass,
                     colour: [0.1, 0.2, 0.3, *a],

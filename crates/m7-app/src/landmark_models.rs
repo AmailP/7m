@@ -12,8 +12,8 @@
 //! a part where a place's file says (`placed`), so a shape must stand with its part.
 
 use crate::glb::axes;
-use crate::model_contract::{Contract, MaterialIs};
-use crate::models::{self, Material, Node};
+use crate::model_names::{Contract, MaterialIs};
+use crate::model_read::{self, Material, Node};
 use std::collections::BTreeSet;
 use std::sync::Mutex;
 
@@ -89,7 +89,7 @@ impl Drawn {
         let both = |&m: &usize| materials[m].double_sided;
         Drawn {
             corners: n.mesh.pos.iter().map(own).collect(),
-            colours: n.mesh.col.iter().map(|c| models::srgb(*c)).collect(),
+            colours: n.mesh.col.iter().map(|c| model_read::srgb(*c)).collect(),
             normals: n.mesh.nor.iter().map(own).collect(),
             double_sided: n.mesh.material.iter().map(both).collect(),
         }
@@ -397,7 +397,7 @@ fn contract(key: &str) -> Contract {
 /// The model `bytes` of the landmark `key`, or everything wrong with it.
 pub(crate) fn landmark(key: &str, bytes: &[u8]) -> Result<Landmark, String> {
     let file = format!("{key}.glb");
-    let model = models::read(&file, bytes, &contract(key)).map_err(|mut e| {
+    let model = model_read::read(&file, bytes, &contract(key)).map_err(|mut e| {
         let twice = format!("node \"{key}\" is there twice");
         if let Some(p) = e.problems.iter_mut().find(|p| **p == twice) {
             *p += ": the root has the model's key as its name, so no part may (name it for what it is)";
@@ -503,7 +503,8 @@ impl Solid {
 pub(crate) mod tests {
     use super::*;
     use crate::glb;
-    use crate::models::{tests::a_box, ModelFile};
+    use crate::model_read::ModelFile;
+    use crate::models::tests::a_box;
     use std::path::PathBuf;
 
     const PARTS: [&str; 5] = ["keep", "summit_tower", "ring_wall", "long_wall", "palace"];
@@ -545,7 +546,7 @@ pub(crate) mod tests {
             },
             ..contract("arco-castle")
         };
-        models::read("arco-castle.glb", &bytes(CASTLE), &known).unwrap_or_else(|e| panic!("{e}"))
+        model_read::read("arco-castle.glb", &bytes(CASTLE), &known).unwrap_or_else(|e| panic!("{e}"))
     }
 
     /// The corners of a part that are masonry, each (east, up, north): not its skirts, which are
@@ -789,7 +790,7 @@ pub(crate) mod tests {
         let (foot, top) = (0.0, 2.0);
         assert_eq!(a.solids, [Solid { outline, foot, top }]);
         // The material's colour, as the mesh builder has colours.
-        let want = models::srgb([0.5, 0.25, 0.125, 1.0]);
+        let want = model_read::srgb([0.5, 0.25, 0.125, 1.0]);
         let colours = &a.near.colours;
         assert!(colours.iter().all(|c| *c == want), "{:?}", colours[0]);
     }

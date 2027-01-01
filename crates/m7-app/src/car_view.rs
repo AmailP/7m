@@ -419,7 +419,7 @@ pub(crate) struct Sunroof {
 
 /// A part of the roof that moves: its shapes from closed to right back.
 #[derive(Component)]
-pub(crate) struct RoofCloth(pub(crate) Vec<crate::models::Shape>);
+pub(crate) struct RoofCloth(pub(crate) Vec<crate::model_read::Shape>);
 
 /// A part of a cabin under a roof that opens: as it is under the closed roof, and with the daylight
 /// through the open one.
