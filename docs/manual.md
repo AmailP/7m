@@ -2905,8 +2905,10 @@ Three presets, `low`, `medium` and `high`, set in the setup drawer (**Engine & s
 | trees / buildings and walls / props drawn out to | 200 / 350 / 80 m (buildings and walls 200 m with the town work, below) | 455 / 770 / 245 m | 650 / 1100 / 350 m |
 | masonry wall faces / verge grass, shrubs, posts | none / none | 155 / 110 m | 220 / 160 m |
 | scene geometry | full near the car, lighter beyond (below) | full | full |
-| cliffs | smooth | in beds, with ledges | in beds, with ledges |
+| the cliff over Linfano and Arco's castle rock | smooth | in beds, with ledges | in beds, with ledges |
 | smoke puffs / skid-mark pieces | 40 / 800 | 100 / 2000 | 160 / 3000 |
+
+Every other cliff is smooth on all three.
 
 The 3D view is drawn into its own image at the preset's pixel count and scaled up to the
 window; the HUD, the drawer and the telemetry panel stay at the window's full resolution.

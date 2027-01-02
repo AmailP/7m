@@ -1,18 +1,18 @@
 // How the rock of the Busa's two best-known cliffs is bedded (docs/superpowers/specs/2026-12-31-rock-faces-design.md). A file of its
-// own: a game older than `beds` refuses it whole, and keeps the colours of busa.ron.
+// own: a game older than `rock` refuses it whole, and keeps the colours of busa.ron.
 // Credit: Provincia Autonoma di Trento, LiDAR PAT 2014 / 2018, CC BY 4.0. Modified: lines of our own, led by it.
 (
     drawn_from: "The outlines: the Province of Trento's lidar, as the ground of the bricks has it (2 m): lines over ground that is not steep, the castle rock's north side found by a search for the way with the least steep ground. The beds: our own choice, by eye from our own photographs of December 2026, the cliff over Linfano from the road, the castle rock from the river; the bearing they fall towards is a guess, as a photograph shows a slant only across the view.",
     look: [
         (
             label: "the cliff over Linfano",
-            beds: (slant_deg: 3.0, falls_to_deg: 261.0, lift_m: -152.4),
+            rock: Layered(slant_deg: 3.0, falls_to_deg: 261.0, lift_m: -152.4),
             // (a box round the hill, held against the heights: none of it crosses steep ground)
             outline: [(45.8963317, 10.8546155), (45.8960494, 10.8797325), (45.8744621, 10.8792277), (45.8747441, 10.8541205)],
         ),
         (
             label: "the castle rock",
-            beds: (massive_m: 0.0, ledges: 0.0, slant_deg: 33.0, falls_to_deg: 261.0, jagged_m: 1.5, blocks_m: 3.0, lift_m: -77.3),
+            rock: Layered(thick_m: 0.0, slant_deg: 33.0, falls_to_deg: 261.0, jagged_m: 1.5, lift_m: -77.3),
             // (its north side crosses the ridge to the next cliff where the least of it is steep: some four of the ground's nodes)
             outline: [
                 (45.9238770, 10.8853077), (45.9240068, 10.8865482), (45.9250685, 10.8881201), (45.9249228, 10.8882713), (45.9247789, 10.8882679),

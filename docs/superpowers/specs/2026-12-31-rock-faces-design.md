@@ -27,41 +27,41 @@ first note has them, are left for the place that needs them.
 
 ## The settings
 
-| | what it is | everywhere | Linfano's cliff | the castle rock |
+| | what it is | default | Linfano's cliff | the castle rock |
 |---|---|---:|---:|---:|
-| `row_m` | the mean height of a row; a bed with its ledge is two | 3 | 3 | 3 |
-| `massive_m` | the height of a massive bed, now and then among thin ones; 0: none | 18 | 18 | 0 |
-| `ledges` | how much the ledges' share of a bed varies, 0 to 1 | 1 | 1 | 0 |
-| `pinch` | how far thin beds give way to a thick one along the face, 0 to 1 | 1 | 1 | 1 |
+| `thick_m` | the height of a thick bed, now and then among thin ones; 0: none, and all beds nearly alike in height, where any other value makes them uneven | 18 | 18 | 0 |
 | `slant_deg` | how far the beds lie aslant | 0 | 3 | 33 |
 | `falls_to_deg` | the bearing they fall towards, from the region's north | | 261 | 261 |
-| `jagged_m`, `blocks_m` | how far an edge goes up or down, in teeth and in blocks | 1, 2 | 1, 2 | 1.5, 3 |
-| `stack` | which order of beds the place has, a number | 0 | 0 | 0 |
+| `jagged_m` | how far an edge goes up or down in teeth; in blocks it goes twice as far | 1 | 1 | 1.5 |
 | `lift_m` | how far the beds are moved up the face (the builder's addition) | 0 | -152.4 | -77.3 |
+
+Five settings, where the first build had ten. What the two rocks have alike is fixed in the code: a row is 3 m high on the mean (a bed with its ledge is two; that a thick one starts at their 6 m is our choice),
+thin beds give way to a thick one along the face, and there is one order of beds. Two follow from the others: blocks go up or down twice as far as teeth, and the
+ledges' share of a bed varies where there are thick beds and is the same where there are none. Both rocks are drawn as with the ten.
 
 **Every figure here, and every tone, is by eye**, from two photographs of the contributor's of December 2026: the cliff
 over Linfano seen from the road, and the castle rock seen from the river. The bearing of the slant is a guess: one
 photograph shows a slant only across the view. The two lifts put the beds where the approved pictures have them: the slant is
-measured from an outline's first corner, and those pictures measured it from another place. The column "everywhere" is Linfano's setting laid level: a working choice
+measured from an outline's first corner, and those pictures measured it from another place. The column "default" is Linfano's setting laid level: a working choice
 of the builder's. The tones are shares of the steep ground's own colour at a place: as fixed colours of the Busa's pale rock they lay on
 the brown rock of Cefalù as white blotches.
 
 ## The form
 
-A new part of a `look` entry of a place's file:
+A new part of a `look` entry of a place's file, `rock`, whose one word says the kind: `Layered` is the one there is.
 
 ```ron
 (
     label: "the castle rock",
-    beds: (massive_m: 0.0, ledges: 0.0, slant_deg: 33.0, falls_to_deg: 261.0, jagged_m: 1.5, blocks_m: 3.0),
+    rock: Layered(thick_m: 0.0, slant_deg: 33.0, falls_to_deg: 261.0, jagged_m: 1.5),
     outline: [ /* latitude and longitude */ ],
 )
 ```
 
-- **A setting left out is the one everywhere.** An entry has colours, a kind of ground, beds, or any of them together.
+- **Steep rock in no such outline is drawn as before**, to the pixel. **A setting left out has its default.** An entry has colours, a kind of ground, beds, or any of them together.
 - **Beds do not fade in.** `fade_m` is the colours' alone. Between two settings the lines would tear, so a place has one
   setting or the other: that of the smallest area that holds it and gives beds.
-- **An outline should run over ground that is not steep.** Where it crosses steep rock an upright seam shows. The game says
+- **An outline should run over ground that is not steep.** Where it crosses steep rock an upright seam shows, against another area's beds or plain rock. The game says
   so in the log, once for an area.
 - **The Busa's in `open/`**: its beds are by eye, but its outlines were led by the measured heights, and the survey is credited. An entry by eye
   alone lies in `ours/`. **In a file of its own** (`busa-rock.ron`): a game older than this change refuses a
@@ -102,7 +102,7 @@ What a wheel feels, where trees, landmarks and parked cars stand, and what the j
 may stand up to 0.6 m off the ground a car is held to. It could show at a road cut into rock, at a wall's foot and at the
 foot of a landmark on a crag: each is looked at in a picture.
 
-Where no ground is steep nothing changes, to the bit: the lot, the self-test's lines, the made-up set's recorded colours.
+Where no file names a rock nothing changes, to the bit, however steep the ground: every other cliff, the lot, the self-test's lines, the made-up set's recorded colours.
 
 ## The ways considered
 
@@ -114,7 +114,9 @@ Where no ground is steep nothing changes, to the bit: the lot, the self-test's l
 
 ## What it costs
 
-In the brick with the most rock round Arco 7.7 % more triangles, 27 % more time to build its pictures on one thread (9.3 s for 7.3)
+With the two cliffs that are named, 0.3 % more triangles in the brick north of Arco, 0.5 % in the valley's, and none at Cefalù, where no file names a rock.
+
+With beds on every cliff, as first built: in the brick with the most rock round Arco 7.7 % more triangles, 27 % more time to build its pictures on one thread (9.3 s for 7.3)
 and 32 % more memory for them (414 MB for 313); in the valley and at Cefalù 1 % more triangles. `low`: nothing. Three still views of cliffs
 lose 1 to 6 % of their frame rate, and none was under 85 a second. The tables are in `docs/design.md`, "The beds of steep rock".
 
@@ -122,7 +124,6 @@ lose 1 to 6 % of their frame rate, and none was under 85 a second. The tables ar
 
 For the contributor, with pictures of the build:
 
-- **The setting everywhere.** It changes every cliff, on the coast too.
 - **The far view.** Far steep ground could take the mean tone of its beds, so that a cliff does not change tone where the
   rows begin.
 - **What `low` gets.** Nothing, the tones alone, or the rows within its 50 m.
@@ -130,7 +131,6 @@ For the contributor, with pictures of the build:
 
 For the owner:
 
-- **Is this the form?** It adds `beds` to the form agreed for the ground's look.
 - **From where the slant is measured.** As built from the outline's first corner, so another first corner, or that one moved, moves all the
   beds of the area; the two lifts are what that costs. The other way: from nothing but the bearing, one plane through a fixed place of the region for every
   area. An outline could then be redrawn freely, and the lifts would be other numbers.

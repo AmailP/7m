@@ -13,7 +13,7 @@ use std::path::PathBuf;
 
 /// A made-up brick with a cliff along its middle, 81 m high at 75 degrees, that falls to the north; its foot 200 m south of the
 /// middle. Level ground before it and over it, a street 6 m from its foot, and for 200 m
-/// 3 m of ground held by a wall right before the foot.
+/// 3 m of ground held by a wall right before the foot. A places' file has all of its rock lie in beds.
 fn cliff(name: &str) -> PathBuf {
     cliff_of(name, Shape::default())
 }
@@ -41,7 +41,22 @@ impl Default for Shape {
     }
 }
 
-fn cliff_of(name: &str, Shape { wide, rough, steep, falls, street: at }: Shape) -> PathBuf {
+/// The cliff in this shape, all of its rock in beds.
+fn cliff_of(name: &str, shape: Shape) -> PathBuf {
+    let root = bare_cliff(name, shape);
+    super::area_look_tests::put(&root, "all.ron", &all_of_it("rock: Layered()"));
+    root
+}
+
+/// A places' file that gives the whole cliff this rock.
+fn all_of_it(rock: &str) -> String {
+    use crate::area_look::tests::{entry, square, text};
+    // (the cliff runs across the whole brick: only an outline outside it crosses none of it)
+    text(&[entry("all of it", "", 0.0, &square([0.0; 2], 6000.0)).replace("colours: {  }", rock)])
+}
+
+/// The same cliff, of whose rock no file says anything.
+fn bare_cliff(name: &str, Shape { wide, rough, steep, falls, street: at }: Shape) -> PathBuf {
     let m = middle(cell());
     let mut street = crate::made::through(7, &(0..=30).map(|i| [m[0] - 300.0 + 20.0 * i as f64, m[1] + at]).collect::<Vec<_>>());
     street.ways = vec![Stretch { from: 0, id: 7, kind: way::RESIDENTIAL, tags: crate::made::tags(&[(key::WIDTH, 500)]) }];
@@ -108,6 +123,24 @@ fn low_has_no_rows() {
     assert!(few.iter().all(|n| 5 * n < rows), "{few:?} corners off the nodes on low, {rows} with rows");
     std::fs::remove_dir_all(root).unwrap();
 }
+
+/// A cliff that no file names is plain: it has no rows, and is drawn to the bit as before any rock was drawn in beds (recorded on
+/// 5ce8ac52, on this system alone).
+#[test]
+fn rock_that_no_file_names_is_plain() {
+    let (bare, named) = (bare_cliff("rock-bare", Shape::default()), cliff("rock-named"));
+    let [now, rows] = [&bare, &named].map(|r| drawn(&Pictures::open_uncached(r).unwrap(), false, CHUNK_LEVEL));
+    // (on every system: its steep ground has no more corners off the nodes than the cells' sides cut)
+    let (few, rows) = (off_the_nodes(&now), off_the_nodes(&rows));
+    assert!(5 * few < rows, "{few} corners off the nodes on rock that no file names, {rows} on rock in beds");
+    let now = sum(&now);
+    assert!(now.1 > 1000);
+    assert!(!EXACT_HERE || now == BARE, "{now:#x?}");
+    for root in [bare, named] {
+        std::fs::remove_dir_all(root).unwrap();
+    }
+}
+const BARE: (u64, usize) = (0xea7b_39d3_775b_b4a7, 0x1_e1f1);
 
 /// What the pictures of a brick cost: printed, on a quiet machine, for the brick that holds `M7_AT` (latitude, longitude) of the
 /// set of `M7_WORLD`, with the overrides that lie in it: built one after the other on one thread, the mean of three rounds.
@@ -186,25 +219,25 @@ const SEAM: f64 = 51.0;
 fn seam() -> String {
     use crate::area_look::tests::{entry, text};
     let ring = [[-900.0, 0.0], [SEAM, 0.0], [SEAM, 900.0], [-900.0, 900.0]].map(crate::landmarks::tests::latlon);
-    text(&[entry("the west", "", 0.0, &ring).replace("colours: {  }", "beds: (massive_m: 0.0, slant_deg: 33.0, falls_to_deg: 270.0, stack: 3)")])
+    text(&[entry("the west", "", 0.0, &ring).replace("colours: {  }", "rock: Layered(thick_m: 0.0, slant_deg: 33.0, falls_to_deg: 270.0)")])
 }
 
 /// An area whose outline runs up the face is named once, with a place on it; one whose outline keeps to level ground is not.
 #[test]
 fn an_outline_over_steep_rock_is_said_once() {
-    use crate::area_look::tests::{entry, square, text};
-    // (the cliff runs across the whole brick: only an outline outside it crosses none of it)
-    let round = text(&[entry("all of it", "", 0.0, &square([0.0; 2], 6000.0)).replace("colours: {  }", "beds: (slant_deg: 9.0)")]);
-    for (name, file, crosses) in [("rock-said", seam(), true), ("rock-not-said", round, false)] {
-        let root = cliff(name);
+    let round = all_of_it("rock: Layered(slant_deg: 9.0)");
+    // (against the beds of another area, against plain rock, and nowhere)
+    for (name, file, beside, crosses) in [("rock-said", seam(), true, true), ("rock-said-plain", seam(), false, true), ("rock-not-said", round, true, false)] {
+        let root = if beside { cliff(name) } else { bare_cliff(name, Shape::default()) };
         super::area_look_tests::put(&root, "west.ron", &file);
         let b = Pictures::open_uncached(&root).unwrap();
         drawn(&b, false, CHUNK_LEVEL);
         let look = b.look().unwrap();
         // (what is said the first time alone: asked here, it is said already where the drawing met the seam)
-        let now = look.seam(0, middle(cell()));
+        let n = beside as usize;
+        let now = look.seam(n, middle(cell()));
         assert_eq!(now.is_none(), crosses, "{name}: {now:?}");
-        assert_eq!(look.seam(0, middle(cell())), None);
+        assert_eq!(look.seam(n, middle(cell())), None);
         if let Some(says) = now {
             assert!(says.starts_with("overrides/ours/west.ron: all of it: its outline crosses steep rock"), "{says}");
             let at: Vec<f64> = says.split([' ', ',']).filter_map(|w| w.parse().ok()).collect();
@@ -225,7 +258,7 @@ fn nothing_is_pushed_where_it_would_tear() {
     each(&b, |d, k| {
         let (t, sh) = (d.road.terrain.as_ref(), &d.sh);
         let ground = road_view::ChunkGround::new(t, sh, k);
-        let nodes = Nodes::new(t, sh, &ground);
+        let nodes = Nodes::new(t, sh, &ground).unwrap();
         let (x0, z0) = (k.0 as f64 * CHUNK, k.1 as f64 * CHUNK);
         for (i, j) in (0..=125).flat_map(|j| (0..=125).map(move |i| (i, j))) {
             let (x, z) = (x0 + 2.0 * i as f64, z0 + 2.0 * j as f64);
@@ -251,16 +284,23 @@ fn nothing_is_pushed_where_it_would_tear() {
 }
 
 /// No sky shows through a cliff, nor in single pixels along its edge: each edge of the ground's triangles is another's too, point for
-/// point, but by a wall's cut, on a border between resolutions, on the seam between two areas and on the square's side.
+/// point, but by a wall's cut, on a border between resolutions, on the seam between two areas, on the square's side and round a triangle
+/// too small for the mesh (`meshes::SLIVER`), which leaves it out.
 #[test]
 fn the_cliff_has_no_hole() {
-    for (name, wide, rough, file) in [("rock-holes", 22.0, 1.0, None), ("rock-seam", 22.0, 1.0, Some(seam())), ("rock-coarse", 90.0, 0.0, None)] {
+    let rock = |settings: &str| Some(all_of_it(&format!("rock: Layered({settings})")));
+    // (the cliff over Linfano's own settings, and finer teeth: each has one such small triangle)
+    let linfano = rock("slant_deg: 3.0, falls_to_deg: 261.0, lift_m: -152.4");
+    for (name, wide, rough, file) in [("rock-holes", 22.0, 1.0, None), ("rock-seam", 22.0, 1.0, Some(seam())), ("rock-edge", 22.0, 1.0, Some(seam())), ("rock-coarse", 90.0, 0.0, None), ("rock-as-linfano", 22.0, 1.0, linfano), ("rock-fine-teeth", 22.0, 1.0, rock("jagged_m: 0.5"))] {
         let root = cliff_of(name, Shape { wide, rough, ..Shape::default() });
         if let Some(text) = &file {
             super::area_look_tests::put(&root, "west.ron", text);
         }
+        // (beside the seam rock that no file names)
+        if name == "rock-edge" {
+            std::fs::remove_file(root.join("overrides/ours/all.ron")).unwrap();
+        }
         let b = Pictures::open_uncached(&root).unwrap();
-        assert_eq!(b.look().is_some(), file.is_some());
         let (mut cuts, mut rows) = (0, 0);
         each(&b, |d, k| {
             let (t, sh) = (d.road.terrain.as_ref(), &d.sh);
@@ -286,6 +326,12 @@ fn the_cliff_has_no_hole() {
                 cuts += road_view::wall_cut_tri(t, sh, [at(i, z), at(i + 1, z), at(i + 1, z + 2.0)]).is_some() as usize;
             }
             open.retain(|_, v| *v != 0);
+            // Whether the edge is one of three open ones round a triangle that the mesh leaves out.
+            let at = |p: [u32; 3]| Vec3::from(p.map(f32::from_bits));
+            let sliver = |[a, c]: [[u32; 3]; 2]| {
+                let third = |q: [u32; 3]| open.contains_key(&[c, q]) && open.contains_key(&[q, a]);
+                open.keys().any(|[q, _]| third(*q) && (at(c) - at(a)).cross(at(*q) - at(a)).length_squared() < 2.0 * crate::meshes::SLIVER)
+            };
             for e in open.keys() {
                 let p = e.map(|p| Vec3::from(p.map(f32::from_bits)));
                 let w = p.map(|p| [crate::meshes::wx(p.x), crate::meshes::wz(p.z)]);
@@ -300,7 +346,7 @@ fn the_cliff_has_no_hole() {
                 let on = on && (seam || res.iter().any(|r| *r != res[0]));
                 // (the triangle that a wall ends in is cut and the one beside it is not, with rock and without)
                 let ends = w.iter().all(|q| ((q[0] - middle(cell())[0]).abs() - 100.0).abs() < 2.1 && (q[1] - middle(cell())[1] - 198.9).abs() < 2.1);
-                assert!(side || on || by_wall || ends, "{name}: open from {:?} to {:?}", p[0], p[1]);
+                assert!(side || on || by_wall || ends || sliver(*e), "{name}: open from {:?} to {:?}", p[0], p[1]);
             }
         });
         assert!(rows > 10_000 && cuts > 20, "{name}: {rows} triangles, {cuts} cut along the wall");
@@ -308,10 +354,10 @@ fn the_cliff_has_no_hole() {
     }
 }
 
-/// An area's beds are drawn in it and nowhere else.
+/// An area's beds are drawn in it and nowhere else: beside it the cliff is plain.
 #[test]
 fn an_areas_beds_are_drawn() {
-    let (plain, root) = (cliff("rock-plain"), cliff("rock-area"));
+    let [plain, root] = ["rock-plain", "rock-area"].map(|n| bare_cliff(n, Shape::default()));
     super::area_look_tests::put(&root, "west.ron", &seam());
     let m = middle(cell());
     let sides = [&plain, &root].map(|r| {
@@ -333,7 +379,7 @@ fn an_areas_beds_are_drawn() {
         assert!(by.iter().all(|v| v.len() > 1000), "{} and {} triangles", by[0].len(), by[1].len());
         by
     });
-    assert!(sides[0][0] != sides[1][0], "the west has the beds of everywhere");
+    assert!(sides[0][0] != sides[1][0], "the west has no beds");
     assert!(sides[0][1] == sides[1][1], "the east changed");
     [plain, root].iter().for_each(|d| std::fs::remove_dir_all(d).unwrap());
 }

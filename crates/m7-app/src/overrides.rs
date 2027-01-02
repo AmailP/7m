@@ -1781,10 +1781,10 @@ pub(crate) mod tests {
         let beds = |slant: &str| {
             hill("FFFFFF", 50.0).replace(
                 "colours: { \"rock\": \"FFFFFF\" }",
-                &format!("beds: (slant_deg: {slant})"),
+                &format!("rock: Layered(slant_deg: {slant})"),
             )
         };
-        assert!(m7_scene::placed::of(&beds("9.0")).unwrap().look[0].beds.is_some());
+        assert!(m7_scene::placed::of(&beds("9.0")).unwrap().look[0].rock.is_some());
         for texts in [vec![hill("FFFFFF", 50.0)], vec![beds("9.0"), beds("10.0")]] {
             for text in texts {
                 assert_eq!(

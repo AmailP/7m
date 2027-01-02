@@ -87,6 +87,9 @@ pub struct MeshBuilder {
     pub leaves: Option<Box<MeshBuilder>>,
 }
 
+/// A triangle whose doubled area, squared, is under this is left out [m⁴]: a twentieth of a square millimetre, and no way it faces.
+pub(crate) const SLIVER: f32 = 1e-14;
+
 impl MeshBuilder {
     pub fn new() -> Self {
         MeshBuilder {
@@ -107,7 +110,7 @@ impl MeshBuilder {
     /// from it (robust for convex-ish pieces built by hand).
     pub fn tri(&mut self, a: Vec3, b: Vec3, c: Vec3, outside: Option<Vec3>) {
         let mut n = (b - a).cross(c - a);
-        if n.length_squared() < 1e-14 {
+        if n.length_squared() < SLIVER {
             return;
         }
         let (mut b, mut c) = (b, c);

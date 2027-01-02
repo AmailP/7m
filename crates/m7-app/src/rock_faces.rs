@@ -9,11 +9,11 @@ use crate::area_look::AreaLook;
 use crate::blend::{hash, mix, smooth01};
 use crate::road_view::{self, shade, value_noise, ChunkGround, Shared};
 use bevy::prelude::*;
-use m7_scene::placed::Beds;
+use m7_scene::placed::{self, Beds};
 use m7_scene::SceneTerrain;
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::sync::{Arc, LazyLock};
+use std::sync::Arc;
 
 type P2 = [f64; 2];
 type Rgba = [f32; 4];
@@ -57,24 +57,22 @@ const GREY: [f32; 3] = [0.689, 0.704, 0.735];
 const LEDGE: f32 = 0.3;
 /// The highest ledge where they vary all they can [m].
 const LEDGE_MOST: f32 = 3.5;
-/// Beds in a stretch of the stack: thin ones and a massive one share out its height.
+/// Beds in a stretch of the stack: thin ones and a thick one share out its height.
 const BEDS: usize = 12;
+/// The mean height of a row [m]; a bed with its ledge is two.
+const ROW: f32 = placed::ROW_M as f32;
 
 /// Beds as an area gives them, ready to draw.
 #[derive(Clone, Debug)]
 pub(crate) struct Rock {
-    row: f32,
-    massive: f32,
+    thick: f32,
+    /// How much the ledges' share of a bed varies, 0 to 1.
     ledges: f32,
-    pinch: f32,
     /// What a metre towards the east and one towards the south add to the level [m].
     slant: P2,
     from: P2,
     jagged: f32,
     blocks: f32,
-    /// What sets one stack's numbers apart from another's, and what is added to its levels [m].
-    stack: i64,
-    begins: f32,
     /// How far the beds and their tones are moved up the face [m].
     lift: f32,
 }
@@ -84,20 +82,16 @@ impl Rock {
     pub fn of(b: Beds, from: P2) -> Rock {
         let (sin, cos) = b.falls_to_deg.to_radians().sin_cos();
         let dip = b.slant_deg.to_radians().tan();
-        // (far apart: the numbers of the noises below are added to it)
-        let stack = b.stack as i64 * 10_007;
         Rock {
-            row: b.row_m as f32,
-            massive: b.massive_m as f32,
-            ledges: b.ledges as f32,
-            pinch: b.pinch as f32,
+            thick: b.thick_m as f32,
+            // (by eye, from the two rocks we have drawn: the one whose beds are all thin has ledges alike)
+            ledges: if b.thick_m == 0.0 { 0.0 } else { 1.0 },
             slant: [dip * sin, -dip * cos],
             from,
             jagged: b.jagged_m as f32,
-            blocks: b.blocks_m as f32,
-            stack,
+            // (by eye: twice as far as the teeth in both rocks we have drawn)
+            blocks: (2.0 * b.jagged_m) as f32,
             lift: b.lift_m as f32,
-            begins: if stack == 0 { 0.0 } else { 2.0 * (BEDS as f64 * b.row_m) as f32 * hash(stack, 727) },
         }
     }
 
@@ -114,31 +108,31 @@ impl Rock {
 
     /// The height that the beds go by at a place [m]: they lie aslant, and wander a little along the face.
     fn level(&self, x: f64, z: f64, y: f32) -> f32 {
-        self.begins + self.aslant(x, z, y) + 11.0 * (value_noise(x, z, 80.0, 301) - 0.5) + 5.0 * (value_noise(x, z, 19.0, 307) - 0.5)
+        self.aslant(x, z, y) + 11.0 * (value_noise(x, z, 80.0, 301) - 0.5) + 5.0 * (value_noise(x, z, 19.0, 307) - 0.5)
     }
 
     /// The level of the foot of bed `p`, before any bed pinches out.
     fn foot(&self, p: i64) -> f32 {
-        let bed = 2.0 * self.row;
-        if self.massive == 0.0 {
-            return p as f32 * bed + 0.35 * bed * (hash(p, 311 + self.stack) - 0.5);
+        let bed = 2.0 * ROW;
+        if self.thick == 0.0 {
+            return p as f32 * bed + 0.35 * bed * (hash(p, 311) - 0.5);
         }
         let (n, k) = (p.div_euclid(BEDS as i64), p.rem_euclid(BEDS as i64) as usize);
         n as f32 * BEDS as f32 * bed + self.stretch(n)[k]
     }
 
-    /// The feet of the beds of stretch `n`, from its own foot: mostly thin ones, and in two stretches of three a massive one.
+    /// The feet of the beds of stretch `n`, from its own foot: mostly thin ones, and in two stretches of three a thick one.
     fn stretch(&self, n: i64) -> [f32; BEDS] {
-        type Feet = HashMap<(u32, u32, i64, i64), [f32; BEDS]>;
+        type Feet = HashMap<(u32, i64), [f32; BEDS]>;
         thread_local!(static FEET: RefCell<Feet> = Default::default());
         let make = || {
-            let h = |i: usize, k: i64| hash(n * BEDS as i64 + i as i64, 601 + k + self.stack);
+            let h = |i: usize, k: i64| hash(n * BEDS as i64 + i as i64, 601 + k);
             let mut tall: [f32; BEDS] = std::array::from_fn(|i| 0.35 + 2.4 * h(i, 0).powi(3));
-            let massive = (h(0, 1) < 0.67).then(|| ((h(0, 2) * BEDS as f32) as usize, self.massive * (0.85 + 0.3 * h(0, 3))));
-            let thin: f32 = (0..BEDS).filter(|i| massive.is_none_or(|m| m.0 != *i)).map(|i| tall[i]).sum();
-            let k = (BEDS as f32 * 2.0 * self.row - massive.map_or(0.0, |m| m.1)) / thin;
+            let thick = (h(0, 1) < 0.67).then(|| ((h(0, 2) * BEDS as f32) as usize, self.thick * (0.85 + 0.3 * h(0, 3))));
+            let thin: f32 = (0..BEDS).filter(|i| thick.is_none_or(|m| m.0 != *i)).map(|i| tall[i]).sum();
+            let k = (BEDS as f32 * 2.0 * ROW - thick.map_or(0.0, |m| m.1)) / thin;
             for (i, t) in tall.iter_mut().enumerate() {
-                *t = massive.filter(|m| m.0 == i).map_or(*t * k, |m| m.1);
+                *t = thick.filter(|m| m.0 == i).map_or(*t * k, |m| m.1);
             }
             let mut at = 0.0;
             tall.map(|t| {
@@ -146,22 +140,22 @@ impl Rock {
                 at - t
             })
         };
-        FEET.with_borrow_mut(|m| *m.entry((self.row.to_bits(), self.massive.to_bits(), self.stack, n)).or_insert_with(make))
+        FEET.with_borrow_mut(|m| *m.entry((self.thick.to_bits(), n)).or_insert_with(make))
     }
 
     /// The share of bed `p` that its ledge has: where they vary, most next to none and some half.
     fn ledge(&self, p: i64) -> f32 {
-        LEDGE + self.ledges * (0.03 + 0.52 * hash(p, 617 + self.stack).powi(2) - LEDGE)
+        LEDGE + self.ledges * (0.03 + 0.52 * hash(p, 617).powi(2) - LEDGE)
     }
 
     /// How much of the ledge of bed `p` there is at a place: they begin and end along the face.
     fn there(&self, p: i64, x: f64, z: f64) -> f32 {
-        smooth01((value_noise(x, z, 21.0, 563 + p + self.stack) - 0.42) / 0.22) * (0.35 + 0.65 * hash(p, 557 + self.stack))
+        smooth01((value_noise(x, z, 21.0, 563 + p) - 0.42) / 0.22) * (0.35 + 0.65 * hash(p, 557))
     }
 
     /// The first bed of the three that the level `g` lies in: the outer lines of a three stay where the stack has them.
     fn three(&self, g: f32) -> i64 {
-        let mut p = 3 * (g / (6.0 * self.row)).floor() as i64;
+        let mut p = 3 * (g / (6.0 * ROW)).floor() as i64;
         while self.foot(p) > g {
             p -= 3;
         }
@@ -179,10 +173,10 @@ impl Rock {
         for q in (p0..p1).step_by(3) {
             let foot: [f32; 4] = std::array::from_fn(|i| self.foot(q + i as i64));
             let mut tall: [f32; 3] = std::array::from_fn(|i| foot[i + 1] - foot[i]);
-            // (the two thinner of three give way to the thickest, here and there)
+            // (the two thinner of three give way to the thickest, over some half of the face)
             let thickest = (0..3).max_by(|a, b| tall[*a].total_cmp(&tall[*b])).unwrap();
             for i in (0..3).filter(|i| *i != thickest) {
-                let gone = smooth01((value_noise(x, z, 55.0, 631 + q + i as i64 + self.stack) - (1.0 - 0.52 * self.pinch)) / 0.16);
+                let gone = smooth01((value_noise(x, z, 55.0, 631 + q + i as i64) - (1.0 - 0.52)) / 0.16);
                 tall[thickest] += gone * tall[i];
                 tall[i] *= 1.0 - gone;
             }
@@ -225,7 +219,7 @@ impl Rock {
         if self.jagged == 0.0 {
             return 0.0;
         }
-        let n = k * 13 + self.stack;
+        let n = k * 13;
         let v = 0.6 * value_noise(x, z, 2.7, 801 + n) + 0.4 * value_noise(x, z, 8.0, 807 + n) - 0.5;
         self.jagged * (3.2 * v).clamp(-1.0, 1.0)
     }
@@ -236,7 +230,7 @@ impl Rock {
         if self.blocks == 0.0 {
             return 0.0;
         }
-        let n = k * 13 + self.stack;
+        let n = k * 13;
         let (i, j) = ((x / WIDE).floor() as i64, (z / WIDE).floor() as i64);
         let mut best = (f64::INFINITY, 0.0);
         for (a, b) in (-1..=1).flat_map(|a| (-1..=1).map(move |b| (i + a, j + b))) {
@@ -256,23 +250,23 @@ impl Rock {
         let foot = k.rem_euclid(2) == 0;
         let has = |p: i64| self.there(p, x, z) * (0.4 + 0.6 * self.ledge(p) / LEDGE);
         let has = if foot { 0.5 * (has(p) + has(p - 1)) } else { has(p) };
-        let here = value_noise(x, z, 11.0, 401 + k * 7 + self.stack);
+        let here = value_noise(x, z, 11.0, 401 + k * 7);
         let far = PUSH * (0.4 * here + 1.1 * has).min(MOST) * (thin / 0.8).min(1.0);
         if foot { -far } else { far }
     }
 
     /// The colour of a piece of row `k` whose middle is at a place and level `g`, over the ground's own; `bare`: the steep ground's there.
     fn tone(&self, [own, bare]: [Rgba; 2], k: i64, g: f32, [x, z]: P2, y: f32) -> Rgba {
-        let (p, s) = (k.div_euclid(2), self.stack);
+        let p = k.div_euclid(2);
         let lie = self.aslant(x, z, y);
-        let pale = 0.5 * value_noise(g as f64, 0.0, 15.0, 501 + s) + 0.5 * noise3(x, lie, z, [34.0, 14.0], 503);
+        let pale = 0.5 * value_noise(g as f64, 0.0, 15.0, 501) + 0.5 * noise3(x, lie, z, [34.0, 14.0], 503);
         let ochre = noise3(x, lie, z, [24.0, 13.0], 509);
         let c = mix(own, over(bare, PALE), 0.75 * smooth01((pale - 0.45) / 0.15));
         let c = mix(c, over(bare, GREY), 0.55 * smooth01((0.44 - pale) / 0.14));
         let c = mix(c, over(bare, OCHRE), 0.55 * smooth01((ochre - 0.58) / 0.12));
         // (streaks run down the face, whatever the beds do)
         let streak = smooth01((value_noise(x, z, 3.6, 521) - 0.60) / 0.12) * smooth01((noise3(x, y, z, [15.0, 45.0], 523) - 0.42) / 0.16);
-        let bed = 0.90 + 0.18 * (0.5 * hash(p, 541 + s) + 0.5 * value_noise(x, z, 9.0, 547 + p + s));
+        let bed = 0.90 + 0.18 * (0.5 * hash(p, 541) + 0.5 * value_noise(x, z, 9.0, 547 + p));
         // (a ledge: shade, and what grows there)
         let ledge = if k.rem_euclid(2) == 0 { 0.0 } else { self.there(p, x, z) };
         shade(c, (1.0 - 0.30 * streak) * bed * (1.0 - 0.36 * ledge))
@@ -369,9 +363,6 @@ impl Rock {
     }
 }
 
-/// The beds of everywhere no area gives any.
-static EVERYWHERE: LazyLock<Rock> = LazyLock::new(|| Rock::of(Beds::default(), [0.0; 2]));
-
 /// Within the first distance of a road's formation the ground has nothing of the look, from the second on all of it [m]: the
 /// road's meshes end on the ground's own edges. (Our choice: the finest ground has a node every 2 m.)
 const ROAD: [f32; 2] = [2.0, 5.0];
@@ -389,10 +380,13 @@ fn rise(t: &SceneTerrain, x: f64, z: f64) -> Vec2 {
     Vec2::new(of(h(3.0, 0.0), h(-3.0, 0.0)), of(h(0.0, 3.0), h(0.0, -3.0)))
 }
 
-/// How far from a point of the drawn ground a skirt under it hangs, into the rock: nothing where the ground is not steep. It sinks as
-/// the ground behind the point does, so that it stays under a cliff's top that falls away from the edge.
+/// How far from a point of the drawn ground a skirt under it hangs, into the rock: nothing where the ground is not steep, or no area
+/// gives it a rock. It sinks as the ground behind the point does, so that it stays under a cliff's top that falls away from the edge.
 pub(crate) fn behind(t: &SceneTerrain, sh: &Shared, v: Vec3) -> Vec3 {
     let (x, z) = (crate::meshes::wx(v.x), crate::meshes::wz(v.z));
+    if road_view::area_look().is_none_or(|l| l.rock_at([x, z]).is_none()) {
+        return Vec3::ZERO;
+    }
     let r = rise(t, x, z);
     let slope = r.length();
     let w = Rock::weight(slope);
@@ -416,17 +410,18 @@ pub(crate) struct Nodes<'a> {
     t: &'a SceneTerrain,
     sh: &'a Shared,
     ground: &'a ChunkGround,
-    look: Option<Arc<AreaLook>>,
+    look: Arc<AreaLook>,
     /// The rock of each of its areas, by the area's number.
     rocks: Vec<Option<Rock>>,
     kept: RefCell<HashMap<(i64, i64), Corner>>,
 }
 
 impl<'a> Nodes<'a> {
-    pub fn new(t: &'a SceneTerrain, sh: &'a Shared, ground: &'a ChunkGround) -> Nodes<'a> {
-        let look = road_view::area_look();
-        let rocks = look.iter().flat_map(|l| l.beds()).map(|b| b.map(|(b, from)| Rock::of(b, from))).collect();
-        Nodes { t, sh, ground, look, rocks, kept: Default::default() }
+    /// None where no area gives a rock: steep ground is drawn as all ground is.
+    pub fn new(t: &'a SceneTerrain, sh: &'a Shared, ground: &'a ChunkGround) -> Option<Nodes<'a>> {
+        let look = road_view::area_look().filter(|l| l.rocks().any(|r| r.is_some()))?;
+        let rocks = look.rocks().map(|r| r.map(|(placed::Rock::Layered(b), from)| Rock::of(b, from))).collect();
+        Some(Nodes { t, sh, ground, look, rocks, kept: Default::default() })
     }
 
     /// The node drawn at `at`.
@@ -438,9 +433,12 @@ impl<'a> Nodes<'a> {
     }
 
     fn made(&self, at: Vec3, x: f64, z: f64) -> Corner {
+        let none = Corner { at, x, z, out: Vec3::ZERO, share: 0.0, push: 0.0 };
+        if self.look.rock_at([x, z]).is_none() {
+            return none;
+        }
         let rise = rise(self.t, x, z);
         let slope = rise.length();
-        let none = Corner { at, x, z, out: Vec3::ZERO, share: 0.0, push: 0.0 };
         let steep = Rock::weight(slope);
         if steep == 0.0 {
             return none;
@@ -452,7 +450,8 @@ impl<'a> Nodes<'a> {
     }
 
     /// Whether a node stays where it is, as the triangles round it would part: where pieces of ground of different resolution
-    /// meet, near a tunnel's mouth, by a wall that cuts them, and where the beds of two areas meet.
+    /// meet, near a tunnel's mouth, by a wall that cuts them, and along an area's outline, where its beds
+    /// meet another area's or plain rock.
     fn still(&self, x: f64, z: f64) -> bool {
         let res = |(px, pz): (f64, f64)| self.ground.lod(px, pz).map_or_else(|| road_view::piece_res(self.t, self.sh, px, pz), |l| l.res);
         let mut all = road_view::pieces_at(x, z).map(res);
@@ -460,16 +459,15 @@ impl<'a> Nodes<'a> {
         if all.any(|o| o != r) || road_view::near_portal(self.sh, x, z) || road_view::wall_by(self.sh, x, z, r) {
             return true;
         }
-        let Some(look) = &self.look else { return false };
         // (the middles of the six triangles that meet in a node: a triangle has the beds of its middle)
         const MIDDLES: [P2; 6] = [[2.0, 1.0], [1.0, 2.0], [-1.0, 1.0], [-2.0, -1.0], [-1.0, -2.0], [1.0, -1.0]];
-        let of = |m: P2| look.bedded([x + m[0] * r / 3.0, z + m[1] * r / 3.0]);
+        let of = |m: P2| self.look.rock_at([x + m[0] * r / 3.0, z + m[1] * r / 3.0]);
         let areas = MIDDLES.map(of);
         if areas[1..].iter().all(|a| *a == areas[0]) {
             return false;
         }
         // (said once for each area, by the first node of its seam that is drawn)
-        for says in areas.into_iter().flatten().filter_map(|n| look.seam(n, [x, z])) {
+        for says in areas.into_iter().flatten().filter_map(|n| self.look.seam(n, [x, z])) {
             bevy::log::info!("{says}");
         }
         true
@@ -479,15 +477,17 @@ impl<'a> Nodes<'a> {
     /// beside one that is.
     pub fn in_piece(&self, [ax, az]: P2, res: f64, n: usize) -> bool {
         let at = |i: usize| (i as f64 - 1.0) * res;
+        if !self.look.rock_near([ax + at(0), ax + at(n + 2), az + at(0), az + at(n + 2)]) {
+            return false;
+        }
         (0..n + 3).any(|k| (0..n + 3).any(|i| self.corner(road_view::v3(ax + at(i), 0.0, az + at(k))).share > 0.0))
     }
 
-    /// The rock of a triangle: that of its middle. With the middle's place.
-    fn rock(&self, tri: [Vec3; 3]) -> (&Rock, P2) {
+    /// The rock of a triangle: that of its middle, where an area gives one. With the middle's place.
+    fn rock(&self, tri: [Vec3; 3]) -> Option<(&Rock, P2)> {
         let m = (tri[0] + tri[1] + tri[2]) / 3.0;
         let p = [crate::meshes::wx(m.x), crate::meshes::wz(m.z)];
-        let mine = self.look.as_ref().and_then(|l| l.bedded(p)).and_then(|n| self.rocks[n].as_ref());
-        (mine.unwrap_or(&EVERYWHERE), p)
+        Some((self.rocks[self.look.rock_at(p)?].as_ref()?, p))
     }
 
     /// The triangle of the ground in rows, added to `out`, each wound with its front out of the rock; false: nothing of it is
@@ -498,10 +498,9 @@ impl<'a> Nodes<'a> {
             return false;
         }
         let c = [tri[0], tri[2], tri[1]].map(|v| self.corner(v));
-        if c.iter().all(|c| c.share == 0.0) {
+        let Some((rock, p)) = self.rock(tri).filter(|_| c.iter().any(|c| c.share > 0.0)) else {
             return self.beside(&c.map(|c| c.at), tri, own, out);
-        }
-        let (rock, p) = self.rock(tri);
+        };
         rock.rows(c, slope, own, road_view::steep_earth(p), out)
     }
 
@@ -523,7 +522,7 @@ impl<'a> Nodes<'a> {
         if road_view::wall_cut_tri(self.t, self.sh, [a, b, over]).is_some() {
             return Vec::new();
         }
-        self.rock([a, b, over]).0.crossed(c[0], c[1])
+        self.rock([a, b, over]).map_or(Vec::new(), |(r, _)| r.crossed(c[0], c[1]))
     }
 
     /// A polygon of the ground, all of the triangle `tri` or a part of it that a wall has cut off, with the points that the triangles
@@ -578,15 +577,15 @@ mod tests {
     const FROM: P2 = [101_000.0, -13_000.0];
 
     fn castle() -> Beds {
-        Beds { massive_m: 0.0, ledges: 0.0, slant_deg: 33.0, falls_to_deg: 261.0, jagged_m: 1.5, blocks_m: 3.0, ..Beds::default() }
+        Beds { thick_m: 0.0, slant_deg: 33.0, falls_to_deg: 261.0, jagged_m: 1.5, ..Beds::default() }
     }
 
-    /// The settings of everywhere, the castle rock's, a stack of its own, and every setting at an end of its bounds.
+    /// The default settings, the castle rock's, and every setting at an end of its bounds.
     fn all() -> Vec<Rock> {
-        let least = Beds { row_m: 1.0, massive_m: 0.0, ledges: 0.0, pinch: 0.0, slant_deg: 0.0, falls_to_deg: 0.0, jagged_m: 0.0, blocks_m: 0.0, stack: 0, lift_m: -500.0 };
-        let most = Beds { row_m: 20.0, massive_m: 120.0, ledges: 1.0, pinch: 1.0, slant_deg: 60.0, falls_to_deg: 359.0, jagged_m: 10.0, blocks_m: 10.0, stack: 999, lift_m: 500.0 };
-        let mixed = Beds { row_m: 1.0, massive_m: 6.0, jagged_m: 10.0, blocks_m: 10.0, ..most };
-        [Beds::default(), castle(), Beds { stack: 7, ..Beds::default() }, least, most, mixed].map(|b| Rock::of(b, FROM)).to_vec()
+        let least = Beds { thick_m: 0.0, slant_deg: 0.0, falls_to_deg: 0.0, jagged_m: 0.0, lift_m: -500.0 };
+        let most = Beds { thick_m: 18.0, slant_deg: 60.0, falls_to_deg: 359.0, jagged_m: 5.0, lift_m: 500.0 };
+        let mixed = Beds { thick_m: 6.0, ..most };
+        [Beds::default(), castle(), least, most, mixed].map(|b| Rock::of(b, FROM)).to_vec()
     }
 
     /// Numbers from 0 to 1, always the same.
@@ -742,24 +741,33 @@ mod tests {
         assert!((level(0.0) - level(12.5) - 12.5).abs() < 1e-3, "{} and {}", level(0.0), level(12.5));
     }
 
-    /// The beds' heights at one place, from ledge to ledge.
+    /// The beds' heights, before any pinches out.
     fn beds(r: &Rock) -> Vec<f32> {
-        let p = r.three(0.0);
-        let l = r.lines(p, p + 300, FROM[0], FROM[1]);
-        l.iter().step_by(2).collect::<Vec<_>>().windows(2).map(|w| w[1] - w[0]).collect()
+        (0..300).map(|p| r.foot(p + 1) - r.foot(p)).collect()
     }
 
     #[test]
-    fn a_massive_bed_stands_now_and_then_among_thin_ones() {
-        let calm = Beds { pinch: 0.0, jagged_m: 0.0, blocks_m: 0.0, ..Beds::default() };
-        let of = |massive_m: f64| beds(&Rock::of(Beds { massive_m, ..calm }, FROM));
+    fn a_thick_bed_stands_now_and_then_among_thin_ones() {
+        let of = |thick_m: f64| beds(&Rock::of(Beds { thick_m, ..Beds::default() }, FROM));
         let (with, without) = (of(18.0), of(0.0));
-        let massive = with.iter().filter(|t| **t > 15.0).count();
-        assert!((8..=25).contains(&massive), "{massive} massive beds of {}", with.len());
+        let thick = with.iter().filter(|t| **t > 15.0).count();
+        assert!((8..=25).contains(&thick), "{thick} thick beds of {}", with.len());
         assert!(with.iter().all(|t| *t < 21.0) && without.iter().all(|t| *t < 9.0));
         let mean = |b: &[f32]| b.iter().sum::<f32>() / b.len() as f32;
+        // (the ledges have one share of every bed where none is thick, else each its own)
+        let shares = |thick_m: f64| (0..300).map(|p| Rock::of(Beds { thick_m, ..Beds::default() }, FROM).ledge(p)).fold((1.0f32, 0.0f32), |w, l| (w.0.min(l), w.1.max(l)));
+        assert_eq!(shares(0.0), (LEDGE, LEDGE));
+        assert!(shares(6.0).0 < 0.05 && shares(6.0).1 > 0.5, "{:?}", shares(6.0));
         assert!((mean(&with) - 6.0).abs() < 0.2 && (mean(&without) - 6.0).abs() < 0.2, "{}, {}", mean(&with), mean(&without));
-        assert_ne!(with, beds(&Rock::of(Beds { stack: 1, ..calm }, FROM)));
+    }
+
+    /// An edge goes up or down by `jagged_m` in teeth and by twice that in blocks.
+    #[test]
+    fn blocks_go_twice_as_far_as_teeth() {
+        let r = Rock::of(Beds { jagged_m: 1.5, ..Beds::default() }, FROM);
+        let far = |of: &dyn Fn(i64, f64, f64) -> f32| (0..5000).map(|k| of(k % 7, FROM[0] + 3.7 * k as f64, FROM[1] - 1.3 * k as f64).abs()).fold(0.0, f32::max);
+        let (teeth, blocks) = (far(&|k, x, z| r.teeth(k, x, z)), far(&|k, x, z| r.block(k, x, z)));
+        assert!((1.45..=1.5).contains(&teeth) && (2.9..=3.0).contains(&blocks), "teeth {teeth} m, blocks {blocks} m");
     }
 
     /// On other rock the tones are that rock's: as much lighter, darker or warmer than it as they are at the Busa, where they are the

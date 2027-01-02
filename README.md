@@ -30,7 +30,7 @@ stop lamps and turn signals.
 
 ![A vineyard south of Arco: rows of double pergola, the shade of their leaves on the ground](docs/img/arco-vineyards.png)
 
-![The cliffs at Arco, drawn in beds with ledges and streaks; the castle's summit tower stands on the left one](docs/img/rock-faces.png)
+![Arco's castle rock, drawn in beds with ledges and streaks, the castle's summit tower on it; the cliff on the right is drawn plain](docs/img/rock-faces.png)
 
 ![The east shore road of Lake Garda south of Torbole, where a tunnel goes into the cliff](docs/img/garda-east-shore.png)
 
