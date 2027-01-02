@@ -1639,8 +1639,8 @@ these (the rows **Globe: west** to **Globe: close**) to any button, one that has
 driving too.
 
 On a touch screen one finger drags the earth, two zoom about the middle between them, a tap chooses a place, and the
-buttons at the bottom right are **Drive there** and **Close**. (No finger has tried this yet: it was
-checked by its tests only.) A browser keeps Cmd-G for itself: there the globe opens from the touch menu, or with a key of your
+buttons at the bottom right are **Drive there** and **Close**. (Dragging, zooming and choosing a place were tried on an iPad; the two buttons are not confirmed
+with a finger yet.) A browser keeps Cmd-G for itself: there the globe opens from the touch menu, or with a key of your
 own (the drawer's Keyboard tab), and says that it finds no bricks: the browser version does not
 read them yet.
 

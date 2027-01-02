@@ -1580,6 +1580,12 @@ fn view_points(hud: &HudCams) -> Option<Vec2> {
     hud_camera(hud, ViewId::FIRST).and_then(|c| c.logical_viewport_size())
 }
 
+/// The same size in the units its marks are laid out in: Bevy multiplies a node's figures by
+/// the HUD's scale, which is not 1 on a touch screen (`touch_view::fit_hud`).
+fn mark_points(hud: &HudCams, scale: &UiScale) -> Option<Vec2> {
+    view_points(hud).map(|size| size / scale.0)
+}
+
 /// This frame's click or touch, on a plate or on the picture: a press and release that did
 /// not drag. Not in a screenshot run, whose window may be under the pointer.
 #[allow(clippy::too_many_arguments)]
@@ -1716,7 +1722,7 @@ fn control(
     jump: Res<crate::globe_jump::Jump>,
     notes: Res<crate::notes::NoteMode>,
     window: Query<&Window, With<bevy::window::PrimaryWindow>>,
-    (hands, wheel): (Res<Hands>, Res<crate::wheel::WheelState>),
+    (hands, wheel, scale): (Res<Hands>, Res<crate::wheel::WheelState>, Res<UiScale>),
     // (When a controller was last moved, as of the last frame.)
     mut seen: Local<f64>,
     mut next_area: Local<usize>,
@@ -1752,9 +1758,10 @@ fn control(
     if let (Some(c), false) = (chosen, jump.pending()) {
         globe.go = go;
         let (w, h) = (size.x as f64, size.y as f64);
-        // (A click on a challenge's ring chooses its start box.)
+        // (A click on a challenge's ring, as large as it is drawn, chooses its start box.)
         let list = crate::challenge_list::list();
-        match challenge_at(globe.view, w, h, &list, &|e| world.builds(e), (c.x as f64, c.y as f64)) {
+        let (at, of) = (c / scale.0, size / scale.0);
+        match challenge_at(globe.view, of.x as f64, of.y as f64, &list, &|e| world.builds(e), (at.x as f64, at.y as f64)) {
             Some(i) => {
                 let e = &list[i];
                 globe.pin = Some(s2cell::xyz_of_latlon(e.start.at[0], e.start.at[1]));
@@ -2303,6 +2310,7 @@ fn labels(
     globe: Res<Globe>,
     world: Res<GlobeWorld>,
     hud: HudCams,
+    scale: Res<UiScale>,
     mut names: Query<(&PlaceLabel, &mut Node), Without<AreaMark>>,
     mut texts: Query<(&PlaceName, &mut Text)>,
     mut marks: Query<(&AreaMark, &mut Node), Without<PlaceLabel>>,
@@ -2312,7 +2320,7 @@ fn labels(
     if !globe.open {
         return;
     }
-    let Some(size) = view_points(&hud) else {
+    let Some(size) = mark_points(&hud, &scale) else {
         return;
     };
     let (w, h) = (size.x as f64, size.y as f64);
@@ -2460,6 +2468,7 @@ fn challenge_at(
 fn challenge_labels(
     globe: Res<Globe>,
     hud: HudCams,
+    scale: Res<UiScale>,
     mut marks: Query<(&ChallengeMark, &mut Node), Without<ChallengeLabel>>,
     mut plates: Query<(&ChallengeLabel, &mut Node), Without<ChallengeMark>>,
     mut texts: Query<(&ChallengeName, &mut Text)>,
@@ -2468,7 +2477,7 @@ fn challenge_labels(
     if !globe.open {
         return;
     }
-    let Some(size) = view_points(&hud) else {
+    let Some(size) = mark_points(&hud, &scale) else {
         return;
     };
     let (w, h) = (size.x as f64, size.y as f64);
@@ -2599,8 +2608,8 @@ fn readout(
 }
 
 /// The mark on the car, put where the car is in the view.
-fn car_mark(globe: Res<Globe>, hud: HudCams, mut mark: Query<&mut Node, With<CarMark>>) {
-    let (true, Some(size)) = (globe.open, view_points(&hud)) else {
+fn car_mark(globe: Res<Globe>, hud: HudCams, scale: Res<UiScale>, mut mark: Query<&mut Node, With<CarMark>>) {
+    let (true, Some(size)) = (globe.open, mark_points(&hud, &scale)) else {
         return;
     };
     let at = globe.car.and_then(|p| globe.view.project(p, size.x as f64, size.y as f64));
@@ -2823,6 +2832,89 @@ mod tests {
         let (start, middle, busa) = (area(at), area([38.024, (at[1] + 14.020) / 2.0]), area([45.885, 10.842]));
         for (areas, ring) in [(vec![middle.clone()], true), (vec![busa.clone(), middle], true), (vec![start], false), (vec![busa], false), (vec![], false)] {
             assert_eq!(side(&areas).builds(&list[coast]), ring, "{areas:?}");
+        }
+    }
+
+    /// Every mark is drawn on its place of the map, and a tap picks the ring it is drawn in,
+    /// whatever the HUD's scale: on a touch screen it is not 1 (`touch_view::fit_hud`), and the
+    /// names, the rings, the pin and the car's dot were drawn off their places, the farther
+    /// from the top left corner the more, and slid over the map as it was dragged.
+    #[test]
+    fn the_marks_are_on_their_places_at_every_hud_scale() {
+        use bevy::ecs::system::RunSystemOnce;
+        // (the iPad Pro 11-inch, 1210 x 834 points, two pixels each)
+        let size = Vec2::new(1210.0, 834.0);
+        let (w, h) = (size.x as f64, size.y as f64);
+        let list = crate::challenge_list::list();
+        let coast = list.iter().find(|e| e.id == "coast").unwrap();
+        let at = coast.start.at;
+        // (the ring right of the middle and under it, the others round about)
+        let view = View { lat: at[0] + 0.005, lon: at[1] - 0.012, height: 5.0 };
+        let [town, area, pin, car] = [[0.008, 0.012], [-0.008, -0.012], [0.009, -0.01], [-0.001, 0.002]].map(|d| [view.lat + d[0], view.lon + d[1]]);
+        let xyz = |p: [f64; 2]| s2cell::xyz_of_latlon(p[0], p[1]);
+        let on_screen = |p: [f64; 2]| {
+            let (x, y) = view.project(xyz(p), w, h).unwrap();
+            Vec2::new(x as f32, y as f32)
+        };
+        for k in [1.0, crate::touch::hud_scale(true, size.y), 1.5] {
+            let mut world = World::new();
+            let mut globe = Globe::new(Some(view), false, Side::Local);
+            (globe.open, globe.pin, globe.car) = (true, Some(xyz(pin)), Some(xyz(car)));
+            world.insert_resource(globe);
+            world.insert_resource(GlobeWorld {
+                places: vec![Place { name: "Town".into(), kind: "town".into(), latlon: town, area: "area".into() }],
+                areas: vec![Area { name: "area".into(), start: area }],
+                runs: crate::challenge_list::place_of(coast).into_iter().collect(),
+                ..default()
+            });
+            world.insert_resource(UiScale(k));
+            let mut camera = Camera::default();
+            camera.computed.target_info = Some(bevy::camera::RenderTargetInfo { physical_size: (2.0 * size).as_uvec2(), scale_factor: 2.0 });
+            world.spawn((HudCamera, ViewId::FIRST, camera));
+            let name = world.spawn((PlaceLabel(0), Node::default())).id();
+            let ring = world.spawn((AreaMark(0), Node::default())).id();
+            let gold = world.spawn((ChallengeMark(0), Node::default())).id();
+            let plate = world.spawn((ChallengeLabel(0), Node::default())).id();
+            let chosen = world.spawn((PinMark, Node::default())).id();
+            let dot = world.spawn((CarMark, Node::default())).id();
+            world.run_system_once(labels).unwrap();
+            world.run_system_once(challenge_labels).unwrap();
+            world.run_system_once(car_mark).unwrap();
+            // Where a spot of a node is on the screen [points]: Bevy multiplies a node's figures by the HUD's scale.
+            let drawn = |e: Entity, from_corner: Vec2| {
+                let n = world.get::<Node>(e).unwrap();
+                let (Val::Px(x), Val::Px(y)) = (n.left, n.top) else { panic!("not placed: {n:?}") };
+                assert_eq!(n.display, Display::Flex);
+                (Vec2::new(x, y) + from_corner) * k
+            };
+            for (what, is, place) in [
+                ("a name's dot", drawn(name, Vec2::new(LABEL_PAD + 2.5, LABEL_HIGH as f32 / 2.0)), town),
+                ("an area's ring", drawn(ring, Vec2::splat(MARK / 2.0)), area),
+                ("a challenge's ring", drawn(gold, Vec2::splat(CHALLENGE_MARK / 2.0)), at),
+                ("a challenge's name", drawn(plate, Vec2::new(-3.0 - CHALLENGE_MARK / 2.0, LABEL_HIGH as f32 / 2.0)), at),
+                ("the pin", drawn(chosen, Vec2::splat(PIN / 2.0)), pin),
+                ("the car's dot", drawn(dot, Vec2::splat(CAR_MARK / 2.0)), car),
+            ] {
+                let want = on_screen(place);
+                assert!(is.distance(want) < 0.1, "{what} at {is}, its place at {want}, HUD scale {k}");
+            }
+            // A tap just inside the ring as it is drawn picks it, one just outside does not.
+            world.init_resource::<Time<Real>>();
+            world.init_resource::<ButtonInput<KeyCode>>();
+            world.init_resource::<ButtonInput<MouseButton>>();
+            world.init_resource::<AccumulatedMouseMotion>();
+            world.init_resource::<AccumulatedMouseScroll>();
+            world.init_resource::<Touches>();
+            world.init_resource::<crate::globe_jump::Jump>();
+            world.init_resource::<crate::notes::NoteMode>();
+            world.init_resource::<Hands>();
+            world.insert_resource(crate::wheel::WheelState::default());
+            for (off, picked) in [(-0.3, true), (0.3, false)] {
+                let tap = on_screen(at) + Vec2::new(CHALLENGE_MARK / 2.0 * k + off, 0.0);
+                world.resource_mut::<Globe>().tap = Some(Tap::At(tap));
+                world.run_system_once(control).unwrap();
+                assert_eq!(world.resource::<Globe>().challenge.is_some(), picked, "{off} points off the ring's edge, HUD scale {k}");
+            }
         }
     }
 

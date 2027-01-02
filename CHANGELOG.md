@@ -40,6 +40,8 @@
 - **The globe is a map close in.** Under some 400 km the coloured squares go over into the country itself: mountains, whole lakes,
   the coast and the main roads, and lower down the streets, tracks, fields and houses. A line shows where you can drive, green on this machine
   and orange online. The plate **light | dark** at the top left changes its colours; it starts dark.
+- On an iPad the globe's names, rings, pin and the car's dot stand on their places and stay there as you drag and zoom. They were drawn
+  off their places, the more so the farther from the top left corner, and slid over the map.
 - **The ground off the road holds more like the real one**, with figures chosen from published measurements where there are any (a
   verge's is assumed). Packed gravel (gravel and dirt roads, the training yard, the Scrub
   Loop's track) has 0.78 of the tarmac's grip and loose gravel 0.66, both 0.50 before; verges 0.72, 0.60 before; dry grass
