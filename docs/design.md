@@ -6489,4 +6489,8 @@ How the world is drawn today is in the header of `m7-app/src/world_view.rs`.*
   geometry is f32 world coordinates made chunk-relative: quantised to f32 world steps (at
   most 2 mm at 16 km). In the parking lot the origin stays at (0, 0) (`origin::target`):
   the lot's world is drawn in world coordinates and not shifted, and everything there
-  lies within about 600 m of the centre.
+  lies within about 600 m of the centre. The origin has no height. A chunk of the world has one of its
+  own: its entity stands at the 64 m step nearest the middle of its heights (`world_view::centre`), because Bevy's
+  shader fades a mesh by the camera's distance to where the entity stands, though the culling before it measures
+  to the mesh's box. At sea level, as they stood before, the houses of a village faded out with its
+  height above the sea.

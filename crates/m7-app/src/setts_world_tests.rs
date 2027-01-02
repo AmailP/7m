@@ -65,7 +65,7 @@ impl Drawn {
         for k in 0..pos.len() / 3 {
             let t: [([f64; 3], [f64; 2]); 3] = std::array::from_fn(|c| {
                 let (p, u) = (pos[3 * k + c], uv[3 * k + c]);
-                ([p[0] as f64 + at[0], p[1] as f64, p[2] as f64 + at[2]], [u[0] as f64 * TILE[0], u[1] as f64 * TILE[1]])
+                ([p[0] as f64 + at[0], p[1] as f64 + at[1], p[2] as f64 + at[2]], [u[0] as f64 * TILE[0], u[1] as f64 * TILE[1]])
             });
             let span = |i: usize| {
                 let v = t.map(|c| c.0[i]);

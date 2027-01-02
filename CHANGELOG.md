@@ -4,7 +4,7 @@
 
 - **The Busa goes on: south along the lake, north to Sarche, and over Monte Bondone** (online since 1 January 2027). Both shore roads of Lake Garda reach the
   province's border, past Tempesta on the east side. The valley road goes by Dro and Pietramurata to Sarche and Lago di Toblino. East of it
-  come the Cavedine valley and the whole of Monte Bondone, with its mountain road from the edge of Trento over the top; high up, houses and trees are not drawn yet.
+  come the Cavedine valley and the whole of Monte Bondone, with its mountain road from the edge of Trento over the top.
 - The gamepad steers and brakes by what the car can do, each car by its own. With the driving aids on the whole stick is the car's best
   cornering at its speed, and the brake lets one wheel lock, not two; the stop is longer in most cars, most of all on loose ground.
   With the aids off the stick's reach falls from full lock at a standstill to 35 % at the car's top speed, and the triggers are the
@@ -21,6 +21,9 @@
   wheel. Replays show it too.
 - No cars are parked on the motorway any more.
 - Lake Garda is whole: its water goes on to the southern end, where it used to stop in a straight line with dry ground beyond.
+- **Houses, trees and grass are drawn high up too.** They vanished with the height above the sea, on `high` the trees from some 900 m and
+  the houses from some 1,300 m, on the lower levels further down, and only their shadows stayed. Now they are drawn as far
+  on a mountain as on the coast. Seen from high above, as by the high camera, houses in the valleys no longer fade too soon either.
 - A run with a hidden window, and any run for pictures or the bench, no longer reads gamepads, wheels and pedals, nor opens a
   wheel's force feedback: what somebody holds in their hands does not drive its car. (With `--pad-debug`,
   for looking at what a device sends, a run whose window shows still reads them.)

@@ -203,8 +203,13 @@ pub fn style_chunk_entity(
 ) {
     match preset.range(group) {
         Some(r) => {
-            // Measured from the centre of the entity's own box (`use_aabb`), not from the
-            // chunk's corner; the 180 m added is about half a chunk's diagonal (181 m).
+            // The engine culls by the distance to the centre of the entity's own box (`use_aabb`),
+            // but its shader fades by the distance to where the entity stands, height and all
+            // (bevy_pbr 0.20, `mesh.wesl`): that is near the chunk's middle
+            // (`world_view::centre`). The 180 m added is about half a chunk's diagonal (181 m);
+            // where the ground of one chunk climbs by hundreds of metres, its foot and its top are
+            // farther from there and fade sooner: by 90 m at the worst place measured beside the
+            // Busa's roads (a chunk that climbs 353 m), by more where one climbs higher.
             // (WebGL2 cannot draw a faded range: the pipeline fails validation and the page
             // stops. There it is a hard cut at the band's middle.)
             let fade = if cfg!(target_arch = "wasm32") { 210.0..210.0 } else { 180.0..240.0 };

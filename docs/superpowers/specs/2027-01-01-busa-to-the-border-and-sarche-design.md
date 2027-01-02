@@ -64,7 +64,8 @@ another way of reading regions that touch. A bake of the area took 13 GB of memo
   own rules: block walls where there is bare rock, guard rails where there is a stone parapet, no cypresses at the tunnel.
 - **Frame rate.** 26 to 176 frames a second on `high` in eight places, and up to 3.5 times apart in one place on one day: the machine had much other work. To be measured again on a quiet
   one before anything is said about the floor of 60.
-- **A fault of the game that the new ground shows**, to be mended in a change of its own: high up no houses and trees are drawn.
+- **A fault of the game that the new ground shows**, to be mended in a change of its own: high up no houses and trees are drawn. (Mended the same day:
+  [design.md](../../design.md), "Render origin".)
 
 ## Not in this change
 
@@ -75,4 +76,4 @@ No code. No start, landmark, tree rule or ground colour for the new places.
 Uploaded by the contributor's word on 1 January 2027, 13:38 (the south and the valley to Sarche) and 16:53 (Cavedine and Monte Bondone), into the set the owner had
 published on 30 and 31 December: only objects of the Busa's region and three lists changed. The contributor had reported the owner's word
 for publishing the Busa on 29 December; the owner was not asked about the wider area before the upload, and was told afterwards.
-The source files are not in the project's store yet; without them both bakers stop.
+The source files were not in the project's store then; without them both bakers stop. They have been since the evening of that day.
